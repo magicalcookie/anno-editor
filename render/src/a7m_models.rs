@@ -1,5 +1,5 @@
-// Anno 117's and 1800's model material as a surface family, how a mesh
-// joins it (`dress`), and the scene numbers it reads (`scene_glow`).
+// Anno 117's and 1800's model material as a surface family. Owns how a
+// mesh joins it (`dress`) and the scene numbers it reads (`scene_glow`).
 
 use std::sync::{Arc, OnceLock};
 
@@ -170,16 +170,16 @@ fn a7mmodel_surface(material: GpuDraw, p: LitPixel, sampled: LitTexels) -> Lit {
 
 /// The family, as its registry takes it.
 ///
-/// Dye masks blend the albedo toward the owner's colour, the normal map's
-/// blue glows at every hour, night masks light by the hour (each placement
-/// one of their three channels), and rooms show behind the night mask's
-/// windows (interior mapping). The registry the games' renderers draw with
-/// (`families`) decodes the island's tint as the a7m ground does.
+/// Dye masks blend albedo toward the owner's colour. The normal map's
+/// blue glows at every hour. Night masks light by the hour. Each
+/// placement uses one of their three channels. Rooms show behind the
+/// night mask's windows (interior mapping). The registry in
+/// [`families`] decodes the island's tint as the a7m ground does.
 ///
-/// Meshes that only glow steadily stay the kit's: its `lit` lights the
-/// normal map's blue alike (`MeshData::emissive`). The family is the kit's
-/// `lit` where it adds nothing, so a mesh draws the same pixels whichever
-/// of the two it is in.
+/// Meshes that only glow steadily stay in the kit's family. Its `lit`
+/// lights the normal map's blue the same way (`MeshData::emissive`).
+/// Where this family adds nothing, it matches the kit's `lit`. A mesh
+/// therefore draws the same pixels in either family.
 pub fn family() -> Family {
     Family {
         name: NAME.into(),

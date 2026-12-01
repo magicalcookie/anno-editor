@@ -1,5 +1,5 @@
-// A static evaluation of a widget template's plain data bindings
-// (`phx::binding`), so a layout shows what the game draws before any game
+// Static evaluation of a widget template's plain data bindings
+// (`phx::binding`). A layout shows what the game draws before any game
 // data arrives.
 //
 // Evaluated here: bindings with BindingMode 0 whose converter is known
@@ -180,10 +180,10 @@ const POSITIONING_OUTPUT: u32 = 0x7436_492f;
 const DATA_SOURCE: u32 = 0x3000_0001;
 /// ValueComponent (`cf1d5ae2…`, native `CValueCompare`): MyValue,
 /// MinValue, MaxValue (Vector3). The native update takes the per-axis
-/// minimum and maximum of MyValue over
-/// the instances under the same container and writes them into every
-/// one's MinValue and MaxValue: list items share their widest width (the
-/// quest objectives' -SizeInX, the hippodrome tabs' biggest size).
+/// minimum and maximum of MyValue over the instances under the same
+/// container. It writes them into every one's MinValue and MaxValue.
+/// List items share their widest width (the quest objectives' -SizeInX,
+/// the hippodrome tabs' biggest size).
 // TODO(alex): one instance is evaluated at a time here; the stored value
 // stands in for its siblings (see `value_component`).
 const VALUE_COMPONENT: Guid = Guid::from_const("cf1d5ae2-e3b0-41ac-b526-3b90b7da1f83");
@@ -512,9 +512,9 @@ enum Place {
 }
 
 /// Where a template's outputs keep field `field` of its object property
-/// `object` (written as a component path on its root); field 0 lists the fields written. A
-/// mixed key, not a UniqueId: one landing on a real property of the same
-/// template is a 1 in 2^32 per pair.
+/// `object` (written as a component path on its root). Field 0 lists the
+/// fields written. This is a mixed key, not a UniqueId. One landing on a
+/// real property of the same template is a 1 in 2^32 per pair.
 fn field_key(object: u32, field: u32) -> u32 {
     object.rotate_left(16) ^ field ^ 0x9e37_79b9
 }
@@ -1167,11 +1167,11 @@ const TEXT_INPUT_DISPLAYED_TEXT: u32 = 0x3203_36b3;
 /// which `EnumEntry`-tagged widgets and bindings are live.
 const CURRENT_ENUM_VALUE: u32 = 0x3000_0004;
 
-/// The live style of an enum widget template: what the instance passes into
-/// `CurrentEnumValue` (its stored field, or a parent binding). An instance
-/// always passes one; a value that names no entry, 0 included, shows none of
-/// the tagged widgets, as in the game. A template opened on its own shows
-/// its first tagged widget's style.
+/// The live style of an enum widget template: what the instance passes
+/// into `CurrentEnumValue` (its stored field, or a parent binding). An
+/// instance always passes one. A value that names no entry, 0 included,
+/// shows none of the tagged widgets, as in the game. A template opened on
+/// its own shows its first tagged widget's style.
 pub(crate) fn current_style(widgets: &[Widget], inputs: &HashMap<u32, DefaultValue>) -> u32 {
     match inputs.get(&CURRENT_ENUM_VALUE) {
         Some(DefaultValue::U32(v)) => *v,
@@ -1942,9 +1942,9 @@ impl Eval<'_> {
     }
 }
 
-/// Evaluates the plain bindings of `asset` over its widgets' stored values.
-/// `component_default` gives a component template's default for a custom
-/// property. Returns what landed on each widget.
+/// Evaluates the plain bindings of `asset` over its widgets' stored
+/// values, and gives what landed on each widget. `component_default`
+/// gives a component template's default for a custom property.
 pub(crate) fn evaluate(
     asset: &Asset,
     widgets: &[Widget],

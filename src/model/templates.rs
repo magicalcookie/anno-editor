@@ -1,7 +1,7 @@
-// Owns the entries the inspector's Add section makes from scratch: a
-// shipped entry of the kind copied whole, its picked mesh or texture
-// swapped in, standing at the origin on nothing. Copying keeps every field
-// the game reads; a bare `<Config><ConfigType>…` holds none of them.
+// Entries the inspector's Add section makes from scratch. Each one
+// copies a shipped entry whole and swaps in the picked mesh or texture,
+// so it keeps every field the game reads. A bare
+// `<Config><ConfigType>…` holds none of them.
 
 use super::{ModelEditor, hierarchy};
 use anno_formats::model::{self as cfg, Transform, mesh_path, texture_path};
@@ -9,11 +9,11 @@ use anno_formats::rdm::Rdm;
 use anno_formats::xml::{self, Doc, Id};
 use anyhow::{Context as _, Result};
 
-/// A kind of entry and the shipped cfgs holding one to copy: 117's, then
-/// 1800's, the first the install has. Each is the cfg's first entry of the
-/// kind, and stands on its own placement under no condition (counted from
-/// every shipped cfg). 2070's cfgs take none: their lights are not read
-/// here, and their meshes and decals have another shape.
+/// A kind of entry to copy from a shipped cfg: 117's first, then
+/// 1800's, whichever the install has. The copy is the cfg's first entry
+/// of the kind. It stands on its own placement under no condition
+/// (counted from every shipped cfg). 2070's cfgs take none. This file
+/// does not read their lights, and their meshes and decals differ.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Template {
     PointLight,
@@ -125,9 +125,9 @@ impl ModelEditor {
         self.place_new("Clothes", &xml, |_, _| {})
     }
 
-    /// A mesh entry drawing `rdm`: a copy of the shipped entry that draws it
-    /// in a cfg beside it, materials and all, else the white default
-    /// material on every material slot it has. 88% of 117's shipped meshes
+    /// A mesh entry drawing `rdm`. It copies the shipped entry that
+    /// draws it in a cfg beside it, materials and all. With none, every
+    /// material slot gets the white default. 88% of 117's shipped meshes
     /// and 93% of 1800's have such a cfg in their folder or the one above.
     pub fn add_mesh(&mut self, rdm: &str) -> Result<Id> {
         let rdm = mesh_path(rdm.trim());

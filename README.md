@@ -16,7 +16,7 @@ You need a legal copy of at least one of the games.
 
 ## Building from source
 
-You need a Rust toolchain and a working graphics driver. The editor draws with Vulkan on Linux, Metal on macOS and DirectX 12 on Windows. On macOS you also need Xcode or its command line tools.
+You need a Rust toolchain and a working graphics driver. The editor draws with Vulkan on Linux, Metal on macOS, and Vulkan or else DirectX 12 on Windows. On macOS you also need Xcode or its command line tools.
 
 ```sh
 cargo build --release

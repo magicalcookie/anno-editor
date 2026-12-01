@@ -1,10 +1,7 @@
-// Owns the island skies the Model viewport can light a model by in place of
-// its studio: one of the game's ambient presets as an island shows it, its
-// sky behind the model and its sun, sky light and exposure on it, at noon
-// for Day and midnight for Night. The preset is read, baked and drawn by
-// what islands use (the game's `SceneParts`, `ambient::Sky::bake`, its
-// `SkyPass`), and lit as `IslandEditor::present` lights an island; only the
-// choosing is here.
+// The Model viewport's island skies: a game ambient preset in place of
+// the studio, at noon for Day and midnight for Night. Islands read, bake
+// and draw the preset (`SceneParts`, `ambient::Sky::bake`, `SkyPass`);
+// this file only picks one and lights as `IslandEditor::present` does.
 
 use anno_core::ambient::{self, Ambient, Baked, SkyPass, SunMoon};
 use anno_core::files::ModelLook;

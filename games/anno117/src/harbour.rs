@@ -15,6 +15,7 @@ use anno_core::harbour::{Piece, RoadShape};
 /// Mountain work areas (Roman, Celtic, Egyptian) stand in front of their
 /// slot, which faces up the slope, so they sit uphill of it, not down.
 /// River ones turn 90° from their slot and stand on its river side.
+/// Any other kind, or none, takes the mountain shape.
 pub fn road_shape(kind: Option<Piece>) -> RoadShape {
     // Two-point paths from the work area to the slot, with handles a
     // sixth of the span.

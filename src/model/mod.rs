@@ -1,7 +1,8 @@
-// Owns the cfg open in the Model workspace: its document and undo ring, the
-// model and GPU pieces built from it, the selection, and staging it into
-// the project. The viewport is in `view`; the hierarchy, inspector and
-// timeline panes in `hierarchy`, `inspector` and `timeline`.
+// Owns the cfg open in the Model workspace. It holds the document and
+// its undo ring. It holds the model and the GPU pieces built from it. It
+// holds the selection. It stages the cfg into the project. The viewport
+// lives in `view`. The hierarchy, inspector and timeline panes live in
+// `hierarchy`, `inspector` and `timeline`.
 
 pub mod effect;
 pub mod fields;
@@ -20,7 +21,7 @@ pub mod view;
 
 #[cfg(test)]
 mod tests;
-// Each pane's window tests, beside the shared ones in `tests`.
+// Window tests for each pane sit below. Shared tests sit in `tests`.
 #[cfg(test)]
 mod hierarchy_tests;
 #[cfg(test)]
@@ -51,47 +52,49 @@ use gpui_editor_kit::{
 };
 use std::sync::Arc;
 
-/// Models Open model lists as recent, and the File menu up to its own cap.
+/// Caps the recent-models list that Open model shows.
 const RECENT_MODELS: usize = 12;
 
-/// The lists of a cfg's MAIN config the hierarchy shows, in its order,
-/// with what it calls them.
+/// Lists a cfg's MAIN config lists in hierarchy order. Each pair gives
+/// the stored name and the name the hierarchy shows.
 pub const LISTS: [(&str, &str); 11] = [
     ("Models", "Meshes"),
-    // 2070's trees: stems as instanced models, leaves as clusters.
+    // 2070 stores tree stems as instanced models. It stores leaves as
+    // clusters.
     ("InstancingModels", "Stems"),
     ("InstancingBBClusters", "Leaf clusters"),
     ("Files", "Props"),
     ("Decals", "Decals"),
     ("TerrainDecals", "Decals"),
     ("Particles", "Particles"),
-    // 2070's effects (`.efc` emitters, not baked `.rdp`).
+    // 2070's effects are `.efc` emitters. They are not baked `.rdp` runs.
     ("Effects", "Effects"),
     ("Lights", "Lights"),
     ("Sequences", "Sequences"),
     ("Clothes", "Cloth"),
 ];
 
-/// What the inspector is typing into.
+/// Names the field the Model workspace is typing into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
     /// A leaf's text.
     Value(Id),
     /// The selected entry's placement, by axis.
     Position(usize),
-    /// Degrees about X, Y, Z (applied Y, then X, then Z).
+    /// Degrees about X, Y or Z. The turns apply Y, then X, then Z.
     Rotation(usize),
     Scale(usize),
-    /// The selected particle entry's effect: a number by [`inspector`]'s list
-    /// of them (frame time, boosts, the emitter's values).
+    /// One number of the selected particle entry's effect. [`inspector`]
+    /// numbers them: frame time, boosts, then the emitter's values.
     Effect(u8),
-    /// Material `k`'s texture path of the selected effect.
+    /// The texture path of material `k` in the selected effect.
     EffectTexture(usize),
-    /// The selected entry's emitter's texture: an effect made in the
-    /// editor, or a 2070 `.efc` emitter.
+    /// The selected entry's emitter texture. The emitter is editor-made,
+    /// or it comes from a 2070 `.efc`.
     EmitterTexture,
-    /// The picked joint's key at the playhead: degrees about X, Y, Z, and
-    /// its offset from its parent.
+    /// One turn of the picked joint's key at the playhead, in degrees
+    /// about X, Y or Z. `JointMove` below holds its offset from its
+    /// parent.
     JointTurn(usize),
     JointMove(usize),
     /// The inspector's field filter.
@@ -102,10 +105,11 @@ pub enum Field {
     HierarchyFilter,
 }
 
-/// The names a packed `SequenceID` (`action << 24 | (info + 52) << 8 |
-/// variant`) stands for, from the game's own Lua enums
-/// (`datasets.SequenceAction`, `datasets.SequenceInfo`). Empty where the
-/// game ships none (1800), and ids then read as numbers.
+/// Holds the names a packed `SequenceID` stands for. The packing is
+/// `action << 24 | (info + 52) << 8 | variant`. The names come from the
+/// game's own Lua enums: `datasets.SequenceAction` and
+/// `datasets.SequenceInfo`. The tables stay empty where the game ships
+/// none, as 1800 does. Ids then read as numbers.
 #[derive(Clone, Debug, Default)]
 pub struct SequenceNames {
     actions: Vec<(i64, String)>,
@@ -117,7 +121,7 @@ impl SequenceNames {
     const INFOS: &str = "data/script/types/generated/datasets/sequence_info.lua";
 
     pub fn read(install: &Install) -> SequenceNames {
-        // `Name = 12,` lines of a generated Lua table.
+        // Parse `Name = 12,` lines from a generated Lua table.
         let table = |path: &str| -> Vec<(i64, String)> {
             let Ok(bytes) = install.read(path) else {
                 return Vec::new();
@@ -139,7 +143,8 @@ impl SequenceNames {
         }
     }
 
-    /// "Neutral Idle 1" for 100691457; the number where a part has no name.
+    /// Names an id in words. 100691457 reads "Neutral Idle 1". An id with
+    /// a part that has no name reads as its number.
     pub fn name(&self, id: u32) -> String {
         let (action, info, variant) = (
             i64::from(id >> 24),
@@ -155,13 +160,15 @@ impl SequenceNames {
     }
 }
 
-/// What a model load hands the editor, built off the UI thread.
+/// Holds what a model load hands the editor. The load builds it off the
+/// UI thread.
 pub struct Loaded {
     pub path: String,
     pub doc: Doc,
     /// Read from the project, not the game.
     pub from_project: bool,
-    /// Whose model: its lights light by that game's rules.
+    /// The game this model belongs to. Its lights follow that game's
+    /// rules.
     game: Game,
     model: Model,
     pieces: Vec<Piece>,
@@ -170,8 +177,8 @@ pub struct Loaded {
 }
 
 impl Loaded {
-    /// Reads `path` from the project when it holds its own copy, else from
-    /// the game, and builds its pieces.
+    /// Reads `path` and builds its pieces. It takes the project's copy
+    /// when the project holds one. Else it reads the game's file.
     pub fn read(
         install: &Install,
         look: &ModelLook,
@@ -203,8 +210,8 @@ impl Loaded {
     }
 }
 
-/// The pieces of `model`'s own parts and decals; its props load apart
-/// ([`Nested`]).
+/// Builds the pieces of `model`'s own parts and decals. Its props load
+/// apart, as [`Nested`] loads.
 fn own_pieces(install: &Install, cache: &Cache, model: &mut Model) -> Vec<Piece> {
     let props = std::mem::take(&mut model.props);
     let pieces = models::build(install, cache, model, 1., true);
@@ -212,13 +219,14 @@ fn own_pieces(install: &Install, cache: &Cache, model: &mut Model) -> Vec<Piece>
     pieces
 }
 
-/// Prop cfgs loading at once: each read takes a core while the UI keeps
-/// its own, and a building nests up to a few dozen.
+/// Caps the prop cfgs loading at once. Each read takes a core. The UI
+/// keeps a core of its own. A building can nest a few dozen props.
 const NESTED_LOADS: usize = 4;
 
-/// A prop cfg the model places, built once at its own origin off the UI
-/// thread and drawn wherever an entry places it. Its entries' terrain
-/// switches change the meshes built, so they are part of what it is.
+/// Holds a prop cfg the model places. It builds once, at its own origin,
+/// off the UI thread. Entries then draw it where they place it. Their
+/// terrain switches change the meshes built. So those switches form part
+/// of its key here.
 struct Nested {
     cfg: String,
     deform: bool,
@@ -229,13 +237,14 @@ struct Nested {
 enum Load {
     Queued,
     Running,
-    /// Empty when the cfg did not read (shipped cfgs name ~130 missing
-    /// prop cfgs; `Model::problems` lists those).
+    /// The built pieces. The list stays empty when the cfg did not read.
+    /// Shipped cfgs name about 130 missing prop cfgs. `Model::problems`
+    /// lists those.
     Ready(Arc<Vec<Piece>>),
 }
 
-/// What undo keeps: the cfg and the effects, emitters and animations
-/// edited with it.
+/// Holds one undo step. It keeps the cfg, plus the effects, emitters and
+/// animations edited with it.
 #[derive(Clone, Default)]
 struct Snapshot {
     doc: Doc,
@@ -249,69 +258,75 @@ pub struct ModelEditor {
     /// The cfg's virtual path, where the project saves it.
     pub path: String,
     pub doc: Doc,
-    /// Effects edited or made this session, by path: saved beside the cfg.
-    pub effects: Vec<(String, Arc<Rdp>)>,
-    /// 2070 `.efc` effects edited this session, by path: saved beside the
+    /// Effects edited or made this session, by path. They save beside the
     /// cfg.
+    pub effects: Vec<(String, Arc<Rdp>)>,
+    /// 2070 `.efc` effects edited this session, by path. They save beside
+    /// the cfg.
     pub efcs: Vec<(String, Arc<Efc>)>,
     /// Which emitter of the selected entry's `.efc` the inspector edits.
     pub emitter_slot: usize,
-    /// The emitters of effects made in the editor, this session's and the
-    /// project's.
+    /// Emitters of effects made in the editor. It holds this session's
+    /// and the project's.
     pub(crate) emitters: Vec<effect::Authored>,
-    /// What the project held at each effect path before this session first
-    /// saved an edit there, so a save after undoing the edit puts it back.
+    /// What the project held at each effect path before this session
+    /// first saved an edit there. A save after an undo puts that copy
+    /// back.
     files_before: Vec<(String, Option<Vec<u8>>)>,
-    /// Animations edited this session, by path: saved beside the cfg.
+    /// Animations edited this session, by path. They save beside the cfg.
     pub animations: Vec<(String, Arc<Animation>)>,
-    /// Opens saved: a game original only becomes unsaved with an edit, so
-    /// opening another model or leaving does not ask about a file nobody
-    /// changed.
+    /// The undo ring. It opens in a saved state. A game original turns
+    /// unsaved only with an edit. So opening another model, or leaving,
+    /// does not ask about a file no one changed.
     history: History<Snapshot>,
-    /// The project holds this cfg: it was read from there or saved there.
+    /// True when the project holds this cfg. It came from the project, or
+    /// a save put it there.
     pub in_project: bool,
-    /// The doc as the game reads it, meshes loaded; rebuilt after edits.
+    /// The doc in the game's terms, with its meshes loaded. Edits rebuild
+    /// it.
     pub model: Model,
-    /// The model's own pieces first, then its props' as far as loaded.
+    /// Draw pieces in order. The model's own come first. Its props follow,
+    /// as far as they have loaded.
     pub pieces: Vec<Piece>,
-    /// How many of `pieces` are the model's own.
+    /// Counts the model's own pieces at the head of `pieces`.
     own: usize,
     nested: Vec<Nested>,
-    /// Props of the opening model are still loading: they frame the view
-    /// as they land, until someone turns it.
+    /// True while the opening model's props still load. Each landing prop
+    /// frames the view again. It stops when the user turns the view.
     framing: bool,
     pub selected: Option<Id>,
-    /// Which lists and entries are open in the hierarchy.
+    /// Tracks which lists and entries stand open in the hierarchy.
     pub tree: Tree<hierarchy::Row>,
-    /// The joint picked in the hierarchy, by its part's entry: what Attach
-    /// hangs the selected entry on.
+    /// The joint picked in the hierarchy, named by its part's entry.
+    /// Attach hangs the selected entry on it.
     pub joint: Option<(Id, u16)>,
     pub typing: Option<TextEdit<Field>>,
     pub gizmo: gizmo::Mode,
     pub view: view::View,
     pub playback: playback::Playback,
     player: playback::Player,
-    /// The cfg's lights as they light the view, and their clock.
+    /// The cfg's lights in the view, with their clock.
     pub lights: lights::Lights,
     install: Arc<Install>,
     cache: Arc<Cache>,
     pub message: Option<(String, bool)>,
-    /// Narrows the inspector's fields to names holding it.
+    /// Narrows the inspector's fields to names that hold this text.
     pub field_filter: String,
-    /// Seconds the inspector's New animation makes.
+    /// Length in seconds for the inspector's New animation.
     pub new_animation_length: f32,
     /// Sound clips the playhead crossed since the editor last played them.
     pub sounds_due: Vec<(Id, anno_formats::model::Sound)>,
-    /// Where the playhead stood after the last frame that played sound;
-    /// `None` while no clip's sound runs. A playhead found elsewhere moved
-    /// other than by playing, which stops them.
+    /// Where the playhead stood after the last frame that played sound.
+    /// It stays `None` while no clip's sound runs. A playhead found
+    /// elsewhere moved by some other means than playing. That move stops
+    /// the sounds.
     pub sound_clock: Option<(playback::Source, f32)>,
-    /// The game's sounds once loaded (the editor's, shared): names sound
-    /// clips and lists what one can play. `None` while they load, and for
-    /// 2070.
+    /// The game's sound library, once it loads. The editor shares one
+    /// copy. It names sound clips and lists what a clip can play. It stays
+    /// `None` during the load. 2070 has none.
     pub sounds: Option<Arc<anno_formats::audio::Library>>,
-    /// The hierarchy's search and open row menu; the timeline's zoom,
-    /// scroll and Add menu.
+    /// Pane state for two panes. `hierarchy` holds its search and open
+    /// row menu. `timeline` below holds its zoom, scroll and Add menu.
     pub hierarchy: hierarchy::Pane,
     pub timeline: timeline::Pane,
     pub names: SequenceNames,
@@ -369,8 +384,8 @@ impl ModelEditor {
         editor.view.show(&editor.pieces, &editor.model, None, true);
         editor.player.bind(&editor.pieces, &editor.model);
         (editor.player).bind_cloth(&editor.doc, &editor.install, &editor.cache);
-        // An animated model opens on its first sequence, paused; a still
-        // one is posed once, which hands the view its lights.
+        // An animated model opens on its first sequence, paused. Pose a
+        // still model once. That pose hands the view its lights.
         match editor.model.sequences.is_empty() {
             false => editor.play(playback::Source::Sequence(0)),
             true => editor.pose(),
@@ -382,7 +397,8 @@ impl ModelEditor {
         self.history.dirty()
     }
 
-    /// The MAIN config of a cfg, or a prp's `Prop`.
+    /// Gives a cfg's MAIN config. A cfg with no MAIN gives its first
+    /// config. A prp gives its `Prop`.
     pub fn main(&self) -> Option<Id> {
         let doc = &self.doc;
         let configs = || doc.children(Id::ROOT).filter(|&c| doc.name(c) == "Config");
@@ -392,7 +408,7 @@ impl ModelEditor {
             .or_else(|| doc.child(Id::ROOT, "Prop"))
     }
 
-    /// The entries of `list` under the MAIN config, in file order.
+    /// Lists `list`'s entries under the MAIN config, in file order.
     pub fn entries(&self, list: &str) -> Vec<Id> {
         let doc = &self.doc;
         (self.main().and_then(|m| doc.child(m, list)))
@@ -404,7 +420,8 @@ impl ModelEditor {
             .unwrap_or_default()
     }
 
-    /// The list an entry belongs to, when it is one of a MAIN list's.
+    /// Gives the MAIN list an entry belongs to. It gives None for entries
+    /// outside those lists.
     pub fn list_of(&self, entry: Id) -> Option<&'static str> {
         let list = self.doc.parent(entry)?;
         (self.doc.parent(list)? == self.main()?).then_some(())?;
@@ -412,8 +429,9 @@ impl ModelEditor {
         LISTS.iter().find(|(l, _)| *l == name).map(|(l, _)| *l)
     }
 
-    /// What the hierarchy calls an entry: its name, else its file's, else
-    /// its kind.
+    /// Gives the name the hierarchy shows for an entry. A sequence reads
+    /// by its `SequenceID`. Other entries take their `Name`, else their
+    /// file's name, else their `ConfigType` in lower case.
     pub fn label(&self, entry: Id) -> String {
         let doc = &self.doc;
         if self.list_of(entry) == Some("Sequences") {
@@ -437,7 +455,7 @@ impl ModelEditor {
         text("ConfigType").unwrap_or("entry").to_lowercase()
     }
 
-    /// Records the doc before an edit. Drags record once, at their start.
+    /// Records the doc before an edit. A drag records once, at its start.
     fn checkpoint(&mut self) {
         self.history.checkpoint_owned(Snapshot {
             doc: self.doc.clone(),
@@ -474,9 +492,9 @@ impl ModelEditor {
         done
     }
 
-    /// Reads the model from the doc again and rebuilds its own pieces;
-    /// meshes and textures come from the cache when unchanged. Props draw
-    /// from their loads, and a prop cfg new to the model queues one.
+    /// Reads the model from the doc again. It rebuilds the model's own
+    /// pieces. Unchanged meshes and textures come from the cache. Props
+    /// draw from their loads. A prop cfg new to the model queues a load.
     pub fn rebuild(&mut self) {
         match Model::load_doc(&self.install, &self.path, Some(&self.doc)) {
             Ok(mut model) => {
@@ -492,7 +510,8 @@ impl ModelEditor {
             .show(&self.pieces, &self.model, self.selected, false);
         self.player.bind(&self.pieces, &self.model);
         (self.player).bind_cloth(&self.doc, &self.install, &self.cache);
-        // A sequence edited or removed: its clips may have moved.
+        // An edit or removal can move a sequence's clips. Restart its
+        // source below.
         let source = match self.playback.source {
             playback::Source::Sequence(k) if k >= self.model.sequences.len() => {
                 playback::Source::Still
@@ -505,8 +524,9 @@ impl ModelEditor {
         self.pose();
     }
 
-    /// The props' pieces after the model's own, each loaded prop cfg
-    /// placed by every entry naming it; a cfg not yet loading queues.
+    /// Places the props' pieces after the model's own. Each loaded prop
+    /// cfg draws at every entry that names it. A cfg with no load yet
+    /// queues one.
     fn place_props(&mut self) {
         self.pieces.truncate(self.own);
         for prop in &self.model.props {
@@ -525,8 +545,9 @@ impl ModelEditor {
             let Load::Ready(pieces) = &n.load else {
                 continue;
             };
-            // On a joint the placement is in the joint's space: playback
-            // poses the pieces by their entry, as it does a part's.
+            // On a joint, the placement lives in the joint's space.
+            // Playback poses the pieces by their entry. It poses a part's
+            // pieces the same way.
             let at = prop.transform.matrix();
             self.pieces.extend(pieces.iter().map(|p| Piece {
                 local: math::multiply(&at, &p.local),
@@ -536,8 +557,8 @@ impl ModelEditor {
         }
     }
 
-    /// The props still to load, marked loading: as many as may start with
-    /// those running.
+    /// Marks queued props as loading and returns them. It starts as many
+    /// as the running loads leave room for.
     fn start_nested(&mut self) -> Vec<(String, bool, bool)> {
         let running = (self.nested.iter())
             .filter(|n| matches!(n.load, Load::Running))
@@ -552,9 +573,9 @@ impl ModelEditor {
             .collect()
     }
 
-    /// A prop cfg's pieces, loaded: drawn where its entries place it. While
-    /// the opening model's props land, the view fits them as long as the
-    /// camera stands where the model opened.
+    /// Takes in a prop cfg's loaded pieces. Its entries draw them where
+    /// they place the prop. While the opening model's props land, the view
+    /// fits them in. It stops once the camera leaves its opening spot.
     fn nested_loaded(&mut self, key: (String, bool, bool), pieces: Result<Vec<Piece>>) {
         let found = (self.nested.iter_mut())
             .find(|n| (&n.cfg, n.deform, n.follow) == (&key.0, key.1, key.2));
@@ -589,15 +610,15 @@ impl ModelEditor {
         self.pose();
     }
 
-    /// The selected entry's placement, when it has one to edit.
+    /// Gives an entry's placement, when the entry has one to edit.
     pub fn placement(&self, entry: Id) -> Option<Transform> {
         self.list_of(entry)
             .filter(|l| *l != "Sequences")
             .map(|_| cfg::placement(&self.doc, entry))
     }
 
-    /// Moves `entry` to `t`. `record` is false while a drag repeats it:
-    /// the drag recorded the doc when it began.
+    /// Moves `entry` to `t`. A drag repeats this call with `record`
+    /// false. The drag recorded the doc when it began.
     pub fn set_placement(&mut self, entry: Id, t: Transform, record: bool) {
         let Some(old) = self.placement(entry) else {
             return;
@@ -606,15 +627,15 @@ impl ModelEditor {
             self.checkpoint();
         }
         cfg::set_placement(&mut self.doc, entry, &t);
-        // A cloth starts again where it now hangs.
+        // Restart the cloth where it now hangs.
         if self.list_of(entry) == Some("Clothes") {
             (self.player).bind_cloth(&self.doc, &self.install, &self.cache);
         }
         self.moved(entry, &old, &t);
     }
 
-    /// Carries a placement change into the pieces and model without a
-    /// rebuild: every piece under the entry turns by the same matrix.
+    /// Carries a placement change into the pieces and the model. It
+    /// skips a rebuild. Every piece under the entry turns by one matrix.
     fn moved(&mut self, entry: Id, old: &Transform, new: &Transform) {
         let Some(inverse) = math::inverse(&old.matrix()) else {
             return self.rebuild();
@@ -651,8 +672,8 @@ impl ModelEditor {
         self.rebuild();
     }
 
-    /// Sets a clip's start and end (ms as text) and replays it. A drag
-    /// records once, at its first move.
+    /// Sets a clip's start and end. Both values are ms as text. It then
+    /// replays the clip. A drag records once, at its first move.
     pub fn retime(&mut self, start: Id, end: Id, from: &str, to: &str, record: bool) {
         if record {
             self.checkpoint();
@@ -660,7 +681,7 @@ impl ModelEditor {
         self.doc.set_text(start, from);
         self.doc.set_text(end, to);
         match Model::load_doc(&self.install, &self.path, Some(&self.doc)) {
-            // The meshes stay: a retime changes only the sequences.
+            // Keep the meshes. A retime changes only the sequences.
             Ok(model) => self.model.sequences = model.sequences,
             Err(e) => self.message = Some((format!("Model not read: {e:#}"), true)),
         }
@@ -670,7 +691,7 @@ impl ModelEditor {
         self.pose();
     }
 
-    /// What an entry's transformer rigs it with.
+    /// Gives the rig an entry's transformer sets on it.
     pub fn rig(&self, entry: Id) -> Option<Rig> {
         let m = &self.model;
         (m.parts.iter().map(|p| (p.element, p.rig)))
@@ -681,7 +702,7 @@ impl ModelEditor {
             .map(|(_, r)| r)
     }
 
-    /// The link to joint `j` of part entry `part`.
+    /// Builds the bone link to joint `j` of part entry `part`.
     pub fn link_to(&self, part: Id, j: u16) -> Option<BoneLink> {
         let k = self.model.parts.iter().position(|p| p.element == part)?;
         let skeleton = self.model.parts[k].mesh.as_ref()?.skeleton.as_ref()?;
@@ -691,9 +712,9 @@ impl ModelEditor {
         })
     }
 
-    /// Hangs `entry` on a joint, or takes it off with `None`, keeping it
-    /// where it shows in the bind pose: its placement turns into the new
-    /// joint's space (or the model's).
+    /// Hangs `entry` on a joint. `None` takes it off. The entry keeps the
+    /// place it shows in the bind pose. Its placement turns into the new
+    /// joint's space, or into model space when it comes off.
     pub fn attach(&mut self, entry: Id, link: Option<BoneLink>) {
         let Some(at) = self.placement(entry) else {
             return;
@@ -719,8 +740,8 @@ impl ModelEditor {
         self.rebuild();
     }
 
-    /// Adds an animation rdm to part entry `part`'s `<Animations>`, last:
-    /// its `AnimationID` is the list's old length.
+    /// Adds an animation rdm at the end of part entry `part`'s
+    /// `<Animations>`. Sequences then name it by that last position.
     pub fn add_animation(&mut self, part: Id, file: &str) -> Result<()> {
         let file = file.trim();
         anyhow::ensure!(file.ends_with(".rdm"), "an animation is an .rdm");
@@ -734,8 +755,9 @@ impl ModelEditor {
         Ok(())
     }
 
-    /// Appends an `ANIMATION` entry playing `file` once at its own pace to
-    /// part entry `part`'s `<Animations>`, made when it has none.
+    /// Appends an `ANIMATION` entry to part entry `part`'s
+    /// `<Animations>`. The entry plays `file` at its own pace. The list is
+    /// made first when the part has none.
     fn push_animation(&mut self, part: Id, file: &str) {
         let list = match self.doc.child(part, "Animations") {
             Some(l) => l,
@@ -747,10 +769,11 @@ impl ModelEditor {
         self.doc.insert(list, None, &xml);
     }
 
-    /// A new sequence that plays part `part`'s animation `animation` once
-    /// through, looped, as the game's idle: its id is Neutral Idle 1 until
-    /// the inspector changes it. The clip spans what the game fits it to,
-    /// `duration × Scale × max(LoopCount, 1)`.
+    /// Makes a new sequence for part `part`'s animation `animation`. It
+    /// plays the animation through once per loop, as the game's idle does.
+    /// Its id is Neutral Idle 1 until the inspector changes it. The clip
+    /// spans `duration × Scale × max(LoopCount, 1)`. The game fits clips
+    /// to that span.
     pub fn new_sequence(&mut self, part: usize, animation: usize) -> Result<()> {
         let main = self.main().context("the cfg has no MAIN config")?;
         let p = self.model.parts.get(part).context("no such part")?;
@@ -788,10 +811,12 @@ impl ModelEditor {
         Ok(())
     }
 
-    /// A copy of `entry` right after it, selected.
+    /// Copies `entry` to the place right after it. The copy becomes the
+    /// selection.
     pub fn duplicate(&mut self, entry: Id) {
         self.checkpoint();
-        // Sequences and bone links name meshes and particles by place.
+        // Sequences and bone links name meshes and particles by place,
+        // so their numbers must follow the copy.
         let old = self.list_of(entry).map(|l| (l, self.entries(l)));
         let copy = self.doc.duplicate(entry);
         if let Some((list, old)) = old {
@@ -814,9 +839,10 @@ impl ModelEditor {
         self.rebuild();
     }
 
-    /// Moves `entry` before `before` in its list, or last, as one edit.
-    /// Tracks and bone links name meshes and particles by their place in
-    /// their list (`ModelID`, `ParticleID`), so those follow the move.
+    /// Moves `entry` before `before` in its list, as one edit. No
+    /// `before` puts it last. Tracks and bone links name meshes and
+    /// particles by list place (`ModelID`, `ParticleID`). Those numbers
+    /// follow the move.
     pub fn reorder(&mut self, entry: Id, before: Option<Id>) {
         let Some(list) = self.doc.parent(entry) else {
             return;
@@ -830,9 +856,10 @@ impl ModelEditor {
         self.rebuild();
     }
 
-    /// Adds an entry to `list` that places `file` (a prop's cfg, a
-    /// particle's rdp): a copy of the list's first entry with its file
-    /// swapped, else the list's minimal entry.
+    /// Adds an entry to `list` that places `file`. `file` can be a prop's
+    /// cfg or a particle's rdp. The new entry copies the list's first
+    /// entry, with its file swapped. An empty list gets its minimal
+    /// entry instead.
     pub fn add(&mut self, list: &'static str, file: &str) -> Result<()> {
         let main = self.main().context("the cfg has no MAIN config")?;
         let file = file.trim().replace('/', "\\");
@@ -875,8 +902,8 @@ impl ModelEditor {
         Ok(())
     }
 
-    /// Writes the doc into the project, under the cfg's own path, so the
-    /// mod replaces the game's model.
+    /// Writes the doc into the project, under the cfg's own path. The mod
+    /// then replaces the game's model.
     pub fn stage(&mut self, project: &mut crate::project::Project) -> Result<()> {
         anyhow::ensure!(
             !self.path.ends_with(".brp"),
@@ -890,14 +917,15 @@ impl ModelEditor {
         Ok(())
     }
 
-    /// The field typing goes to, for the platform's text input.
+    /// Gives the typing buffer to the platform's text input.
     pub(crate) fn typing_buffer(&mut self) -> Option<&mut dyn gpui_editor_kit::field::InputBuffer> {
         self.typing
             .as_mut()
             .map(|t| t as &mut dyn gpui_editor_kit::field::InputBuffer)
     }
 
-    /// Where the gizmo sits: the selected entry's origin in model space.
+    /// Gives where the gizmo sits. That is the selected entry and its
+    /// placement matrix.
     pub fn pivot(&self) -> Option<(Id, Mat4)> {
         let entry = self.selected?;
         Some((entry, self.placement(entry)?.matrix()))
@@ -905,9 +933,10 @@ impl ModelEditor {
 }
 
 impl Editor {
-    /// Opens `path` (a `.cfg` or `.prp`) in the Model workspace: the
-    /// project's copy when it has one, else the game's. Edits to the open
-    /// one ask first, as every replaced document does (`Editor::leave`).
+    /// Opens `path` in the Model workspace. `path` is a `.cfg` or a
+    /// `.prp`. The project's copy wins when it has one. Else the game's
+    /// copy opens. Unsaved edits to the open model ask first, as they do
+    /// for every replaced document (`Editor::leave`).
     pub fn open_model(&mut self, path: &str, cx: &mut Context<Self>) {
         if !self.require_workspace(Workspace::Model) {
             return;
@@ -915,9 +944,9 @@ impl Editor {
         self.leave(crate::editor::Leave::Model(path.to_owned()), cx);
     }
 
-    /// Loads the model at `path` off the UI thread; the open one stays
-    /// until it is in, so a failed load keeps it. `discarded`: see
-    /// `Editor::go`.
+    /// Loads the model at `path` off the UI thread. The open model stays
+    /// until the new one is in. A failed load keeps it. See `Editor::go`
+    /// for `discarded`.
     pub(crate) fn load_model(&mut self, path: &str, discarded: bool, cx: &mut Context<Self>) {
         let Some(install) = self.install.clone() else {
             return self.message("The game is still opening", false);
@@ -940,8 +969,9 @@ impl Editor {
                 })
                 .await;
             this.update(cx, |this, cx| {
-                // One edited while this loaded, not by a choice to discard:
-                // ask again instead of dropping it.
+                // The open model gained edits while this one loaded. No
+                // one chose to discard them. Ask again, and do not drop
+                // the model.
                 if loaded.is_ok()
                     && !discarded
                     && this.model.as_ref().is_some_and(ModelEditor::dirty)
@@ -977,12 +1007,13 @@ impl Editor {
         self.model_recent.truncate(RECENT_MODELS);
     }
 
-    /// The model open before this one, which Back returns to.
+    /// Gives the model open before this one. Back returns to it.
     pub fn previous_model(&self) -> Option<&str> {
         self.model_recent.get(1).map(String::as_str)
     }
 
-    /// Back (Alt Left): the model open before this one, as after Open prop.
+    /// Goes back (Alt Left) to the model open before this one. Open prop
+    /// leaves the same trail.
     pub fn model_back(&mut self, cx: &mut Context<Self>) {
         match self.previous_model().map(str::to_owned) {
             Some(path) => self.open_model(&path, cx),
@@ -990,7 +1021,7 @@ impl Editor {
         }
     }
 
-    /// After an edit in the Model workspace: its panes redraw, and props
+    /// Runs after an edit in the Model workspace. Its panes redraw. Props
     /// the edit brought in start loading.
     pub(crate) fn model_edited(&mut self, cx: &mut Context<Self>) {
         if let Some(m) = &mut self.model
@@ -1002,9 +1033,9 @@ impl Editor {
         cx.notify();
     }
 
-    /// Starts loading the open model's queued props on the background
-    /// executor, [`NESTED_LOADS`] at a time; each one landing starts the
-    /// next. A load for a model since closed is dropped.
+    /// Starts the open model's queued prop loads on the background
+    /// executor. At most [`NESTED_LOADS`] run at once. Each landing load
+    /// starts the next. A load for a model closed since then drops.
     pub(crate) fn load_nested(&mut self, cx: &mut Context<Self>) {
         let Some(m) = &mut self.model else { return };
         for key in m.start_nested() {

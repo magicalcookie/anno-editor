@@ -1,9 +1,8 @@
-// Owns how island models move: the clip a cfg plays by default, baked once
-// per cfg, and each piece's pose from it and from the joints and
-// `ANIMATION_TRANSFORM` motion of every entry above the piece, which the
-// renderer loops on the GPU (gpu::Pose). The Model workspace's playback
-// (src/model/playback.rs) poses one model per frame on the CPU from the
-// same records and formulas.
+// How island models move. Each cfg's default clip bakes once per cfg.
+// A piece poses from that clip plus the joints and `ANIMATION_TRANSFORM`
+// motion above it, and the renderer loops the pose on the GPU
+// (gpu::Pose). Model playback (src/model/playback.rs) poses one model
+// per frame on the CPU from the same records.
 use anno_formats::{
     model::{BoneLink, Model, Motion, Play, Sequence, Transform},
     rdm::{Animation, JointPose, Rdm, Skeleton},
@@ -32,11 +31,11 @@ const IDLE: [u32; 2] = [100_691_457, 1000];
 const FPS: f32 = 30.;
 const MAX_FRAMES: usize = 1024;
 
-/// A cfg's default sequence (`IDLE`, else its first looped one playing a
-/// skinned part, else that part's first animation alone) baked: per part,
-/// its joints' model-space poses frame after frame, empty for parts that
-/// play nothing. Frames are evenly spaced over `period` seconds of wall
-/// time; the last runs back into the first.
+/// A cfg's default sequence, baked. The sequence is `IDLE`, else its
+/// first looped one that plays a skinned part, else that part's first
+/// animation alone. Per part it holds the joints' model-space poses
+/// frame after frame, empty for parts that play nothing. Frames space
+/// evenly over `period` seconds. The last runs back into the first.
 pub struct Clip {
     pub period: f32,
     pub frames: usize,
@@ -358,16 +357,16 @@ pub struct Skinned<'a> {
     pub part: usize,
 }
 
-/// The pose of a part placed through `chain` (outermost first, the part's
-/// own link last): its skeleton playing `skin`'s clip, and the joints and
-/// motion of every link. `None` when nothing in it moves.
+/// The pose of a part placed through `chain` (outermost first, the
+/// part's own link last). It combines the skeleton playing `skin`'s clip
+/// with the joints and motion of every link. `None` when nothing moves.
 ///
-/// Rigid links make one matrix a frame, the part's static placement's
-/// inverse times where the links place it then. A loop follows the clip a
-/// skin or a hang plays, else the longest motion's period; motions of
-/// another period jump once a loop. Skins and hangs start each object at a
-/// phase of its own, motion at the clock's zero, as the game starts it
-/// when the object appears.
+/// Rigid links make one matrix per frame: the part's static placement
+/// inverse times where the links place it then. The loop follows the clip
+/// a skin or hang plays, else the longest motion period. A motion with
+/// another period jumps once per loop. Skins and hangs start each object
+/// at its own phase. Motion starts at the clock's zero, as the game
+/// starts it when the object appears.
 pub fn part_pose(
     chain: &[&Link],
     skin: Option<Skinned>,

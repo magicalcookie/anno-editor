@@ -1,7 +1,8 @@
-// Owns the Model workspace's hierarchy pane: the cfg's lists and entries
-// as a tree, a skinned part's joints under it with the entries that hang on
-// them, its search, row menu and keys, and moving entries by dragging them
-// along their list or onto a joint.
+// Owns the Model workspace's hierarchy pane. It shows the cfg's lists
+// and entries as a tree. A skinned part's joints sit under it, with the
+// entries that hang on them. It owns the pane's search, row menu and
+// keys. It also moves entries when the user drags them along their list
+// or onto a joint.
 
 use super::{Field, LISTS, ModelEditor, playback::Source};
 use crate::editor::Editor;
@@ -16,8 +17,8 @@ use gpui_editor_kit::{
 };
 use std::rc::Rc;
 
-/// A hierarchy row: a list of the MAIN config, one of its entries, a
-/// part's skeleton, or one joint of it.
+/// Names one hierarchy row. A row is a list of the MAIN config, one of
+/// its entries, a part's skeleton heading, or one joint of that skeleton.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Row {
     List(Id),
@@ -26,22 +27,22 @@ pub enum Row {
     Joint(Id, u16),
 }
 
-/// The hierarchy's own state beside the doc: its search, and the row whose
-/// actions are open.
+/// Holds the hierarchy's own state, beside the doc. That is its search
+/// text and the row whose action menu is open.
 #[derive(Clone, Debug, Default)]
 pub struct Pane {
-    /// Narrows entries and joints to those whose name or file holds it,
-    /// case-insensitive.
+    /// Narrows entries and joints to those whose name or file holds this
+    /// text. The match ignores case.
     pub filter: String,
     /// The row whose action menu is open, and where it opened (window px).
     menu: Option<(Row, Point<Pixels>)>,
 }
 
-/// A search stops adding rows after this many matches: one letter over a
-/// city building's hundreds of props and a unit's two hundred joints.
+/// Caps the rows a search adds. One letter can match a city building's
+/// hundreds of props and a unit's two hundred joints.
 const MATCH_LIMIT: usize = 400;
 
-/// Row glyphs the kit lacks, on its 24-unit grid.
+/// Row glyphs the kit does not ship. They use its 24-unit grid.
 const PARTICLE: Icon = Icon(&[
     &[[12., 3.], [12., 9.]],
     &[[12., 15.], [12., 21.]],
@@ -92,19 +93,20 @@ const CLOTH: Icon = Icon(&[
         [5., 11.],
     ],
 ]);
-/// A bone: a shaft with split ends.
+/// A bone glyph. It draws a shaft with split ends.
 const JOINT: Icon = Icon(&[
     &[[7., 17.], [17., 7.]],
     &[[4., 16.], [7., 17.], [8., 20.]],
     &[[16., 4.], [17., 7.], [20., 8.]],
 ]);
-/// A placed cfg: one model set down over another, unlike a mesh's cube.
+/// A placed-cfg glyph. It sets one model down over another. A mesh uses
+/// a cube instead.
 const PROP: Icon = Icon(&[
     &[[9., 4.], [20., 4.], [20., 15.]],
     &[[4., 9.], [15., 9.], [15., 20.], [4., 20.], [4., 9.]],
 ]);
 
-/// The glyph and the one word for what a list's entries are.
+/// Gives a list's glyph and its one-word entry name.
 fn kind(list: &str) -> (Icon, &'static str) {
     match list {
         "Models" => (Icon::CUBE, "mesh"),
@@ -130,9 +132,9 @@ fn glyph(m: &ModelEditor, row: Row) -> Icon {
     }
 }
 
-/// What sits under a row. Entries that hang on a joint show under their
-/// host part as well as in their list; a part with a skeleton has its
-/// joints as a tree.
+/// Lists the rows under `row`. An entry that hangs on a joint shows
+/// under its host part. It also shows in its own list. A part with a
+/// skeleton shows its joints as a tree.
 fn row_children(m: &ModelEditor, row: Row) -> Vec<Row> {
     let doc = &m.doc;
     let skeleton = |part: Id| {
@@ -177,8 +179,9 @@ fn row_children(m: &ModelEditor, row: Row) -> Vec<Row> {
     }
 }
 
-/// A row's name and the muted note right of it: a list's count, where an
-/// entry hangs, a sequence's length, else an entry's file or its kind.
+/// Gives a row's name and the muted note at its right. A list shows its
+/// count. A hung entry shows its joint. A sequence shows its length.
+/// Other entries show their file, else their kind.
 pub(super) fn row_label(m: &ModelEditor, row: Row) -> (String, String) {
     let doc = &m.doc;
     match row {
@@ -202,8 +205,8 @@ pub(super) fn row_label(m: &ModelEditor, row: Row) -> (String, String) {
                 });
                 return (label, detail);
             }
-            // The file when the name is something else, so two meshes
-            // named alike tell apart; else what the entry is.
+            // Show the file when the name says something else. Two
+            // meshes with one name then tell apart. Else show the kind.
             let file = (doc.child(e, "FileName"))
                 .map(|f| doc.text(f))
                 .and_then(|f| f.rsplit(['/', '\\']).next())
@@ -229,7 +232,7 @@ pub(super) fn row_label(m: &ModelEditor, row: Row) -> (String, String) {
 }
 
 impl ModelEditor {
-    /// The joint `entry` hangs on, by name.
+    /// Gives the name of the joint `entry` hangs on.
     fn joint_of(&self, entry: Id) -> Option<String> {
         let l = self.rig(entry)?.link?;
         let host = self.model.parts.get(l.model as usize)?;
@@ -237,9 +240,9 @@ impl ModelEditor {
         Some(s.name(s.find_hash(l.bone)?).to_owned())
     }
 
-    /// Types into `entry`'s `Name` leaf, for F2 and the row menu's Rename;
-    /// Enter commits it as one edit. Sequences have none: their id names
-    /// them.
+    /// Starts typing into `entry`'s `Name` leaf. F2 and the row menu's
+    /// Rename both start it. Enter commits it as one edit. Sequences have
+    /// no `Name`. Their id names them.
     pub fn start_rename(&mut self, entry: Id) -> bool {
         let Some(leaf) = self.doc.child(entry, "Name") else {
             self.message = Some(("This entry has no Name to rename".into(), false));
@@ -250,18 +253,19 @@ impl ModelEditor {
         true
     }
 
-    /// The cfg a `Files` entry places.
+    /// Gives the cfg a `Files` entry places.
     pub fn prop_cfg(&self, entry: Id) -> Option<String> {
         (self.model.props.iter())
             .find(|p| p.element == entry)
             .map(|p| p.cfg.clone())
     }
 
-    /// Whether `part` hangs on `entry`, directly or through other parts:
-    /// hanging `entry` on one of `part`'s joints would close a loop.
+    /// Says whether `part` hangs on `entry`. The link can run direct or
+    /// through other parts. Hanging `entry` on one of `part`'s joints then
+    /// closes a loop.
     fn hangs_on(&self, part: Id, entry: Id) -> bool {
         let mut at = part;
-        // A chain longer than the cfg has parts is a loop already.
+        // A chain longer than the cfg's part count is a loop already.
         for _ in 0..=self.model.parts.len() {
             if at == entry {
                 return true;
@@ -275,15 +279,15 @@ impl ModelEditor {
         true
     }
 
-    /// `entry` dropped on `row` in the hierarchy: onto an entry of its own
-    /// list it takes that entry's place, onto its list's header it goes
-    /// last, onto a joint it hangs there. Anything else is not a drop.
+    /// Drops `entry` on `row` in the hierarchy. On an entry of its own
+    /// list, it takes that entry's place. On its list header, it goes
+    /// last. On a joint, it hangs there. Any other target is no drop.
     pub fn drop_entry(&mut self, entry: Id, row: Row) {
         let list = self.doc.parent(entry);
         match row {
             Row::Entry(target) if target != entry && self.doc.parent(target) == list => {
-                // Dragged down, it lands after the row; up, before it: the
-                // row it is dropped on is where it ends up either way.
+                // A drag down lands after the row. A drag up lands
+                // before it. Either way, the drop row marks the spot.
                 let siblings = self.entries(self.list_of(entry).unwrap_or(""));
                 let from = siblings.iter().position(|&e| e == entry);
                 let to = siblings.iter().position(|&e| e == target);
@@ -309,10 +313,11 @@ impl ModelEditor {
         }
     }
 
-    /// After entries of `list` moved, came or went: references by place
-    /// (meshes', particles') follow each entry of `old`, the list as it was,
-    /// to where it is now. A reference to an entry gone stays as it was.
-    /// Duplicating or removing a mesh shifts the ones after it alike.
+    /// Follows a change to `list`'s entries. Call it after entries move,
+    /// arrive or go. References by place follow each entry of `old` to its
+    /// new place. Mesh and particle references work this way. A reference
+    /// to a gone entry stays as it was. A duplicate or a removal shifts
+    /// later entries in the same way.
     pub(super) fn follow_places(&mut self, list: &str, old: &[Id]) {
         if !matches!(list, "Models" | "Particles") {
             return;
@@ -324,10 +329,11 @@ impl ModelEditor {
         self.renumber(list, &to);
     }
 
-    /// Rewrites every reference to an entry of `list` ("Models" or
-    /// "Particles") from its old place `k` to `to[k]`: track elements that
-    /// play a mesh's animation or run a particle, and bone links. A sound's
-    /// `ModelID` is not a place in the list and stays.
+    /// Rewrites every reference to an entry of `list`. `list` is "Models"
+    /// or "Particles". Each old place `k` becomes `to[k]`. Track elements
+    /// that play a mesh's animation count. So do elements that run a
+    /// particle, and bone links. A sound's `ModelID` is no place in the
+    /// list, so it stays.
     fn renumber(&mut self, list: &str, to: &[usize]) {
         let Some(main) = self.main() else { return };
         let doc = &self.doc;
@@ -359,8 +365,9 @@ impl ModelEditor {
     }
 }
 
-/// Drag payload: an entry dragged in the hierarchy, with its list, its
-/// place in it, and whether it has a placement to hang on a joint.
+/// Carries a hierarchy drag. It holds the entry, its list and its place
+/// in that list. It also says whether the entry has a placement, so it
+/// can hang on a joint.
 #[derive(Clone, Copy, Debug)]
 pub struct EntryDrag {
     entry: Id,
@@ -370,7 +377,7 @@ pub struct EntryDrag {
 }
 
 impl EntryDrag {
-    /// Whether dropping it on `row` does something; see
+    /// Says whether a drop on `row` does anything. See
     /// [`ModelEditor::drop_entry`].
     fn fits(&self, row: Row, row_list: Option<Id>) -> bool {
         match row {
@@ -382,7 +389,7 @@ impl EntryDrag {
     }
 }
 
-/// What the row menu does.
+/// Names one row-menu action.
 #[derive(Clone, Copy, Debug)]
 enum Act {
     Play(Source),
@@ -395,7 +402,8 @@ enum Act {
     Hang(Id, u16),
 }
 
-/// A row's menu: label, its key, what it does; disabled items carry why.
+/// Builds a row's menu. Each item gives a label, its key and its action.
+/// A disabled item carries its reason instead.
 fn actions(m: &ModelEditor, row: Row) -> Vec<(String, &'static str, Result<Act, &'static str>)> {
     let mut out = Vec::new();
     match row {
@@ -404,8 +412,8 @@ fn actions(m: &ModelEditor, row: Row) -> Vec<(String, &'static str, Result<Act, 
                 out.push(("Play".into(), "", Ok(Act::Play(Source::Sequence(k)))));
             }
             if let Some(part) = m.model.parts.iter().position(|p| p.element == e) {
-                // A dozen at most: a unit part carries forty, and the
-                // timeline's source list has them all.
+                // Cap the menu at a dozen. A unit part can carry forty
+                // animations. The timeline's source list holds them all.
                 for (animation, path) in m.model.parts[part].animations.iter().enumerate().take(12)
                 {
                     let file = path.rsplit('/').next().unwrap_or(path);
@@ -449,7 +457,8 @@ fn actions(m: &ModelEditor, row: Row) -> Vec<(String, &'static str, Result<Act, 
     out
 }
 
-/// The lists of the MAIN config the cfg has, in the hierarchy's order.
+/// Lists the MAIN config lists the cfg has. They keep the hierarchy's
+/// order.
 fn lists(m: &ModelEditor) -> Vec<Row> {
     let Some(main) = m.main() else {
         return Vec::new();
@@ -459,9 +468,9 @@ fn lists(m: &ModelEditor) -> Vec<Row> {
         .collect()
 }
 
-/// The rows the pane shows: the open part of the tree, or while searching,
-/// every entry and joint that matches under its list and part, whatever is
-/// open.
+/// Gives the rows the pane shows. Without a search, it gives the open
+/// part of the tree. With a search, it gives every matching entry and
+/// joint, under its list and part. Open state does not matter then.
 pub(super) fn visible_rows(m: &ModelEditor) -> Vec<tree::Row<Row>> {
     let needle = m.hierarchy.filter.trim().to_lowercase();
     if needle.is_empty() {
@@ -471,7 +480,7 @@ pub(super) fn visible_rows(m: &ModelEditor) -> Vec<tree::Row<Row>> {
             |row| row_children(m, *row),
         );
     }
-    // Hung entries also sit in their own list; found there once is enough.
+    // A hung entry also sits in its own list. One find there is enough.
     let children = |row: &Row| {
         let mut rows = row_children(m, *row);
         if matches!(row, Row::Entry(_)) {
@@ -483,8 +492,8 @@ pub(super) fn visible_rows(m: &ModelEditor) -> Vec<tree::Row<Row>> {
     tree::Tree::<Row>::flatten_matching(lists(m), children, matches, MATCH_LIMIT)
 }
 
-/// Whether the search `needle` (lowercase) finds `row`: an entry or joint
-/// whose name or note holds it.
+/// Says whether `needle` finds `row`. `needle` is lowercase. An entry or
+/// joint matches when its name or its note holds the text.
 fn found(m: &ModelEditor, row: Row, needle: &str) -> bool {
     matches!(row, Row::Entry(_) | Row::Joint(..)) && {
         let (label, detail) = row_label(m, row);
@@ -492,8 +501,8 @@ fn found(m: &ModelEditor, row: Row, needle: &str) -> bool {
     }
 }
 
-/// The row the arrow keys move from: the selected entry, else the picked
-/// joint.
+/// Gives the row the arrow keys move from. The selected entry wins. Else
+/// the picked joint counts.
 fn current(m: &ModelEditor, rows: &[tree::Row<Row>]) -> Option<usize> {
     let entry = m.selected.map(Row::Entry);
     let joint = m.joint.map(|(p, j)| Row::Joint(p, j));
@@ -501,13 +510,13 @@ fn current(m: &ModelEditor, rows: &[tree::Row<Row>]) -> Option<usize> {
         .or_else(|| joint.and_then(|j| rows.iter().position(|r| r.node == j)))
 }
 
-/// One shown row, worked out once per render.
+/// Holds one shown row. Each render works it out once.
 struct Shown {
     label: SharedString,
     detail: SharedString,
     selected: bool,
     glyph: Icon,
-    /// The list an entry sits in and its place there, for drops.
+    /// The entry's list and its place in it. Drops read both.
     list: Option<Id>,
     place: usize,
     drag: Option<EntryDrag>,
@@ -516,13 +525,14 @@ struct Shown {
 }
 
 impl Editor {
-    /// Keys for the hierarchy. While its search is typed: typing filters,
-    /// Enter keeps the search and selects the first match, Escape clears
-    /// it. While nothing is typed: Escape closes the row menu, arrows move
-    /// through the rows (an entry selects, a joint picks), Enter opens the
-    /// selected prop's cfg, F2 renames the selected entry. Runs before the
-    /// typed field and the viewport; passes on every key while another
-    /// field is typed.
+    /// Handles the hierarchy's keys. While the search takes typing,
+    /// typing filters the tree. Enter keeps the search and selects the
+    /// first entry row. Escape clears the search. With no typing, Escape
+    /// closes the row menu. Arrows move through the rows. An entry row
+    /// selects. A joint row picks the joint. Enter opens the selected
+    /// prop's cfg. F2 renames the selected entry. This runs before the
+    /// typed field and the viewport. It passes on every key while another
+    /// field takes typing.
     pub(crate) fn model_hierarchy_key(
         &mut self,
         event: &KeyDownEvent,
@@ -576,7 +586,8 @@ impl Editor {
             _ => {
                 let rows = visible_rows(m);
                 let at = current(m, &rows);
-                // Asked only of rows that open, which key themselves.
+                // Only rows that open reach this call. They key
+                // themselves in the tree.
                 let nav = m.tree.navigate(event, &rows, at, |row| Some(*row));
                 match nav {
                     Some(tree::Nav::Select(i)) => match rows[i].node {
@@ -585,7 +596,8 @@ impl Editor {
                             m.joint = Some((p, j));
                             m.pose();
                         }
-                        // Lists and the Joints heading hold no selection.
+                        // A list row and the Joints heading hold no
+                        // selection. Skip past them.
                         _ => return self.model_hierarchy_skip(event, i, cx),
                     },
                     Some(tree::Nav::Relayout) => {}
@@ -597,9 +609,10 @@ impl Editor {
         true
     }
 
-    /// An arrow landed on row `i`, a heading (a list, a part's Joints): up
-    /// and down keep going to the next entry or joint, right opens it and
-    /// steps in, left stays where it was.
+    /// Handles an arrow that lands on heading row `i`. A heading is a
+    /// list or a part's Joints row. Up and down keep going to the next
+    /// entry or joint. Right opens the heading and steps in. Left stays
+    /// put.
     fn model_hierarchy_skip(
         &mut self,
         event: &KeyDownEvent,
@@ -641,7 +654,7 @@ impl Editor {
         true
     }
 
-    /// Runs a row menu item.
+    /// Runs one row-menu action.
     fn model_hierarchy_act(&mut self, act: Act, cx: &mut Context<Self>) {
         let Some(m) = &mut self.model else { return };
         m.hierarchy.menu = None;
@@ -765,7 +778,7 @@ impl Editor {
                         m.pose();
                     }
                     Row::Entry(id) if e.click_count() == 2 && m.prop_cfg(id).is_some() => {
-                        // A prop's own cfg opens in its place.
+                        // Open the prop's own cfg in this model's place.
                         if let Some(cfg) = m.prop_cfg(id) {
                             return this.open_model(&cfg, cx);
                         }
@@ -809,9 +822,10 @@ impl Editor {
                 if matches!(row, Row::Entry(_) | Row::List(_) | Row::Joint(..)) {
                     let (list, place) = (s.list, s.place);
                     let dropped = entity.clone();
-                    // Onto an entry it takes that place: an accent rule on
-                    // the side it lands, under the row dragged down, over
-                    // it dragged up. Onto a joint or a header it goes in.
+                    // On an entry, the drag takes that entry's place.
+                    // Mark the landing side with an accent rule. It sits
+                    // under the row on a drag down and over it on a drag
+                    // up. On a joint or a header, the drag goes in.
                     el = el
                         .drag_over::<EntryDrag>(move |style, drag, _, _| {
                             if !drag.fits(row, list) {
@@ -841,8 +855,8 @@ impl Editor {
                         });
                 }
                 if let Some(text) = &s.rename {
-                    // Over the label: arrow, glyph and gaps take 32 px
-                    // after the row's indent.
+                    // Sit over the label. Arrow, glyph and gaps take
+                    // 30 px after the row's indent.
                     let left = 6. + rows[i].depth as f32 * 14. + 30.;
                     el = el.child(
                         div()
@@ -852,9 +866,9 @@ impl Editor {
                             .bottom(px(1.))
                             .left(px(left))
                             .right(px(4.))
-                            // A press here places the caret; the row under
-                            // it must not take it as a click that selects
-                            // and ends the rename.
+                            // A press here places the caret. The row under
+                            // it must not read the press as a click. A
+                            // click would select and end the rename.
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .child(
                                 text_field("model-rename-field", "", Some(text.clone()), "Name")
@@ -889,7 +903,8 @@ impl Editor {
             .map(|t| t.display());
         let filled = !m.hierarchy.filter.is_empty();
         let filter = m.hierarchy.filter.clone();
-        // The rows found, not the parts and joints shown above them.
+        // Count the matching rows only. The parts and joints shown above
+        // them do not count.
         let hits = searching.then(|| {
             let needle = query.to_lowercase();
             rows.iter().filter(|r| found(m, r.node, &needle)).count()

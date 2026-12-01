@@ -411,6 +411,203 @@ fn a_lower_render_scale_draws_and_picks_where_full_size_does() {
     }
 }
 
+// A reduced pane beside a full one draws into targets half the size, with
+// no cascades or posed targets of its own and its sun unshadowed, while the
+// full one keeps both. Once drawn it is still, its pane showing the last
+// frame, until the host writes what it draws or its camera moves; a full
+// pane never is.
+#[test]
+fn a_reduced_view_draws_half_size_unshadowed_and_holds_still() {
+    let world = Extent {
+        center: [0.; 3],
+        size: 8.,
+    };
+    let (mut scene, _) = scene(Material::Lit);
+    scene
+        .batches
+        .push(single(quad(10., 0., Material::Lit), math::IDENTITY));
+    scene.light = Light {
+        sun: [1., 2., 0.],
+        sun_color: [0.7; 3],
+        sky: [0.3; 3],
+        ground: [0.3; 3],
+        shadows: Some(Shadows {
+            resolution: 1024,
+            cascades: 2,
+            cascade_resolution: 512,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let renderer = Renderer::default();
+    renderer.set_scene(&scene);
+    let mut target = Offscreen::new(640, 640).unwrap();
+    let lens = Camera {
+        tilt: 0.9,
+        ..Camera::perspective()
+    };
+    target.aim(&renderer, lens, world);
+    target.aim_at(&renderer, 1, Camera::default(), world, Quality::Reduced);
+    for _ in 0..200 {
+        target.frame_beside(&renderer, &[1]).unwrap();
+        if renderer.settled() {
+            break;
+        }
+    }
+    target.frame_beside(&renderer, &[1]).unwrap();
+    let views = || {
+        let state = renderer.lock();
+        [0, 1].map(|i| state.slots[i].view.unwrap())
+    };
+    let device = target.device().clone();
+    let still = |slot: usize| renderer.still(slot, views()[slot], &device);
+    {
+        let state = renderer.lock();
+        let [full, reduced] = [0, 1].map(|i| state.slots[i].targets.as_ref().unwrap());
+        assert_eq!(full.size, [640, 640]);
+        assert_eq!(reduced.size, [320, 320]);
+        assert!(full.cascades.is_some(), "the full view's cascades");
+        assert!(reduced.cascades.is_none(), "cascades in the reduced view");
+        assert!(reduced.posed_vis.is_none() && reduced.posed_depth.is_none());
+        assert_eq!(state.slots[1].drawn.cascades, 0);
+    }
+    assert!(still(1), "a settled reduced view is still");
+    assert!(!still(0), "a full view is never still");
+    renderer.set_scene(&scene);
+    assert!(!still(1), "a new scene shows in the reduced view");
+    target.frame_beside(&renderer, &[1]).unwrap();
+    assert!(still(1));
+    let moved = Camera {
+        zoom: 2.,
+        ..Camera::default()
+    };
+    target.aim_at(&renderer, 1, moved, world, Quality::Reduced);
+    assert!(!still(1), "a moved camera draws again");
+}
+
+// Panes draw at clocks of their own, the reduced one held at its first
+// frame, and a buffer every view writes as it prepares holds each view's
+// clock for that view's commands, all in one submission.
+#[test]
+fn a_reduced_view_draws_its_passes_at_its_own_clock() {
+    let _clock = CLOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let hold = |t: f32| HELD_CLOCK.store(t.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    hold(1.);
+    let renderer = Renderer::default();
+    let lit = "select(vec3<f32>(0.0), vec3<f32>(1.0), clock.x > 1.5)";
+    renderer.set_scene(&Scene {
+        light: Light {
+            sun: [0., 1., 0.],
+            sun_color: [1.; 3],
+            ..Default::default()
+        },
+        passes: vec![scene::Quad::clocked(Stage::Blend, lit)],
+        ..Default::default()
+    });
+    let world = Extent {
+        center: [0.; 3],
+        size: 10.,
+    };
+    let mut target = Offscreen::new(64, 64).unwrap();
+    target.aim(&renderer, Camera::default(), world);
+    target.aim_at(&renderer, 1, Camera::default(), world, Quality::Reduced);
+    for _ in 0..50 {
+        target.frame_panes(&renderer, &[0, 1]).unwrap();
+        if renderer.settled() {
+            break;
+        }
+    }
+    hold(2.);
+    // Moved, so the reduced view draws again, its clock still held.
+    let nudged = Camera {
+        zoom: 1.1,
+        ..Camera::default()
+    };
+    target.aim_at(&renderer, 1, nudged, world, Quality::Reduced);
+    let panes = target.frame_panes(&renderer, &[0, 1]).unwrap();
+    hold(f32::NAN);
+    let middle = |pane: &Option<Vec<u8>>| {
+        let pixels = pane.as_ref().expect("both panes drew");
+        pixels[(32 * 64 + 32) * 4]
+    };
+    let [full, reduced] = [0, 1].map(|i| middle(&panes[i]));
+    assert!(full > 64, "the full view at the clock: {full}");
+    assert!(
+        reduced < 16,
+        "the reduced view at its first frame's: {reduced}"
+    );
+}
+
+// A pane left undrawn keeps its targets for IDLE_FRAMES of the others'
+// frames and IDLE_TIME both: a fast window's frames alone do not let it go.
+#[test]
+fn an_undrawn_pane_is_let_go_after_frames_and_time_both() {
+    let renderer = Renderer::default();
+    renderer.set_scene(&Scene {
+        batches: vec![single(quad(4., 0., Material::Lit), math::IDENTITY)],
+        light: neutral(),
+        ..Default::default()
+    });
+    let world = Extent {
+        center: [0.; 3],
+        size: 8.,
+    };
+    let mut target = Offscreen::new(64, 64).unwrap();
+    target.aim(&renderer, Camera::default(), world);
+    target.aim_in(&renderer, 1, Camera::default(), world);
+    target.frame_beside(&renderer, &[1]).unwrap();
+    let held = |renderer: &Renderer| renderer.lock().slots[1].targets.is_some();
+    assert!(held(&renderer));
+    let started = std::time::Instant::now();
+    for _ in 0..IDLE_FRAMES + 10 {
+        target.frame(&renderer).unwrap();
+    }
+    if started.elapsed() < IDLE_TIME {
+        assert!(held(&renderer), "let go after its frames, before its time");
+    }
+    // Its time counts from its first frame undrawn, just after `started`.
+    let margin = std::time::Duration::from_millis(100);
+    std::thread::sleep(IDLE_TIME.saturating_sub(started.elapsed()) + margin);
+    target.frame(&renderer).unwrap();
+    assert!(!held(&renderer), "kept past both");
+}
+
+// The UI thread's layout time is its span from build to done, not the
+// gap until a viewport's recording starts; CPU time is the longer of the
+// UI thread's work and the recording, which run side by side.
+#[test]
+fn ui_time_runs_from_built_to_done() {
+    let renderer = Renderer::default();
+    renderer.set_scene(&Scene {
+        batches: vec![single(quad(4., 0., Material::Lit), math::IDENTITY)],
+        light: neutral(),
+        ..Default::default()
+    });
+    let mut target = Offscreen::new(64, 64).unwrap();
+    target.aim(
+        &renderer,
+        Camera::default(),
+        Extent {
+            center: [0.; 3],
+            size: 8.,
+        },
+    );
+    target.settle(&renderer).unwrap();
+    let work = std::time::Duration::from_millis(30);
+    for _ in 0..30 {
+        renderer.mark_frame();
+        renderer.mark_built();
+        std::thread::sleep(work);
+        renderer.mark_done();
+        // A recording that starts long after the build: no layout.
+        std::thread::sleep(work);
+        target.frame(&renderer).unwrap();
+    }
+    let s = renderer.stats();
+    assert!((25.0..60.).contains(&s.layout_ms), "layout {s:?}");
+    assert_eq!(s.cpu_ms, (s.build_ms + s.layout_ms).max(s.encode_ms));
+}
+
 #[test]
 fn stats_report_the_devices_memory() {
     let mut target = Offscreen::new(64, 64).unwrap();
@@ -2477,6 +2674,95 @@ fn placement_textures_hold_the_levels_their_distance_needs() {
     // Away again: the levels go once nobody asks for them.
     settle(&mut target, &renderer, 0.3);
     assert_eq!(resident_base(&renderer), far);
+}
+
+// A placement bent to the ground, which the slope may stretch, keeps
+// BEND_LEVELS (cull.wgsl) finer than its distance asks, not every level;
+// coarser textures keep one level less than the distance asks.
+#[test]
+fn bent_and_coarser_placements_hold_bounded_levels() {
+    let mut target = Offscreen::new(320, 240).unwrap();
+    let plain = residency_renderer(levelled().into(), false);
+    let bent = residency_renderer(levelled().into(), false);
+    let mut data = quad(2., 0., Material::Lit);
+    data.texture = Some(levelled().into());
+    data.terrain_adapt = Some(TerrainAdapt::Relative);
+    bent.set_pieces(vec![Piece {
+        levels: vec![(Arc::new(Mesh::new(data).unwrap()), 0.)],
+        impostor: None,
+        pose: None,
+    }]);
+    bent.set_placements(&[0], &[adapting(math::IDENTITY, true, false, 0.)]);
+    let settle = |target: &mut Offscreen, renderer: &Renderer, zoom: f32| {
+        target.aim(renderer, residency_camera(zoom, 0.6), RESIDENCY_WORLD);
+        target.settle(renderer).unwrap();
+        resident_base(renderer)
+    };
+    // Far, the bent one lets levels go as well, down to the 64-texel
+    // floor (level 2 of 256) a little farther than the plain square.
+    assert_eq!(settle(&mut target, &plain, 0.1), 2);
+    assert!(settle(&mut target, &bent, 0.1) >= 1, "far, the bent one");
+    assert!(
+        (0..20).any(|k| settle(&mut target, &bent, 0.1 / 1.15f32.powi(k)) == 2),
+        "the bent one never reaches the floor"
+    );
+    // Where the plain square wants level 1, the bent one wants finer.
+    let zoom = (0..40)
+        .map(|k| 0.1 * 1.15f32.powi(k))
+        .find(|&z| settle(&mut target, &plain, z) == 1)
+        .expect("a zoom that wants level 1");
+    assert_eq!(settle(&mut target, &bent, zoom), 0, "bent at zoom {zoom}");
+    // Coarser: where the plain square first wants level 0, level 1.
+    let zoom = (0..40)
+        .map(|k| zoom * 1.15f32.powi(k))
+        .find(|&z| settle(&mut target, &plain, z) == 0)
+        .expect("a zoom that wants level 0");
+    plain.set_detail(Detail {
+        coarser_textures: true,
+        ..Default::default()
+    });
+    // The cull's wants come a frame after the draw that asked.
+    settle(&mut target, &plain, zoom);
+    assert_eq!(
+        settle(&mut target, &plain, zoom),
+        1,
+        "coarser at zoom {zoom}"
+    );
+}
+
+// A new piece list packs beside the arena drawing: the placements stay on
+// screen throughout, and textures both lists use keep their levels.
+#[test]
+fn a_new_piece_list_keeps_drawing_and_keeps_texture_levels() {
+    let mut target = Offscreen::new(320, 240).unwrap();
+    let renderer = residency_renderer(levelled().into(), false);
+    let mesh = {
+        let state = renderer.lock();
+        state.assets.placed.pieces_meshes()[0].clone()
+    };
+    target.aim(&renderer, residency_camera(6., 0.6), RESIDENCY_WORLD);
+    let before = target.settle(&renderer).unwrap();
+    assert_eq!(resident_base(&renderer), 0);
+    // The same mesh, a second placement beside it.
+    let piece = || Piece {
+        levels: vec![(mesh.clone(), 0.)],
+        impostor: None,
+        pose: None,
+    };
+    renderer.set_pieces(vec![piece(), piece()]);
+    renderer.set_placements(&[0, 1], &[math::IDENTITY, math::translate([3., 0., 0.])]);
+    let middle = (120 * 320 + 160) * 4;
+    for frame in 0..20 {
+        let pixels = target.frame(&renderer).unwrap();
+        assert_eq!(resident_base(&renderer), 0, "frame {frame}: levels let go");
+        assert_eq!(
+            pixels[middle..middle + 4],
+            before[middle..middle + 4],
+            "frame {frame}: the placement left the screen"
+        );
+    }
+    target.settle(&renderer).unwrap();
+    assert_eq!(renderer.lock().assets.placed.count, 2);
 }
 
 #[test]
@@ -4860,7 +5146,7 @@ impl Pass for Shade {
 
     fn record(&self, _frame: &Record<'_>, _pass: &mut wgpu::RenderPass<'_>) {}
 
-    fn cloud_shade(&self) -> Option<CloudShade> {
+    fn cloud_shade(&self, _view: usize) -> Option<CloudShade> {
         self.0.lock().unwrap().clone()
     }
 }
@@ -5723,6 +6009,62 @@ fn ground_page_pool_grows_for_two_views_and_keeps_their_pages() {
         );
     }
     assert_eq!(sheets(), grown);
+}
+
+// New terrain on the same grid (a recolor, an undo) keeps the page pool
+// as it grew and bakes every page again into it, rather than a new pool
+// starting at one sheet and copying itself across as it grows back. The
+// rebake may grow it once (`GroundPages::fit`).
+#[test]
+fn new_terrain_on_the_same_grid_keeps_the_page_pool() {
+    let (scene, _, half) = paged_ground();
+    let world = Extent {
+        center: [0.; 3],
+        size: half * 2.,
+    };
+    let renderer = Renderer::default();
+    renderer.set_scene(&scene);
+    let sheets = || {
+        let state = renderer.lock();
+        let pages = state.device.as_ref().and_then(|d| d.ground_pages.as_ref());
+        pages.map_or(0, |p| p.sheets)
+    };
+    let close = Camera {
+        tilt: 1.1,
+        zoom: 8.,
+        fov: 1.1,
+        ..Camera::default()
+    };
+    let mut big = Offscreen::new(2560, 1920).unwrap();
+    big.aim(&renderer, close, world);
+    let before = big.settle(&renderer).unwrap();
+    let grown = sheets();
+    assert!(grown > 1, "the view wants more than a sheet");
+    // The same ground surface over new terrain from the same field.
+    let (again, _, _) = paged_ground();
+    renderer.set_scene(&Scene {
+        terrain: again.terrain,
+        ..scene
+    });
+    let mut baked = 0;
+    for _ in 0..200 {
+        big.frame(&renderer).unwrap();
+        assert!(sheets() >= grown, "a new pool of {} sheets", sheets());
+        let pages = renderer.lock().slots[0].drawn.pages;
+        baked += pages.new;
+        if baked > 0 && pages.baked == pages.wanted && !renderer.pending() {
+            break;
+        }
+    }
+    assert!(baked > 0, "nothing baked again");
+    // The pages baked again land within a few of 255 of the first bake
+    // (0.2% of bytes, by 6 at most, when written).
+    let after = big.settle(&renderer).unwrap();
+    let most = (before.iter().zip(&after))
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0);
+    assert!(most <= 8, "the same ground draws {most} of 255 off");
 }
 
 /// Draws paged_ground through `camera` into a `width`x`height` target,
@@ -7023,6 +7365,7 @@ fn auto_exposure_counts_every_second_texel_of_the_rect() {
         &view,
         rect,
         Some(&auto),
+        false,
         None,
     );
     let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {

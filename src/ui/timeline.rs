@@ -500,8 +500,8 @@ impl UiEditor {
         ))
     }
 
-    /// Adds an empty clip to the open file, one second at 60 fps, and
-    /// selects it.
+    /// Adds an empty clip to the open file, one second at the file's own
+    /// frame rate (60 fps when it has none yet), and selects it.
     pub fn new_clip(&mut self) -> Result<String> {
         self.ensure_editable()?;
         let clips = self.asset.clips();
@@ -740,16 +740,17 @@ impl UiEditor {
         self.relayout();
     }
 
-    /// Adds a key at the playhead on the selected key's track, copying the
-    /// key just before it (or the first, when the playhead is earlier) so
-    /// the track stays in time order.
+    /// Adds a key at the playhead on the selected key's track. The new key
+    /// takes the track's sampled value there, so the motion does not
+    /// change. Kinds `set_key` cannot write keep the copied value instead.
     pub fn add_key(&mut self) -> Result<String> {
         self.own_key()?;
         let (lane, _) = self.player.key.expect("own_key checked");
         self.add_key_at(lane, self.player.time)
     }
 
-    /// Adds a key to `lane` at `t` seconds, copying the key before it.
+    /// Adds a key to `lane` at `t` seconds. It takes the track's sampled
+    /// value at `t`, so the motion does not change.
     pub fn add_key_at(&mut self, lane: usize, t: f32) -> Result<String> {
         let clip = self.clip().context("No clip selected")?;
         if clip.file.is_some() {
@@ -2102,10 +2103,9 @@ impl UiEditor {
         }
     }
 
-    /// Selects on the canvas the widget `w` of `file` (None: the open file)
-    /// that a clip animates.
-    /// Selects and frames the widget a lane group animates; says which,
-    /// or that it is not on the canvas.
+    /// Selects and frames on the canvas the widget `w` of `file` (None:
+    /// the open file) that a clip animates. It says which, or that the
+    /// widget is not on the canvas.
     pub(super) fn select_animated(&mut self, file: Option<Guid>, w: usize) -> String {
         let n = (0..self.nodes.len()).find(|&n| {
             let node = &self.nodes[n];

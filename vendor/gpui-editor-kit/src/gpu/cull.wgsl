@@ -117,6 +117,14 @@ struct Texels { slots: vec4<u32>, bias: vec4<f32>, cutout: vec4<u32>, extra: arr
 @group(0) @binding(14) var<storage, read_write> c_wants: array<atomic<u32>>;
 const SLOTS: u32 = 2048u; // residency::SLOTS
 const TEXEL_MARGIN: f32 = 0.75; // placed::TEXEL_MARGIN
+// Levels finer a mesh bent to the ground asks for: the slope stretches it
+// by 1 / cos, 4x at 75 degrees. Steeper, a draped decal samples a level
+// past what it holds and looks softer. Keeping every level instead held
+// 567 of continental's 1634 MB of placement textures.
+const BEND_LEVELS: f32 = 2.0;
+// Levels coarser a shadow map asks for than its texels: a cutout's edge in
+// a filtered shadow does not show the difference.
+const SHADOW_COARSER: f32 = 1.0;
 // Lowest and highest ground per cell of the presented heights, each level
 // after the finest over two by two of the one before (heights.rs cells).
 @group(0) @binding(15) var<storage, read> c_ground: array<vec2<f32>>;
@@ -463,14 +471,17 @@ fn spot(p: vec3<f32>) -> f32 {
 // `lp`, log2 of the pixels a unit of the mesh's own space spans at most: a
 // pixel then spans at least exp2(bias - lp) texels where the sampler picks
 // its level. A mesh bent to the ground (`bends`: the placement allows it)
-// stretches by the ground's slope, which UVs cannot bound: every level.
+// stretches by the ground's slope, which UVs cannot bound: BEND_LEVELS more.
 fn want_texels(material: u32, lp: f32, bends: bool) {
     let t = c_texels[material];
     let at = (cull.lit.y - 1u) * SLOTS;
     let bent = t.cutout.y == 2u || (t.cutout.y == 1u && bends);
-    let pixels = select(lp, 100.0, bent);
+    var pixels = select(lp, lp + BEND_LEVELS, bent);
     // Shadow maps sample a caster's albedo for its cutout, nothing else.
     let shadow = cull.info.z < 0.5;
+    if shadow {
+        pixels -= SHADOW_COARSER;
+    }
     var slots = t.slots;
     // Shadow maps ask for the family slots its coverage samples, too.
     var extras = 0xffu;

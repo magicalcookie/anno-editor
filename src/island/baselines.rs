@@ -1,21 +1,21 @@
-// Baselines of what trunk does today, for the re-architecture tracks to keep
-// equal: the bytes a fixed edit sequence saves, undoes and reopens to, the
-// bytes its undo history holds on the continental island, and the frames
-// island_shots draws. Deterministic records only (bytes, digests, counts):
-// builds running alongside cannot move them, wall-clock numbers would.
+// Baselines the re-architecture tracks must keep equal: the bytes a
+// fixed edit sequence saves, undoes and reopens to, the bytes its undo
+// history holds on the continental island, and the frames island_shots
+// draws. Records hold bytes, digests and counts only. Builds running
+// alongside cannot move them. Wall-clock numbers would move.
 //
-// Each golden is a `const` string below, one `key = value` line per fact.
-// A test fails listing every key that differs. To regenerate after an
-// intended change, or after a game update moves the shipped bytes:
+// Each golden is a `const` below, one `key = value` line per fact. A
+// test fails and lists every key that differs. To regenerate after an
+// intended change or a game update, run:
 //
 //   ANNO117_DIR=… ANNO1800_DIR=… ANNO_EDITOR_BLESS=1 cargo test -p anno-editor
 //     island::baselines -- --nocapture --test-threads=1
 //
-// and paste the printed constants over the old ones. Without an install a
-// test prints why it skipped and passes. Frames are per GPU adapter and
-// driver (`FRAMES`); on another the frame test skips with a note.
-// ANNO_EDITOR_BASELINE_DUMP=dir writes each frame there as a PNG, to see
-// where a digest that differs differs.
+// Paste the printed constants over the old ones. Without an install a
+// test prints why it skipped and passes. Frames depend on the GPU
+// adapter and driver (`FRAMES`). On another adapter the frame test skips
+// with a note. ANNO_EDITOR_BASELINE_DUMP=dir writes each frame there as
+// a PNG, to see where a differing digest differs.
 use super::test_support::{MODERATE_M_01, PIRATE, SMALL, install, install_1800, reopen, staged};
 use super::{Drag, IslandEditor, Tool};
 use anno_formats::{rda, vfs::Install};
@@ -139,7 +139,7 @@ impl Record {
     }
 }
 
-// --- The fixed edit sequence ------------------------------------------------
+// The fixed edit sequence.
 
 /// One undo step each, through the tool's own path as the app runs it.
 const STEPS: [&str; 3] = ["sculpt", "paint", "place"];
@@ -726,7 +726,7 @@ undone save data/sessions/islands/pool/moderate/moderate_m_01/moderate_m_01.a7m 
 undone save data/sessions/islands/pool/moderate/moderate_m_01/moderate_m_01.a7minfo = len 2478 fnv e3dae1696dc2e2ed changed
 "#;
 
-// --- Undo history bytes --------------------------------------------------------
+// Undo history bytes.
 
 /// Allocations the undo history reaches, each counted once, by document
 /// member. Buffers count their length, not capacity.
@@ -918,7 +918,7 @@ after undo all props = 13492
 after undo all steps = 1167
 "#;
 
-// --- Island frames -------------------------------------------------------------
+// Island frames.
 
 /// The islands drawn: island_shots' frame of a 117 pool island, a 117
 /// island with a thousand objects and material maps, and an 1800 one.
@@ -1018,20 +1018,21 @@ fn shot(
     pixels
 }
 
-// island_shots' frames of SHOT_ISLANDS, each from a fresh open: the frame's
-// digest. Its frames are trunk's but for the impostor fix (7ce9148): the quads
-// of rows that bend to the terrain now keep their filtered crown edges, 2
-// pixels at 1 level on this island; for ground page sheets, whose fixed size
-// moved ground texels by at most 5 levels (means 0.001-0.002) on every island;
-// for trunk's PBR cutout at the game's 0.3 (6837a4a), which moved 32 pixels of
-// the pirate island's harbour and building edges by more than 3 levels (max
-// 14), and about 2,000 more across the frame by 1-3 (likely exposure; not
-// traced); and for decals blending in row order. The cull listed them in
-// whatever order its threads ran, so overlapping decals on 1800
-// moderate_m_01's summit drew 39 pixels up to 3 levels apart in about one
-// redraw in twenty, and a frame kept whichever it drew last. In row order
-// every redraw draws what the odd one out drew before. Frames recorded before
-// the classic path went (2026-11-23) are the visibility buffer's.
+// island_shots frames of SHOT_ISLANDS, each from a fresh open. The test
+// records each frame's digest. The frames match trunk except for four
+// changes. The impostor fix (7ce9148) keeps filtered crown edges on rows
+// that bend to the terrain: 2 pixels at 1 level on this island. Ground
+// page sheets moved ground texels by at most 5 levels (means
+// 0.001-0.002) on every island. Trunk's PBR cutout at the game's 0.3
+// (6837a4a) moved 32 pixels on the pirate island's harbour and building
+// edges by more than 3 levels (max 14), plus about 2,000 more across the
+// frame by 1-3 (likely exposure; not traced). Decals now blend in row
+// order. The cull once listed them in thread order, so overlapping
+// decals on 1800 moderate_m_01's summit drew 39 pixels up to 3 levels
+// apart in about one redraw in twenty. A frame kept whichever it drew
+// last. In row order every redraw draws what the odd one out drew
+// before. Frames recorded before the classic path went (2026-11-23)
+// come from the visibility buffer.
 #[test]
 fn island_shots_render_the_recorded_frames() {
     let installs: Vec<(&str, Arc<Install>)> = [("117", install()), ("1800", install_1800())]

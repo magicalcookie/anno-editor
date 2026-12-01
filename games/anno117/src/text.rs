@@ -1,4 +1,4 @@
-// Anno 117’s own wording in the editor.
+// Anno 117's own wording in the editor.
 use anno_core::text::{GameText, Playtest};
 
 pub static TEXT: GameText = GameText {

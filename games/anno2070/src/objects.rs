@@ -47,14 +47,14 @@ fn model_of(assets: &Assets, guid: u32, variation: i32) -> Option<&str> {
     Some(cfg.as_str())
 }
 
-/// What the trees, rocks and grass among `objects` give the document: a
-/// model file per kind ([`kinds`]), then a prop per record in file order,
-/// with ids 1 and up, so a prop's id less one is its record's index among
-/// them, and its file index its kind. Two kinds can draw the same model and
-/// so list the same file twice: the file index is what tells a copy which
-/// GUID and variation its record takes. A kind without a model (an unknown
-/// GUID, an asset that draws nothing) names the empty file [`NO_MODEL`]: it
-/// is listed and picked by its marker, and a save can tell a removed record
+/// What the trees, rocks and grass among `objects` give the document. A
+/// model file per kind ([`kinds`]). Then a prop per record in file order,
+/// with ids 1 and up. A prop's id less one is its record's index among
+/// them. Its file index is its kind. Two kinds can draw the same model and
+/// so list the same file twice. The file index tells a copy which GUID and
+/// variation its record takes. A kind without a model (an unknown GUID, an
+/// asset that draws nothing) names the empty file [`NO_MODEL`]. It is
+/// listed and picked by its marker. So a save can tell a removed record
 /// from one that never drew.
 pub fn props(objects: &[Object], assets: Option<&Assets>) -> (Vec<String>, Vec<Prop>) {
     let nature: Vec<&Object> = (objects.iter())

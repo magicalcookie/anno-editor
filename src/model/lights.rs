@@ -1,15 +1,16 @@
-// Owns the cfg's lights as they light the model in the Model viewport: each
-// `<Lights>` entry read as the game reads it, its colour on the lights' own
-// clock (ColorGraph flicker, DAYNIGHT_TRANSFORM by the view's day or night,
-// and the COLOR_TRANSFORM colour playback gives every entry) and the kit
-// light it becomes.
+// Owns the cfg's lights in the Model viewport. It reads each `<Lights>`
+// entry as the game reads it. It runs each light's colour on the lights'
+// own clock. That clock covers ColorGraph flicker. It covers
+// DAYNIGHT_TRANSFORM by the view's day or night. It also covers the
+// COLOR_TRANSFORM colour that playback gives every entry. Then it turns
+// each entry into a kit light.
 //
-// 117's lights are as its executable builds them (build 26043928: the
-// entry's reader at 0x14232EC20, its colour and reach at 0x14232D2F0 and
-// 0x14232DEF0, the cluster upload at 0x1425825E0) and its shaders light
+// 117's lights follow its executable (build 26043928). The entry reader
+// sits at 0x14232EC20. Colour and reach sit at 0x14232D2F0 and
+// 0x14232DEF0. The cluster upload sits at 0x1425825E0. Its shaders light
 // them (functions_lighting_base.fxh). 1800 and 2070 light by 1800's
-// shaders; how their executables turn an entry into a light is not traced,
-// so their colour and reach are estimates.
+// shaders. No one has traced how their executables turn an entry into a
+// light, so their colour and reach here are estimates.
 
 use super::ModelEditor;
 use anno_core::game::Game;
@@ -21,18 +22,20 @@ use gpui_editor_kit::{
 };
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-/// 117's light manager ends a light's reach where `Diffuse.a` over the
-/// squared distance falls to this (its constant at +300, 0.008).
+/// 117's light manager ends a light's reach at this level. The reach ends
+/// where `Diffuse.a` over the squared distance falls to it. The constant
+/// sits at +300 and reads 0.008.
 const CUTOFF: f32 = 0.008;
 /// 117 uploads point and spot colours three times over (0x1425825E0).
 const UPLOAD: f32 = 3.;
 
-/// A light's `Type`.
+/// Names a light's shape, from its `Type` field. Reach and aim follow
+/// the shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
     Point,
-    /// `Theta` and `Phi` are its inner and outer half angles: 117 keeps
-    /// their cosines and tests them against the angle off the aim.
+    /// `Theta` and `Phi` give its inner and outer half angles. 117 keeps
+    /// their cosines. It tests them against the angle off the aim.
     Spot {
         cos_inner: f32,
         cos_outer: f32,
@@ -43,22 +46,23 @@ enum Kind {
     Line,
 }
 
-/// One `<Lights>` entry as the game reads it.
+/// Holds one `<Lights>` entry in the game's terms.
 #[derive(Clone, Debug)]
 struct Lamp {
     element: Id,
     kind: Kind,
-    /// `Diffuse.rgb × Diffuse.a`, as 117 reads it, gamma encoded.
+    /// `Diffuse.rgb × Diffuse.a`. 117 reads it gamma encoded.
     color: [f32; 3],
-    /// `Diffuse.a`: 117 scales the light and its reach by it.
+    /// `Diffuse.a`. 117 scales the light and its reach by it.
     intensity: f32,
-    /// 1800's reach; 117's is the light's fog volume and lights nothing.
+    /// 1800's reach. In 117 this field sizes the light's fog volume. It
+    /// lights nothing there.
     range: f32,
     falloff: f32,
-    /// `Width` and `Height`, an area light's half extents.
+    /// `Width` and `Height`. On an area light they give its half extents.
     size: [f32; 2],
-    /// `ColorGraph`: times 0 to 1 over `GraphDuration` seconds, each key's
-    /// colour times its alpha.
+    /// `ColorGraph` keys. Times run 0 to 1 over `GraphDuration` seconds.
+    /// Each key holds its colour times its alpha.
     graph: Vec<(f32, [f32; 3])>,
     duration: f32,
     /// `AnimateOffset` and `AnimateSpeed`.
@@ -67,8 +71,8 @@ struct Lamp {
     day_night: Option<DayNight>,
 }
 
-/// `DAYNIGHT_TRANSFORM`: lit during its time slice, fading in and out over
-/// `FadeTime` seconds.
+/// A `DAYNIGHT_TRANSFORM`. The light stays lit during its time slice. It
+/// fades in and out over `FadeTime` seconds.
 #[derive(Clone, Copy, Debug)]
 struct DayNight {
     slice: u8,
@@ -76,31 +80,31 @@ struct DayNight {
 }
 
 impl DayNight {
-    /// Whether the slice holds noon (day) or midnight (night). The game's
-    /// own editor names them (0x142325770): 0 Night Begin to Night End, 1
-    /// Sundown to Sunrise and 2 Day End to Day Begin hold the night; 3 Day
+    /// Says whether the slice lights at `night`. The game's own editor
+    /// names the slices (0x142325770). 0 Night Begin to Night End, 1
+    /// Sundown to Sunrise and 2 Day End to Day Begin hold the night. 3 Day
     /// Begin to Day End, 4 Sunrise to Sundown and 5 Night End to Day End
-    /// the day.
+    /// hold the day.
     fn lit(self, night: bool) -> bool {
         (self.slice <= 2) == night
     }
 }
 
-/// What a lamp carries between frames: DAYNIGHT_TRANSFORM's share lit, 0
-/// to 1.
+/// Holds what a lamp carries between frames. That is its
+/// DAYNIGHT_TRANSFORM share lit, from 0 to 1.
 #[derive(Clone, Copy, Debug)]
 struct Run {
     element: Id,
     lit: f32,
 }
 
-/// The cfg's lights and their clock.
+/// Holds the cfg's lights and the clock their graphs run on.
 #[derive(Debug)]
 pub struct Lights {
     game: Game,
     lamps: Vec<Lamp>,
     runs: Vec<Run>,
-    /// Seconds the lights' clock has run: their graphs and wobble.
+    /// Seconds the lights' clock has run. Their graphs and wobble read it.
     clock: f32,
     /// Playback seconds not yet stepped.
     due: f32,
@@ -117,8 +121,8 @@ impl Lights {
         }
     }
 
-    /// Reads the model's lights from the doc again. A light still there
-    /// keeps where its colour and fade had got to.
+    /// Reads the model's lights from the doc again. A light that stays
+    /// keeps the place its colour and fade had reached.
     pub fn read(&mut self, doc: &Doc, model: &Model) {
         self.lamps = (model.lights.iter())
             .map(|l| Lamp::read(doc, l.element))
@@ -141,9 +145,9 @@ impl Lights {
         self.due += dt;
     }
 
-    /// Moves each light's DAYNIGHT_TRANSFORM toward `night` over the
-    /// seconds advanced since; `snap` arrives at once, as a paused view
-    /// does.
+    /// Moves each light's DAYNIGHT_TRANSFORM toward `night`. It spends
+    /// the seconds advanced since the last call. `snap` arrives at once. A
+    /// paused view does the same.
     pub fn settle(&mut self, night: bool, snap: bool) {
         let dt = std::mem::take(&mut self.due);
         for (lamp, run) in self.lamps.iter().zip(&mut self.runs) {
@@ -158,10 +162,11 @@ impl Lights {
         }
     }
 
-    /// The lights in the kit's terms, in the game's light units times
-    /// `scale`: light `k` of the model's placed by `place(k)` (its matrix
-    /// in model space, which a DAMAGE_TRANSFORM scales, and its
-    /// COLOR_TRANSFORM colour; `None` while hidden), at the clock.
+    /// Gives the lights in the kit's terms, at the clock. Values use the
+    /// game's light units times `scale`. `place(k)` places light `k` of
+    /// the model. It gives its matrix in model space and its
+    /// COLOR_TRANSFORM colour. A DAMAGE_TRANSFORM scales that matrix. It
+    /// gives `None` while the light stays hidden.
     pub fn lit(
         &self,
         place: impl Fn(usize) -> Option<(Mat4, [f32; 4])>,
@@ -180,8 +185,9 @@ impl Lights {
             if reach <= 0. {
                 continue;
             }
-            // An area light lights as a point at its middle, as bright as
-            // the point light the game gives the same reach: an estimate.
+            // Light an area light as a point at its middle. Give it the
+            // brightness of a point light with the same reach. This is an
+            // estimate.
             let area = match self.game {
                 Game::Anno117 => lamp.area(),
                 _ => 1.,
@@ -212,14 +218,15 @@ impl Lights {
         out
     }
 
-    /// How far `element`'s light reaches in metres, placed by `m`.
+    /// Gives how far `element`'s light reaches in metres, placed by `m`.
     pub fn reach(&self, element: Id, m: &Mat4) -> Option<f32> {
         let lamp = self.lamps.iter().find(|l| l.element == element)?;
         Some(lamp.reach(self.game, largest_scale(m)))
     }
 }
 
-/// The longest of a matrix's axes: what 117 scales a light's reach by.
+/// Gives the longest of a matrix's axes. 117 scales a light's reach by
+/// it.
 fn largest_scale(m: &Mat4) -> f32 {
     (0..3)
         .map(|c| math::length([m[c * 4], m[c * 4 + 1], m[c * 4 + 2]]))
@@ -290,11 +297,12 @@ impl Lamp {
         lamp
     }
 
-    /// The light's colour in the game's linear units, 117's tripled as it
-    /// uploads it: `pow(c, 2.2) × Diffuse.a × A` (0x14232D2F0), `c` the
-    /// graph's colour at the clock, else `Diffuse` times the
-    /// COLOR_TRANSFORM's colour `tint`, and `A` that colour's alpha times
-    /// the day or night fade `lit`.
+    /// Gives the light's colour in the game's linear units. 117 triples
+    /// it as it uploads it. The form is `pow(c, 2.2) × Diffuse.a × A`
+    /// (0x14232D2F0). `c` is the graph's colour at the clock. Without a
+    /// graph colour it is `Diffuse` times the COLOR_TRANSFORM colour
+    /// `tint`. `A` is that colour's alpha times the day or night fade
+    /// `lit`.
     fn color_at(&self, game: Game, tint: [f32; 4], lit: f32, clock: f32) -> [f32; 3] {
         let alpha = tint[3] * lit;
         if alpha <= 0. {
@@ -310,9 +318,10 @@ impl Lamp {
         c.map(|v| v.max(0.).powf(2.2) * self.intensity * alpha * upload)
     }
 
-    /// The graph's colour `clock` seconds in (0x14232DEF0): it loops over
-    /// `GraphDuration`, blending the keys around the time; `None` without
-    /// a graph or past its last key.
+    /// Gives the graph's colour `clock` seconds in (0x14232DEF0). The
+    /// graph loops over `GraphDuration`. It blends the keys around the
+    /// time. It returns `None` with no graph. It also returns `None` past
+    /// the last key.
     fn graph_at(&self, clock: f32) -> Option<[f32; 3]> {
         if self.graph.len() < 2 || self.duration <= 0. {
             return None;
@@ -324,9 +333,10 @@ impl Lamp {
         Some(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * f))
     }
 
-    /// How far it lights at a scale of `size`. 117: until `Diffuse.a`
-    /// times its area over the squared distance falls to [`CUTOFF`]
-    /// (0x14232D2F0). 1800 and 2070: `Range`, scaled, an estimate.
+    /// Gives how far the light reaches at a scale of `size`. In 117 the
+    /// reach ends where `Diffuse.a` times its area over the squared
+    /// distance falls to [`CUTOFF`] (0x14232D2F0). In 1800 and 2070 it is
+    /// `Range`, scaled. That value is an estimate.
     fn reach(&self, game: Game, size: f32) -> f32 {
         match game {
             Game::Anno117 => size * (self.area() * self.intensity.max(0.) / CUTOFF).sqrt(),
@@ -334,9 +344,9 @@ impl Lamp {
         }
     }
 
-    /// What 117 sizes the reach by, at unit scale: 1 for a point or spot,
-    /// a quad's or disc's `4 × Width × Height`, a sphere's `2π × Width²`
-    /// and a line's `4π × Width × Height`.
+    /// Gives the area 117 sizes the reach by, at unit scale. A point or
+    /// spot gives 1. A quad or disc gives `4 × Width × Height`. A sphere
+    /// gives `2π × Width²`. A line gives `4π × Width × Height`.
     fn area(&self) -> f32 {
         let [w, h] = self.size.map(f32::abs);
         match self.kind {
@@ -347,8 +357,9 @@ impl Lamp {
         }
     }
 
-    /// `AnimateOffset` swung by its phase, `clock × AnimateSpeed` radians,
-    /// a quarter turn apart per axis (0x14232E200).
+    /// Swings `AnimateOffset` by its phase. The phase is `clock ×
+    /// AnimateSpeed` radians. Each axis sits a quarter turn apart
+    /// (0x14232E200).
     fn wobble_at(&self, clock: f32) -> Vec3 {
         if self.wobble == [0.; 3] {
             return [0.; 3];
@@ -364,14 +375,15 @@ impl Lamp {
 }
 
 impl ModelEditor {
-    /// Hands the view this frame's lights: each where `placed` (the
-    /// entries playback moved this frame) puts it, hidden while it waits
-    /// on a condition the sequence does not raise.
+    /// Hands the view this frame's lights. `placed` holds the entries
+    /// playback moved this frame, and it puts each light. A light stays
+    /// hidden while it waits on a condition the sequence does not raise.
     pub(super) fn light_up(&mut self, raised: Option<u32>, placed: &[(Id, Mat4)]) {
         let snap = !self.playback.playing;
         self.lights.settle(self.view.night, snap);
         let (model, player) = (&self.model, &self.player);
-        // The lamps are read in the model's order (`Lights::read`).
+        // `Lights::read` keeps the lamps in the model's order, so index
+        // `k` names the same lamp on both sides.
         let place = |k: usize| {
             let l = model.lights.get(k)?;
             if let (Some(bits), Some(need)) = (raised, l.rig.shown_if)
@@ -399,8 +411,8 @@ mod tests {
     use anno_formats::xml::Doc;
     use gpui_editor_kit::gpu::{Falloff, LocalLight};
 
-    /// A cfg of one light: `fields` inside its entry, `transformers` in
-    /// its `<Transformer>`.
+    /// Builds a cfg with one light. `fields` goes inside its entry.
+    /// `transformers` goes in its `<Transformer>`.
     fn cfg(fields: &str, transformers: &str) -> (Doc, Model) {
         let xml = format!(
             "<Config><ConfigType>MAIN</ConfigType><Lights><Config><ConfigType>LIGHT</ConfigType>\
@@ -428,9 +440,10 @@ mod tests {
     const WHITE: &str = "<Diffuse.r>2.845939</Diffuse.r><Diffuse.g>2.845939</Diffuse.g>\
         <Diffuse.b>2.845939</Diffuse.b><Diffuse.a>0.35</Diffuse.a><Range>1</Range>";
 
-    // Most of 117's lights: a white light of strength 0.35. It reaches
-    // where 0.35 over the squared distance falls to 0.008, half as far at
-    // half the size, and its colour is pow(0.996, 2.2) · 0.35, tripled.
+    // Most of 117's lights look like this: a white light at strength
+    // 0.35. It reaches where 0.35 over the squared distance falls to
+    // 0.008. At half the size it reaches half as far. Its colour is
+    // pow(0.996, 2.2) · 0.35, tripled.
     #[test]
     fn a_117_light_reaches_as_far_as_its_strength_carries() {
         let (doc, model) = cfg(&format!("<Type>0</Type>{WHITE}"), "");
@@ -460,8 +473,8 @@ mod tests {
         assert!((out[0].color[0] - 2.).abs() < 1e-4 && out[0].color[1] < 0.5);
     }
 
-    // A ColorGraph loops over GraphDuration: halfway between two keys the
-    // light is halfway between their colours times their alphas.
+    // A ColorGraph loops over GraphDuration. Halfway between two keys,
+    // the light sits halfway between their colours times their alphas.
     #[test]
     fn the_color_graph_plays_on_the_lights_clock() {
         let graph = "<GraphDuration>4</GraphDuration><ColorGraph>\
@@ -486,9 +499,9 @@ mod tests {
         assert!((at(&l) - start).abs() < 1e-4, "loops");
     }
 
-    // A DAYNIGHT_TRANSFORM of slice 2 (Day End to Day Begin) lights only
-    // by night, fading in over its FadeTime while playback runs; slice 4
-    // (Sunrise to Sundown) only by day.
+    // Slice 2 (Day End to Day Begin) lights only by night. It fades in
+    // over its FadeTime while playback runs. Slice 4 (Sunrise to Sundown)
+    // lights only by day.
     #[test]
     fn day_and_night_lights_light_at_their_hour() {
         let night = "<Config><ConfigType>DAYNIGHT_TRANSFORM</ConfigType><FadeTime>2</FadeTime>\
@@ -510,9 +523,9 @@ mod tests {
         assert!(lit(&l, &model, 1.).is_empty(), "dark by night");
     }
 
-    // The colour playback's COLOR_TRANSFORM gives the entry tints the
-    // light and its alpha dims it: 117 takes it into the light's colour
-    // before the gamma, its alpha after.
+    // Playback's COLOR_TRANSFORM colour tints the light. Its alpha dims
+    // the light. 117 takes the tint into the colour before the gamma. It
+    // takes the alpha in after.
     #[test]
     fn the_entrys_colour_tints_the_light() {
         let (doc, model) = cfg(&format!("<Type>0</Type>{WHITE}"), "");

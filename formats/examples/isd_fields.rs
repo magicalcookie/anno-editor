@@ -1,6 +1,7 @@
-// Every element path in a set of 2070 documents (`.isd`, `.www`): how many
-// files and nodes have it, what it holds, and the sizes of its binary
-// values. The raw material of the field map.
+// Lists every element path in a set of 2070 documents (`.isd`, `.www`).
+// For each path it counts the files and nodes that have it. It also shows
+// what the path holds and the sizes of its binary values. The field map
+// builds on this output.
 //
 //   cargo run --release -p anno-formats --example isd_fields -- <dir or files>...
 

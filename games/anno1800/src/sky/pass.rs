@@ -1,7 +1,6 @@
-// Owns 1800's sky as the island view draws it from the camera (pass.wgsl):
-// the shown preset's scattering at its hour, its cloud layer baked for
-// that hour, the moon's texture, and the two passes, the backdrop at the
-// Sky stage and the haze at Blend, sharing that state.
+// 1800's sky for the island view (pass.wgsl). It holds the shown preset's
+// scattering at its hour, the cloud layer baked for that hour and the
+// moon texture. Two passes share that state: backdrop at Sky, haze at Blend.
 use super::{
     CAMERA_FAR, CAMERA_MAX_HEIGHT, Cube, MAP, Preset, SUN_FALLOFF, SUN_INNER_DEGREES,
     SUN_OUTER_DEGREES,
@@ -155,8 +154,8 @@ fn look(preset: &Preset, hours: f32) -> Look {
     ]
 }
 
-/// The cloud layer toward every texel of a `CLOUDS` map: twice its color,
-/// as psSkyBox lays it over the sky, and its cover; half floats.
+/// Cloud layer for each texel of a `CLOUDS` map, as half floats.
+/// Color is doubled, as psSkyBox lays it over the sky. Alpha is cover.
 fn bake(preset: &Preset, clouds: &Cube, hours: f32) -> Vec<u16> {
     let sky = preset.scattering((hours / 24.).rem_euclid(1.));
     let [w, h] = CLOUDS;
@@ -207,16 +206,17 @@ impl Pass for Part {
 impl Shared {
     fn prepare(&self, frame: &mut gpu::Prepare<'_>) -> bool {
         let shown = self.shown.lock_any();
-        // Nothing shown: ready and drawing nothing (`record`), so the kit's
-        // backdrop shows and the view settles instead of loading forever.
+        // Nothing shown. Report ready and draw nothing in `record`.
+        // Then the kit backdrop shows and the view settles. It must not
+        // load forever.
         let Some(shown) = shown.as_ref() else {
             return true;
         };
         let mut gpu = self.gpu.lock_any();
         if gpu.get(frame.device).is_none() {
-            // Compiling on a thread, as the water does: the kit's backdrop
-            // shows until the pipelines are in. Again on a new device
-            // after a loss, whose clouds bake again.
+            // Compile on a thread, as water does. The kit backdrop shows
+            // until the pipelines land. A new device after a loss does
+            // this again, and its clouds bake again.
             let mut building = self.building.lock_any();
             match building.get(frame.device).map(Receiver::try_recv) {
                 Some(Ok(pipelines)) => {
@@ -249,8 +249,8 @@ impl Shared {
         let wanted = key(&shown.sky, shown.hours);
         let has_clouds = shown.look[0][3] > 0.5;
         if has_clouds && gpu.baked != Some(wanted) {
-            // A few milliseconds of every core per hour shown: baked on a
-            // thread, the last hour's clouds stand in meanwhile.
+            // Baking costs a few ms on every core per hour shown.
+            // So it runs on a thread. The last hour's clouds stand in.
             let mut baking = self.baking.lock_any();
             match baking.as_ref() {
                 Some((k, rx)) if *k == wanted => match rx.try_recv() {
@@ -599,9 +599,9 @@ mod tests {
         assert!(render(passes.passes(), Vec::new(), 2.) == bare);
     }
 
-    // Needs the game: Moderate_01 at noon from the camera, its sky pulled
-    // down as the camera rises (as the game's sky follows the camera's
-    // height), and its haze lightening far ground far more than near.
+    // Needs the game. Moderate_01 at noon, from the camera.
+    // The sky pulls down as the camera rises, as the game's sky follows
+    // camera height. Haze lightens far ground far more than near ground.
     #[test]
     fn moderate_01_draws_from_the_camera_and_hazes_the_distance() {
         let Some(install) = install() else { return };

@@ -1,18 +1,15 @@
-// Map template slots (`.a7tinfo`, ADF root `MapTemplate`): where the map
-// generator puts islands. Reads the slot list and edits it in place: moves,
-// adds and removes slots, and turns random slots into fixed ones that name an
-// island file (the way the campaign and press-event templates do) and back.
-// Every edit keeps the field order and the zero elision of shipped elements,
-// and leaves what it doesn't name as it was, so an unedited template
+// Map template slots (`.a7tinfo`, ADF root `MapTemplate`). They tell the
+// generator where islands go. This file reads and edits the slot list in place.
+// Edits keep shipped field order and zero elision. An unedited template
 // re-encodes byte-exactly.
 
 use anyhow::{Context, Result, bail, ensure};
 
 use crate::adf::{Adf, ItemId, utf16_bytes};
 
-/// `TemplateElement/ElementType`. The engine writes no zero value: a fixed
-/// island's element has none, a random slot of size class 0 no `Size` and
-/// one of type 0 no `Config/Type/id`.
+/// `TemplateElement/ElementType`. The engine writes no zero value. A fixed
+/// element has no type. A random slot of size class 0 has no `Size`. One of
+/// type 0 has no `Config/Type/id`.
 struct ElementType;
 
 impl ElementType {
@@ -24,12 +21,12 @@ impl ElementType {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SlotKind {
-    /// Filled from the pool: placeholder size index (`Size`) and island type
-    /// id (`Config/Type/id`, an index into the pool's `IslandType` list);
-    /// absent is 0.
+    /// Filled from the pool. It holds a size index (`Size`) and an island
+    /// type id (`Config/Type/id`). The id indexes the pool's `IslandType`
+    /// list. An absent value reads as 0.
     Random { size: u16, island_type: u16 },
-    /// Names its island; `island_type` (`RandomIslandConfig/value/Type/id`)
-    /// is the pool type it plays as.
+    /// Names its island. `island_type` (`RandomIslandConfig/value/Type/id`)
+    /// gives the pool type it plays as.
     Fixed { path: String, island_type: u16 },
     /// Other element types (2 is a bare position at the map centre).
     Other(u32),
@@ -40,34 +37,34 @@ pub struct Slot {
     /// Min corner of the island in metres.
     pub position: [u32; 2],
     pub kind: SlotKind,
-    /// `FertilityGuids` (u32 list): the island's whole fertility set. The map
-    /// generator takes a non-empty list as already distributed and gives the
-    /// island nothing else; shipped fixed islands list 5–6, ascending.
+    /// `FertilityGuids` (u32 list), the island's whole fertility set. The
+    /// generator treats a non-empty list as the final set and adds nothing.
+    /// Shipped fixed islands list 5–6 in ascending order.
     pub fertilities: Vec<u32>,
-    /// `MineSlotActivation`: island slot object IDs forced on (true) or off.
-    /// The generator keeps these and picks the rest of the island's slot
-    /// count at random. Empty on every shipped template. Production writes
-    /// it and never reads it; the shell's test-map test reads it back.
+    /// `MineSlotActivation` entries. Each forces a slot object on or off.
+    /// The generator keeps these picks and fills the rest at random. Every
+    /// shipped template leaves it empty. Production writes it and never reads
+    /// it. The shell's test-map test reads it back.
     pub mine_slots: Vec<(u64, bool)>,
     /// `Rotation90`: quarter turns of a fixed island; 0 elsewhere.
     pub turns: u8,
-    /// `Difficulty/id` of the slot's config, where it states one. Carried,
-    /// never interpreted: shipped random slots leave it out and fixed ones
-    /// state 0.
+    /// `Difficulty/id` from the slot config, where one exists. Code carries
+    /// it and never reads meaning into it. Shipped random slots omit it.
+    /// Fixed slots state 0.
     pub difficulty: Option<u16>,
     /// The `TemplateElement`.
     element: ItemId,
 }
 
-/// How [`MapTemplate::fix`] fills the fixed island's mine slots. Which
-/// form a game's fixed slot takes is the game's; the random slot can't
-/// tell.
+/// How [`MapTemplate::fix`] fills mine slots on a fixed island. The game
+/// picks the form. A random slot carries no hint.
 #[derive(Clone, Copy)]
 pub enum Mines<'a> {
-    /// `MineSlotActivation`: these slot object IDs forced on; the generator
-    /// picks the rest of the island's slot count at random (117).
+    /// `MineSlotActivation` (117). These slot objects force on. The
+    /// generator picks the rest of the slot count at random.
     Activation(&'a [u64]),
-    /// `MineSlotMapping`: the deposit asset each slot object takes (1800).
+    /// `MineSlotMapping` (1800). Each pair names a slot object and the deposit
+    /// asset it takes.
     Mapping(&'a [(u64, u32)]),
 }
 
@@ -75,11 +72,11 @@ pub struct MapTemplate {
     adf: Adf,
     /// Map extent in metres.
     pub size: [u32; 2],
-    /// `PlayableArea`, `x0 y0 x1 y1` in metres. Every shipped 117 template
-    /// states it.
+    /// `PlayableArea` as `x0 y0 x1 y1` in metres. Every shipped 117 template
+    /// states one.
     pub playable: Option<[u32; 4]>,
-    /// Entries under `RandomlyPlacedThirdParties`; what they mean isn't
-    /// known, so they are carried and never written.
+    /// Count of entries under `RandomlyPlacedThirdParties`. Their meaning is
+    /// unknown. Code carries them and never writes new ones.
     pub third_parties: usize,
     pub slots: Vec<Slot>,
 }
@@ -157,7 +154,7 @@ impl MapTemplate {
                         .collect()
                 })
                 .unwrap_or_default();
-            // Alternating unnamed u64 object ID and unnamed u8 bool.
+            // Pairs alternate an unnamed u64 object ID and an unnamed u8 bool.
             let mut mine_slots = Vec::new();
             if let Some(m) = adf.node(e, "MineSlotActivation") {
                 let items: Vec<ItemId> = adf.children(m).collect();
@@ -184,11 +181,11 @@ impl MapTemplate {
         })
     }
 
-    /// Turns random slot `index` into a fixed slot holding the island at
-    /// `path`, keeping its position and pool type and difficulty, in the
-    /// field order of shipped fixed slots. `fertilities` fills
-    /// `FertilityGuids` (`None` or empty: left to the generator; see
-    /// [`Slot`]); `mines` says how the island's mine slots are filled.
+    /// Turns random slot `index` into a fixed slot for the island at `path`.
+    /// Position, pool type, and difficulty stay. Field order matches shipped
+    /// fixed slots. `fertilities` fills `FertilityGuids`. `None` or empty
+    /// leaves that choice to the generator. See [`Slot`]. `mines` picks how
+    /// mine slots get filled.
     pub fn fix(
         &mut self,
         index: usize,
@@ -229,9 +226,8 @@ impl MapTemplate {
         sorted.dedup();
         let bytes: Vec<u8> = sorted.iter().flat_map(|g| g.to_le_bytes()).collect();
         adf.add_value(e, Some("FertilityGuids"), &bytes)?;
-        // Mapped slots add and drop the activation list too: its name stays
-        // in the file's dictionary (21 bytes), which the recorded 1800 test
-        // maps hold.
+        // Mapped slots add the activation list, then drop it. The name stays
+        // in the file dictionary (21 bytes). Recorded 1800 test maps hold it.
         let activation = adf.add_node(e, Some("MineSlotActivation"))?;
         if let Mines::Activation(active) = mines {
             for id in active {
@@ -257,8 +253,7 @@ impl MapTemplate {
                 if let Some(item) = adf.child_value(e, "RandomizeFertilities") {
                     adf.remove(e, item);
                 }
-                // A fixed list stands only with the generator's own
-                // distribution switched off.
+                // A fixed fertility list needs the generator's own spread off.
                 if fertilities.is_some() {
                     adf.add_value(e, Some("RandomizeFertilities"), &[0])?;
                 }
@@ -340,7 +335,7 @@ impl MapTemplate {
         Ok(())
     }
 
-    /// Sets fixed slot `index`'s pool type, the role it plays.
+    /// Sets the pool type of fixed slot `index`. That type is its role.
     pub fn set_fixed_type(&mut self, index: usize, island_type: u16) -> Result<()> {
         let SlotKind::Fixed {
             island_type: was, ..
@@ -376,9 +371,9 @@ impl MapTemplate {
         Ok(())
     }
 
-    /// Puts the island at `path` into fixed slot `index`. A different
-    /// island drops the fertilities and mine slots the old one was given:
-    /// they name its slot objects.
+    /// Puts the island at `path` into fixed slot `index`. A new island drops
+    /// the old island's fertilities and mine slots. Those values name the old
+    /// island's slot objects.
     pub fn set_island(&mut self, index: usize, path: &str) -> Result<()> {
         let SlotKind::Fixed { path: was, .. } = &mut self.slots[index].kind else {
             bail!("slot {index} is not a fixed slot");
@@ -405,9 +400,9 @@ impl MapTemplate {
         Ok(())
     }
 
-    /// Turns slot `index`, fixed or not, into a random slot of `size` and
-    /// `island_type` at the same position, shaped as shipped random slots
-    /// are. What it held besides its position goes.
+    /// Turns slot `index` into a random slot of `size` and `island_type`.
+    /// Position stays. All other slot data drops. The shape matches shipped
+    /// random slots.
     pub fn unfix(&mut self, index: usize, size: u16, island_type: u16) -> Result<()> {
         let element = self.slots[index].element;
         let at = self.slots[index].position;
@@ -430,8 +425,8 @@ impl MapTemplate {
         self.count_elements()
     }
 
-    /// Appends a random slot of `size` and `island_type` at `at`, shaped as
-    /// shipped random slots are; its index.
+    /// Appends a random slot of `size` and `island_type` at `at`. The shape
+    /// matches shipped random slots. Returns the new index.
     pub fn add_random(&mut self, at: [u32; 2], size: u16, island_type: u16) -> Result<usize> {
         let root = self.root()?;
         let element = self.adf.add_node(root, Some("TemplateElement"))?;
@@ -449,7 +444,7 @@ impl MapTemplate {
         Ok(self.slots.len() - 1)
     }
 
-    /// Appends a bare position, as the shipped map-centre element; its
+    /// Appends a bare position in the shipped map-centre form. Returns its
     /// index.
     pub fn add_marker(&mut self, at: [u32; 2]) -> Result<usize> {
         let root = self.root()?;
@@ -484,7 +479,7 @@ impl MapTemplate {
             .context("TemplateElement without Element")
     }
 
-    // `ElementCount` states how many elements follow; every shipped
+    // `ElementCount` states how many elements follow. Every shipped
     // template has it right.
     fn count_elements(&mut self) -> Result<()> {
         let root = self.root()?;
@@ -514,9 +509,9 @@ fn u32_bytes(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
-// A random slot's fields into the empty `TemplateElement` `element`, as
-// shipped: `Size` and `Config/Type/id` only when not 0, both difficulties
-// empty.
+// Writes a random slot into the empty `TemplateElement` `element`.
+// `Size` and `Config/Type/id` appear only when non-zero. Both difficulty
+// nodes stay empty.
 fn random_element(
     adf: &mut Adf,
     element: ItemId,
@@ -542,7 +537,7 @@ fn random_element(
     Ok(())
 }
 
-// Sets a config node's `id`, leaving it out for 0 as the engine does.
+// Sets a config node's `id`. A zero id drops the value, as the engine does.
 fn set_id(adf: &mut Adf, node: ItemId, id: u16) -> Result<()> {
     match (adf.child_value(node, "id"), id) {
         (Some(v), 0) => _ = adf.remove(node, v),
@@ -553,7 +548,7 @@ fn set_id(adf: &mut Adf, node: ItemId, id: u16) -> Result<()> {
     Ok(())
 }
 
-// Appends a copy of `src`'s subtree to `parent`.
+// Appends a copy of the `src` subtree under `parent`.
 fn copy_tree(adf: &mut Adf, src: ItemId, parent: ItemId) -> Result<ItemId> {
     let name = adf.name(src).map(str::to_owned);
     if !adf.is_node(src) {
@@ -567,9 +562,8 @@ fn copy_tree(adf: &mut Adf, src: ItemId, parent: ItemId) -> Result<ItemId> {
     Ok(copy)
 }
 
-// The ADF tree only appends, so a field that belongs mid-element is added
-// last and the siblings after `after` (the first ones when `None`) move
-// behind it, by copy.
+// The ADF tree only appends. A mid-element field lands last, then siblings
+// after `after` move behind it by copy. `None` means from the first sibling.
 fn move_behind(adf: &mut Adf, parent: ItemId, item: ItemId, after: Option<ItemId>) -> Result<()> {
     let kids: Vec<ItemId> = adf.children(parent).collect();
     let from = after
@@ -601,8 +595,8 @@ mod tests {
         install_of("ANNO117_DIR")
     }
 
-    // Needs Anno 117 and 1800: every shipped template re-encodes
-    // byte-exactly, and its element count is right.
+    // Needs Anno 117 and 1800. Every shipped template re-encodes
+    // byte-exactly. Its element count matches its slot count.
     #[test]
     fn every_shipped_template_round_trips() {
         // 1800 ships 93 (2026-11-20).
@@ -667,8 +661,8 @@ mod tests {
             }
         );
 
-        // Same fields, in the same order, as a shipped fixed starter slot of
-        // the press-event map (which has no IslandLabel either).
+        // Field names and order match a shipped fixed starter slot from the
+        // press-event map. That slot has no IslandLabel either.
         let names = |t: &MapTemplate, i: usize| -> Vec<String> {
             let e = t.adf.node(t.slots[i].element, "Element").unwrap();
             t.adf
@@ -695,7 +689,7 @@ mod tests {
         assert_eq!(names(&back, starter), names(&press, shipped));
     }
 
-    // Every field name under a slot's `TemplateElement`, with its depth,
+    // Lists each field name under a slot's `TemplateElement`, with depth,
     // in file order.
     fn shape(t: &MapTemplate, i: usize) -> Vec<(usize, String)> {
         fn walk(
@@ -727,8 +721,8 @@ mod tests {
         Some(t.adf.read_u32(v).unwrap() as usize)
     }
 
-    // Needs Anno 117: a moved slot rewrites its 8-byte position in place;
-    // every other byte stays.
+    // Needs Anno 117. A moved slot rewrites its 8-byte position in place.
+    // Every other byte stays.
     #[test]
     fn moving_one_slot_changes_only_its_element() {
         let Some(install) = install() else { return };
@@ -755,9 +749,9 @@ mod tests {
         assert_eq!(back.slots[n].position, at);
     }
 
-    // Needs Anno 117: added, retyped, unfixed and removed slots read back as
-    // set, with the field names and order of a shipped slot of their kind,
-    // and `ElementCount` follows.
+    // Needs Anno 117. Added, retyped, unfixed, and removed slots read back
+    // as set. Field names and order match a shipped slot of the same kind.
+    // `ElementCount` follows the slot count.
     #[test]
     fn edited_slots_keep_the_shipped_shape() {
         let Some(install) = install() else { return };
@@ -766,7 +760,7 @@ mod tests {
             .into_iter()
             .collect();
         let press = template(&install, "celtic_province_gamescom25_01.a7tinfo");
-        // A shipped slot of `want`'s kind: template and index.
+        // Finds a shipped slot of `want`'s kind. Returns template and index.
         let like = |want: &SlotKind| -> (&MapTemplate, usize) {
             (shipped.iter())
                 .find_map(|t| Some((t, t.slots.iter().position(|s| s.kind == *want)?)))
@@ -822,10 +816,10 @@ mod tests {
             );
         }
 
-        // A random slot made fixed, turned, retyped and given another
-        // island has a shipped fixed slot's fields. Below them they differ
-        // as `fix` always has: the shipped slots state difficulty 0, a
-        // fixed one copies the random slot's, which states none.
+        // A random slot gets fixed, turned, retyped, and given a new island.
+        // Its top fields match a shipped fixed slot. Deeper fields differ in
+        // one known way. Shipped slots state difficulty 0. `fix` copies the
+        // random slot's difficulty, which states none.
         t.fix(small, "data/x.a7m", None, Mines::Activation(&[]))
             .unwrap();
         t.set_turns(small, 3).unwrap();
@@ -856,7 +850,7 @@ mod tests {
     #[test]
     fn fixed_slot_fertilities_read_back_in_the_shipped_encoding() {
         let Some(install) = install() else { return };
-        // The campaign's player islands carry their fertilities as shipped.
+        // Campaign player islands keep their shipped fertility lists.
         let campaign = "data/base/provinces/celtic/templates/campaign/celtic_province_campaign_01/celtic_province_campaign_01.a7tinfo";
         let shipped = MapTemplate::parse(&install.read(campaign).unwrap()).unwrap();
         assert!(

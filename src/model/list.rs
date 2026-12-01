@@ -1,7 +1,8 @@
-// Owns the Model workspace's Models list, as the Islands list owns the
-// Island workspace's: the mod's own models, the ones opened this session,
-// and every model the game ships, filed by its folders under `graphics/`.
-// A click opens one; resting on one previews it in the Inspector while no
+// Owns the Model workspace's Models list. The Islands list fills the
+// same place in the Island workspace. This list holds the mod's own
+// models and the ones opened this session. It also holds every model the
+// game ships. It files those by their folders under `graphics/`. A click
+// opens a model. Resting on one previews it in the Inspector, while no
 // model is open.
 
 use crate::editor::{Editor, Pane};
@@ -19,33 +20,35 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// Rows a search lists at most: "a" matches most of 117's 12,758 models.
+/// Caps the rows a search lists. "a" matches most of 117's 12,758 models.
 const SEARCH_ROWS: usize = 2000;
 
-/// The list's state beside the editor's other panes.
+/// Holds the list's own state. The editor's other panes keep theirs.
 #[derive(Default)]
 pub struct List {
-    /// The game's models, once listed: every `.cfg` and `.prp` under
-    /// `data/`, in folder order.
+    /// The game's models, once the scan lists them. It holds every `.cfg`
+    /// and `.prp` under `data/`, in folder order.
     pub game: Option<Arc<Vec<String>>>,
     pub loading: bool,
     pub filter: String,
     pub filter_edit: Option<TextEdit<()>>,
-    /// Groups the user folded or unfolded against their default: the mod's
-    /// and the recent ones start open, the game's closed.
+    /// Groups the user folded or unfolded against their default. The
+    /// mod's groups and the recent ones start open. The game's start
+    /// closed.
     pub flipped: HashSet<String>,
     pub rows: tree::Tree<()>,
-    /// Models whose thumbnails the visible rows asked for, requested on
-    /// the next draw: the game ships thousands, and only those in view
-    /// are rendered.
+    /// Models whose thumbnails the visible rows asked for. The next draw
+    /// requests them. The game ships thousands of models, so only rows in
+    /// view render a thumbnail.
     wanted: Rc<RefCell<Vec<String>>>,
     /// The model previewed in the empty Inspector.
     pub peek: Option<String>,
 }
 
-/// Every model the game ships, filed: by the two folders under
-/// `graphics/`, then by name. A few hundredths of a second over 117's
-/// 430k files; built once per install off the UI thread.
+/// Lists every model the game ships. It files them by the two folders
+/// under `graphics/`, then by name. The scan takes a few hundredths of a
+/// second over 117's 430k files. It runs once per install, off the UI
+/// thread.
 pub fn game_models(install: &Install) -> Vec<String> {
     let mut out: Vec<String> = (0..install.file_count())
         .map(|i| FileId(i as u32))
@@ -69,10 +72,10 @@ pub fn game_models(install: &Install) -> Vec<String> {
     out
 }
 
-/// Where the list files a model: the two folders under `graphics/`
-/// (`celtic`, `units`), as 117 and 1800 sort their art; the pack folder
-/// (`dlc01`) before `graphics/` goes to the row instead. A model with only
-/// one folder above it files under that alone.
+/// Gives the two folders under `graphics/` that file a model, such as
+/// `celtic` and `units`. 117 and 1800 sort their art this way. The pack
+/// folder (`dlc01`) before `graphics/` goes on the row instead. A model
+/// with one folder above it files under that folder alone.
 fn folders(path: &str) -> (&str, &str) {
     let rest = path.split_once("graphics/").map_or(path, |(_, r)| r);
     let mut parts = rest.split('/');
@@ -83,14 +86,15 @@ fn folders(path: &str) -> (&str, &str) {
     }
 }
 
-/// The content pack a model ships in, `None` for the base game:
-/// `data/dlc01/...` is "DLC 1", as the Islands list says.
+/// Gives the content pack a model ships in. The base game gives `None`.
+/// `data/dlc01/...` reads as "DLC 1". The Islands list uses the same
+/// names.
 fn pack(path: &str) -> Option<String> {
     crate::browser::pack_name(path.split('/').nth(1)?)
 }
 
-/// Where a model is filed, as the list's headings say it: "Celtic ·
-/// Buildings".
+/// Says where a model files, in the list's heading words. One reads
+/// "Celtic · Buildings".
 pub(crate) fn filed(path: &str) -> String {
     match folders(path) {
         (first, "") => heading(first),
@@ -98,7 +102,8 @@ pub(crate) fn filed(path: &str) -> String {
     }
 }
 
-/// A folder as a heading: `building_parts` → `Building parts`.
+/// Turns a folder name into a heading. `building_parts` becomes
+/// `Building parts`.
 fn heading(folder: &str) -> String {
     let words = folder.replace('_', " ");
     let mut c = words.chars();
@@ -116,7 +121,8 @@ enum Row {
 }
 
 impl List {
-    /// Whether the group `key` shows its rows: searching opens them all.
+    /// Says whether group `key` shows its rows. A search opens every
+    /// group.
     fn open(&self, key: &str, searching: bool) -> bool {
         let default = matches!(key, "mod" | "recent");
         searching || default != self.flipped.contains(key)
@@ -124,7 +130,8 @@ impl List {
 }
 
 impl Editor {
-    /// Lists the game's models off the UI thread, once per install.
+    /// Starts the scan that lists the game's models. It runs off the UI
+    /// thread, once per install.
     fn list_game_models(&mut self, cx: &mut Context<Self>) {
         let list = &mut self.model_list;
         if list.game.is_some() || list.loading {
@@ -148,8 +155,8 @@ impl Editor {
         .detach();
     }
 
-    /// The mod's models: its cfgs and prps, edited game models and added
-    /// ones alike.
+    /// Lists the mod's models. It takes the project's cfgs and prps.
+    /// Edited game models and added ones both count.
     fn mod_models(&self) -> Vec<String> {
         (self.project.file_paths().into_iter())
             .filter(|p| p.ends_with(".cfg") || p.ends_with(".prp"))
@@ -160,7 +167,7 @@ impl Editor {
     pub fn render_model_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.list_game_models(cx);
         self.start_thumbs();
-        // Thumbnails the rows in view asked for last draw.
+        // Request the thumbnails the rows in view asked for last draw.
         let wanted: Vec<String> = self.model_list.wanted.borrow_mut().drain(..).collect();
         if let Some(thumbs) = &mut self.thumbs {
             thumbs.request(wanted.iter().map(String::as_str));
@@ -243,7 +250,8 @@ impl Editor {
             Some(all) => {
                 let mut shown_models = 0;
                 let mut i = 0;
-                // Runs of one first folder, then of one second folder.
+                // Walk runs that share a first folder. Split each run by
+                // second folder below.
                 while i < all.len() {
                     let (first, _) = folders(&all[i]);
                     let end = i + all[i..]
@@ -319,7 +327,8 @@ impl Editor {
                 Row::Note => {}
             },
         )
-        // Asked for as the row comes into view, so only those are drawn.
+        // Ask for a thumbnail as its row comes into view. Rows out of
+        // view never draw one.
         .icon(move |i| {
             let icon = icons.get(i).cloned().flatten();
             if icon.is_none()
@@ -376,7 +385,8 @@ impl Editor {
             .into_any_element()
     }
 
-    /// Previews `path` in the empty Inspector, as the Islands list does.
+    /// Previews `path` in the empty Inspector. The Islands list does the
+    /// same for islands.
     fn peek_model(&mut self, path: &str, cx: &mut Context<Self>) {
         if self.model.is_some() || self.model_list.peek.as_deref() == Some(path) {
             return;
@@ -389,8 +399,9 @@ impl Editor {
         self.notify_pane(Pane::ModelInspector, cx);
     }
 
-    /// The Inspector while no model is open: the hovered model's picture,
-    /// name and path with Open, or what pointing at one does.
+    /// Renders the Inspector while no model is open. It shows the hovered
+    /// model's picture, name and path, with Open. With no hover it says
+    /// what pointing at a model does.
     pub(crate) fn render_model_peek(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(path) = self.model_list.peek.clone() else {
             return crate::editor::pane_note(
@@ -429,8 +440,8 @@ impl Editor {
             )
             .child(hint(format!("{filed} · {pack}")))
             .child(hint(path.clone()))
-            // Open, and the file among its neighbours, as the Islands
-            // list's preview offers.
+            // Offer Open here. Offer the file among its neighbours too.
+            // The Islands list's preview offers the same pair.
             .child({
                 let shown = path.clone();
                 div()

@@ -1,6 +1,7 @@
-// The Project workspace's Overview pane and the project lifecycle: mod
-// details from modinfo.json, install state, the project's islands and other
-// files, switching between projects, and the New project dialog.
+// Owns the Project workspace's Overview pane and the project lifecycle.
+// It shows mod details from modinfo.json. It shows install state, the
+// project's islands and its other files. It switches between projects. It
+// runs the New project dialog.
 use super::Project;
 use crate::editor::{Editor, Leave, Workspace};
 use crate::games::GameExt;
@@ -17,10 +18,10 @@ use gpui_editor_kit::{
 };
 use std::path::{Path, PathBuf};
 
-/// Other staged files listed by name; the rest are counted.
+/// Caps the other staged files listed by name. A count covers the rest.
 const LISTED_FILES: usize = 12;
 
-/// A mod detail being typed into.
+/// Names the mod detail, island name or search the user is typing into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
     Name,
@@ -29,15 +30,16 @@ pub enum Field {
     Creator,
     Description,
     Category,
-    /// First GUID of the reserved range.
+    /// The reserved range's first GUID.
     GuidBase,
-    /// New name of the project island at this index.
+    /// The new name for the project island at this index.
     Island(usize),
-    /// The Models page's search; filters as it is typed, saves nothing.
+    /// The Models page search. It filters as the user types. It saves
+    /// nothing.
     ModelSearch,
 }
 
-/// Which field of the New project dialog takes keys.
+/// Names the New project dialog field that takes keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NewField {
     Name,
@@ -47,15 +49,17 @@ enum NewField {
 pub struct NewProject {
     name: TextEdit<()>,
     id: TextEdit<()>,
-    /// The id follows the name until typed into.
+    /// True once the user types in the id field. Until then, the id
+    /// follows the name.
     id_typed: bool,
     typing: NewField,
-    /// The new mod folder goes in here, named after the id.
+    /// Parent folder for the new mod. The mod folder takes the id as its
+    /// name.
     parent: PathBuf,
 }
 
 impl NewProject {
-    /// The field keys go to, for platform text input.
+    /// Gives the active field's buffer to the platform text input.
     pub(crate) fn typing(&mut self) -> &mut dyn gpui_editor_kit::field::InputBuffer {
         match self.typing {
             NewField::Name => &mut self.name,
@@ -64,44 +68,47 @@ impl NewProject {
     }
 }
 
-/// Project workspace state kept on the editor.
+/// Holds the Project workspace's UI state on the editor.
 #[derive(Default)]
 pub struct ProjectUi {
     pub editing: Option<TextEdit<Field>>,
     pub new_project: Option<NewProject>,
-    /// Models pane: the selected cfg and the source shown.
+    /// Models pane selection. `model` is the selected cfg.
+    /// `model_filter` below is the source group on show.
     pub model: Option<String>,
     pub model_filter: super::models::Filter,
-    /// Which project islands place each model, once scanned.
+    /// Project islands that place each model, once the scan lands.
     pub usage: Option<std::sync::Arc<std::collections::BTreeMap<String, Vec<String>>>>,
     pub usage_loading: bool,
-    /// The game's copy, as of the last save, install or project switch
-    /// (`refresh_installed`); render reads it instead of the disk.
+    /// State of the game's copy at the last check. Checks run at save,
+    /// install and project switch. See `refresh_installed`. Render reads
+    /// this field, not the disk.
     pub installed: Installed,
-    /// The Models page's search, once applied (while typed, the edit's text
-    /// filters).
+    /// The Models page search text, once applied. During typing, the
+    /// edit's own text filters the list.
     pub model_query: String,
-    /// The Models page lists only this mod's models no island places.
+    /// True when the Models page lists only this mod's unplaced models.
     pub models_unused_only: bool,
-    /// While the game's copy is older: the files an update would change,
-    /// so "outdated" says what the game is missing.
+    /// Files an update would change, while the game's copy is older. The
+    /// outdated state can then name what the game lacks.
     pub install_changes: Vec<(String, super::Change)>,
 }
 
-/// How the game's copy of the mod relates to the project.
+/// Names the state of the game's copy against the project.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Installed {
     #[default]
     No,
     Current,
-    /// Saved since it was installed.
+    /// The project saved after this copy was installed.
     Older,
-    /// The folder there belongs to another mod.
+    /// The folder at the target belongs to another mod.
     Other,
 }
 
-/// A card title with its count once there is something: three bold "· 0"
-/// on a new project's front page read as a database view.
+/// Builds a card title with its count, once the count is above zero.
+/// Three bold "· 0" titles on a new project's front page read like a
+/// database view.
 fn counted(title: &str, n: usize) -> String {
     if n == 0 {
         title.to_owned()
@@ -110,20 +117,20 @@ fn counted(title: &str, n: usize) -> String {
     }
 }
 
-/// What the mod id is for, the same words in the details card and the New
-/// project dialog; each adds what matters there.
+/// Help text for the mod id. The details card and the New project dialog
+/// share these words. Each place adds its own extra note.
 const MOD_ID_HELP: &str = "Folder name, and the id other mods depend on.";
 
 impl Editor {
-    /// Switches to the project in `folder`. Callers go through `leave` so
-    /// unsaved edits are not lost.
+    /// Switches to the project in `folder`. Callers reach this through
+    /// `leave`, so unsaved edits get their prompt first.
     pub fn open_project(&mut self, folder: &Path) {
         match Project::open(folder, self.module) {
             Ok(project) => {
                 self.island = None;
                 self.map = None;
-                // The shipped-map question, and the switch it held, were the
-                // old project's.
+                // Drop the shipped-map dialog here. Its question and its
+                // pending switch belonged to the old project.
                 self.map_dialog = None;
                 self.ui = None;
                 self.pending_save = false;
@@ -163,7 +170,7 @@ impl Editor {
         });
     }
 
-    /// A file (or folder) picker whose choice goes to `then`.
+    /// Opens a file or folder picker. The choice goes to `then`.
     pub fn pick_path(
         &mut self,
         prompt: &'static str,
@@ -195,8 +202,8 @@ impl Editor {
 
     /// File → New project…
     pub fn open_new_project(&mut self, _: &mut Context<Self>) {
-        // The dialog takes the keys: a half-typed value is applied first,
-        // and one its field refuses keeps them.
+        // The dialog will take the keys. Apply a half-typed value first.
+        // A value its field refuses keeps the keys in that field.
         if let Err(e) = self.end_typing() {
             return self.message(e, true);
         }
@@ -227,8 +234,8 @@ impl Editor {
         }
     }
 
-    /// Keys for the New project dialog and the Overview's fields: Enter
-    /// applies, Escape backs out, Tab moves between the dialog's fields.
+    /// Handles keys for the New project dialog and the Overview fields.
+    /// Enter applies. Escape backs out. Tab moves between dialog fields.
     pub fn project_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
         if let Some(d) = &mut self.project_ui.new_project {
@@ -324,8 +331,9 @@ impl Editor {
             Ok(folder) => {
                 super::remember(&self.config, &folder);
                 self.mount_project();
-                // An installed copy under the old id would load as a second
-                // mod with the same islands; removing it is the user's call.
+                // An installed copy under the old id would load as a
+                // second mod. It would carry the same islands. Leave its
+                // removal to the user.
                 let stale = (self.install.as_ref())
                     .zip(self.module.packaging())
                     .is_some_and(|(i, packaging)| {
@@ -392,7 +400,8 @@ impl Editor {
         self.finish_project_edit(format!("Deleted {} and its {files} file(s)", entry.path));
     }
 
-    /// Test maps name island paths; replan them after islands move or go.
+    /// Replans the test maps. They name island paths, so they need a new
+    /// plan after islands move or go.
     fn rebuild_test_maps(&mut self) {
         if self.project.maps.is_empty() {
             return;
@@ -409,7 +418,8 @@ impl Editor {
         }
     }
 
-    /// Writes the project after an edit and says what changed.
+    /// Writes the project after an edit. It reports the change to the
+    /// user.
     pub fn finish_project_edit(&mut self, done: String) {
         let written = self.project.write();
         self.mount_project();
@@ -451,11 +461,11 @@ impl Editor {
         }
     }
 
-    /// Reads the game's copy again; see `ProjectUi::installed`.
+    /// Checks the game's copy again. See `ProjectUi::installed`.
     pub fn refresh_installed(&mut self) {
         self.project_ui.installed = self.check_installed();
-        // Compared by content on save, install and project switch: mods are
-        // tens of files, so this stays well under a frame's worth of work.
+        // Run the file comparison at save, install and project switch.
+        // Mods carry tens of files. The work stays well under one frame.
         self.project_ui.install_changes = match (self.installed_copy(), self.project_ui.installed) {
             (Some(copy), Installed::Older) => {
                 super::changes_since(&self.project.folder(), &copy, 50)
@@ -464,16 +474,17 @@ impl Editor {
         };
     }
 
-    /// What an update brings, one line per file, for the banner and the
-    /// Update button's tooltip: "Changed islands/cove.a7m".
+    /// Lists what an update brings, one line per file. The banner and the
+    /// Update button's tooltip use the lines. One reads "Updates
+    /// islands/cove.a7m".
     pub fn install_change_lines(&self, max: usize) -> Vec<String> {
         let changes = &self.project_ui.install_changes;
         let mut lines: Vec<String> = changes
             .iter()
             .take(max)
             .map(|(path, change)| {
-                // What the update does to the game's copy: "Removed" read
-                // as already gone.
+                // Use verbs for what the update will do to the game's
+                // copy. "Removed" read as already gone.
                 let verb = match change {
                     super::Change::Added => "Adds",
                     super::Change::Changed => "Updates",
@@ -488,9 +499,9 @@ impl Editor {
         lines
     }
 
-    /// The update in one line: "1 to update · 49 to remove from the game's
-    /// copy". The list behind it folds away; five raw paths pushed the
-    /// page down by 140 px.
+    /// Sums the update in one line. It reads like "1 to update · 49 to
+    /// remove from the game's copy". The file list behind it folds away.
+    /// Five raw paths once pushed the page down by 140 px.
     pub fn install_change_summary(&self) -> Option<String> {
         let changes = &self.project_ui.install_changes;
         if changes.is_empty() {
@@ -510,7 +521,8 @@ impl Editor {
         Some(parts.join(" · "))
     }
 
-    /// The one install action's label, which follows the game's copy.
+    /// Gives the install action's label. The label follows the state of
+    /// the game's copy.
     pub fn install_label(&self) -> &'static str {
         match self.project_ui.installed {
             Installed::Older => "Update game copy",
@@ -519,9 +531,9 @@ impl Editor {
         }
     }
 
-    /// The game's copy of this mod: in the install root, or in
-    /// `<install>/mods` where installs went before. The next install moves
-    /// an old copy over.
+    /// Finds the game's copy of this mod. It can sit in the install root.
+    /// It can sit in `<install>/mods`, where installs once went. The next
+    /// install moves an old copy to the new root.
     fn installed_copy(&self) -> Option<PathBuf> {
         let packaging = self.module.packaging()?;
         let install = self.install.as_ref()?;
@@ -541,8 +553,9 @@ impl Editor {
         if !self.project.owns_install(&copy) {
             return Installed::Other;
         }
-        // Copies get the time of the copy and saves rewrite the manifest,
-        // so a manifest newer than the game's means a save since.
+        // A copy carries its copy time. Each save rewrites the manifest.
+        // A project manifest newer than the copy's means a save since the
+        // install.
         let time = |p: PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
         match (
             time(self.project.folder().join("modinfo.json")),
@@ -553,7 +566,8 @@ impl Editor {
         }
     }
 
-    /// A one-line text field for `field` showing `value`; a click edits it.
+    /// Builds a one-line text field for `field`. It shows `value`. A click
+    /// starts the edit.
     pub(super) fn detail_field(
         &self,
         field: Field,
@@ -566,17 +580,18 @@ impl Editor {
             .map(|e| e.display());
         let start = value.to_owned();
         let id = SharedString::from(format!("project-field-{field:?}"));
-        // The description is prose: three wrapping lines at full width.
-        // Short values need no 700 px bar.
+        // The description is prose. Give it three wrapping lines at full
+        // width. Short values need no 700 px bar.
         let input = if field == Field::Description {
             gpui_editor_kit::field::text_area(id, value, editing, placeholder, 3)
         } else {
-            // Two widths: the short values (a version, a category, a GUID)
-            // as wide as they get, the rest the column's width, so the card
-            // keeps one right edge; four widths left it ragged.
+            // Use two widths only. Short values (a version, a category, a
+            // GUID) take their natural width. The rest take the column
+            // width. The card then keeps one right edge. Four widths left
+            // it ragged.
             let short = match field {
                 Field::Version | Field::GuidBase | Field::Category => Some(180.),
-                // The Library's search width.
+                // Match the Library search width here.
                 Field::ModelSearch => Some(260.),
                 _ => None,
             };
@@ -589,10 +604,10 @@ impl Editor {
         };
         input.on_click(cx.listener(move |this, _, window, cx| {
             this.focus.focus(window, cx);
-            // Moving to another field keeps what was typed in this one, as
-            // Enter would (invalid text still says why); replacing the
-            // draft lost ordinary form input. A click into the open field
-            // leaves its draft alone.
+            // A move to another field applies this field's text, as Enter
+            // does. Invalid text still reports its reason. A plain draft
+            // swap lost normal form input. A click in the open field leaves
+            // its draft alone.
             match this.project_ui.editing.take() {
                 Some(open) if open.field == field => {
                     this.project_ui.editing = Some(open);
@@ -611,7 +626,8 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // The islands' map pictures for their rows, as the Islands pane has.
+        // Request each island's map picture for its row. The Islands pane
+        // does the same.
         self.start_thumbs();
         if let Some(thumbs) = &mut self.thumbs {
             thumbs.request(self.project.islands.iter().map(|i| i.path.as_str()));
@@ -635,16 +651,17 @@ impl Editor {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(info.name.clone()),
                     )
-                    // The game this project belongs to: a tinted tag, not
-                    // an outline (read as a focused field) nor a grey
-                    // fill (read as disabled).
+                    // Tag the game this project belongs to. Use a tinted
+                    // tag. An outline read as a focused field. A grey fill
+                    // read as disabled.
                     .child(
                         div()
                             .px_2()
                             .py(px(1.))
                             .rounded(px(3.))
-                            // A muted filled tag: in link blue it read as a
-                            // link, with a border as a button.
+                            // Keep the filled tag muted. In link blue it
+                            // read as a link. With a border it read as a
+                            // button.
                             .bg(theme::get().secondary)
                             .text_size(px(11.))
                             .text_color(theme::get().muted)
@@ -652,8 +669,9 @@ impl Editor {
                     )
                     .child(div().flex_1()),
             )
-            // The reveal as a link after the path it opens: a lone header
-            // button sat far from it and competed with the banner's action.
+            // Put the reveal link after the path it opens. A lone header
+            // button sat far from the path. It also fought the banner's
+            // action for weight.
             .child(
                 div()
                     .flex()
@@ -678,24 +696,21 @@ impl Editor {
                     ),
             );
 
-        // Where the game's copy stands; the top bar's chip holds the button.
+        // State the game's copy here. The top bar chip holds the action
+        // button.
         let (text, color) = match installed {
             Installed::No => (
                 "Not in the game yet. Install copies the mod into the mods folder.",
                 theme::get().border,
             ),
-            // "Before testing" only while a test is possible; otherwise it
-            // promised a step the disabled Test button then refused.
-            Installed::Older if self.playtest_blocker().is_none() => (
-                // Test in game installs the mod itself: "update before
-                // testing" read as two steps.
-                // The top bar's words as the headline; the summary under it
-                // says what an update does.
-                // The headline alone; the summary under it says what an
-                // update does, and Test in game's tooltip that it updates too.
-                "Game copy is out of date",
-                theme::get().highlight,
-            ),
+            // Use this short headline only while a test can run. Test in
+            // game installs the mod itself, so "update before testing"
+            // read as two steps. The headline takes the top bar's words.
+            // The summary below says what an update does. Test in game's
+            // tooltip says that it updates too.
+            Installed::Older if self.playtest_blocker().is_none() => {
+                ("Game copy is out of date", theme::get().highlight)
+            }
             Installed::Older => (
                 "An older copy of this mod is installed in the game. Update it to see your changes there.",
                 theme::get().highlight,
@@ -709,9 +724,9 @@ impl Editor {
                 theme::get().error,
             ),
         };
-        // One row: what the game has, then what to do about it.
-        // A routine state: a neutral card with the state's colour as a
-        // leading stripe; all amber, it outweighed everything on the page.
+        // Use one row here: state first, action second. Keep the card
+        // neutral, with the state colour as a leading stripe. A full amber
+        // card outweighed the rest of the page.
         let status = card()
             .relative()
             .overflow_hidden()
@@ -730,17 +745,18 @@ impl Editor {
                     .flex()
                     .items_center()
                     .gap_2()
-                    // The test prerequisite on its own line under the state, not
-                    // beside the Update button where it read as its caption.
+                    // Keep any test note on its own line under the state.
+                    // Beside the Update button, it read as that button's
+                    // caption.
                     .child(
                         div()
                             .flex_1()
                             .flex()
                             .flex_col()
                             .gap(px(2.))
-                            // A heading's weight while there is something to
-                            // do: at body weight the page's most important
-                            // status read as a caption.
+                            // Give the state heading weight while work
+                            // waits. At body weight, the page's main status
+                            // read as a caption.
                             .child(
                                 div()
                                     .text_size(px(if installed == Installed::Older {
@@ -753,9 +769,10 @@ impl Editor {
                                     })
                                     .child(text),
                             )
-                            // What the game is missing, so "older" says what
-                            // an update brings. The test-map prerequisite
-                            // lives in the Islands card, beside its islands.
+                            // Name what the game lacks here. "Older" alone
+                            // does not say what an update brings. The
+                            // test-map note lives in the Islands card,
+                            // beside its islands.
                             .when_some(
                                 (installed == Installed::Older)
                                     .then(|| self.install_change_summary())
@@ -795,16 +812,18 @@ impl Editor {
                                 },
                             ),
                     )
-                    // Disabled with its reason until there is an island to test.
-                    // With nothing to test, the prerequisite in words where the
-                    // button would be, not only in a disabled button's tooltip.
+                    // Keep Test disabled, with its reason, until an island
+                    // can test. With nothing to test, put the reason in
+                    // words at the button's place. A tooltip alone hid it.
                     .child(match self.playtest_blocker() {
-                        // Said under the state line instead.
+                        // The Islands card states this case. No button
+                        // belongs here.
                         Some(_) if self.project.islands.iter().all(|i| !i.listing.on_test_map) => {
                             div().into_any_element()
                         }
-                        // Without packaging, Make test map is the step there
-                        // is: Test in game stays off with its reason.
+                        // A game with no packaging cannot run Test in
+                        // game. Make test map is the step it offers. Test
+                        // stays off, with its reason.
                         Some(why) if self.module.packaging().is_none() => div()
                             .flex()
                             .gap_2()
@@ -827,8 +846,8 @@ impl Editor {
                             })
                             .into_any_element(),
                         Some(why) => widgets::action_off("Test in game…", why).into_any_element(),
-                        // Says the update it brings while the copy is old,
-                        // where only its tooltip did.
+                        // Name the update in the label while the copy is
+                        // old. Only the tooltip said it before.
                         None => action(
                             if installed == Installed::Older {
                                 "Update & test in game…"
@@ -848,8 +867,8 @@ impl Editor {
                         }))
                         .into_any_element(),
                     })
-                    // The warning resolves where it is read: the same action as
-                    // the top bar's chip.
+                    // Put the fix beside the warning. It runs the same
+                    // action as the top bar chip.
                     .when(
                         self.module.packaging().is_some()
                             && matches!(installed, Installed::No | Installed::Older),
@@ -861,16 +880,18 @@ impl Editor {
                                     } else {
                                         "Update game copy"
                                     },
-                                    // While there is no island, New island leads:
-                                    // an update then has little new to show.
+                                    // With no island yet, New island is the
+                                    // lead action. An update has little new
+                                    // to show then.
                                     if self.project.islands.is_empty() {
                                         Tone::Secondary
                                     } else {
                                         Tone::Primary
                                     },
                                 )
-                                // Secondary, it still wears the banner's amber: it is
-                                // the action the banner asks for.
+                                // In secondary form it keeps the banner's
+                                // amber edge. It is still the action the
+                                // banner asks for.
                                 .when(self.project.islands.is_empty(), |b| {
                                     b.border_color(theme::get().highlight)
                                         .text_color(theme::get().highlight)
@@ -896,7 +917,8 @@ impl Editor {
                 "Mod id",
                 self.detail_field(Field::Id, &info.id, "name-creator", cx),
             ))
-            // One line under the field; why it is fixed goes on hover.
+            // Keep one help line under the field. Hover gives the reason
+            // the id must stay fixed.
             .child(
                 field_note(format!("{MOD_ID_HELP} Keep it once published."))
                     .id("mod-id-help")
@@ -951,16 +973,16 @@ impl Editor {
                         },
                     ),
                 ))
-                // "Unchanged" alone read as a pending edit or an island setting.
+                // Spell the field's job out. A bare value such as
+                // "unchanged" read as a pending edit or an island setting.
                 .child(field_note(
                     "Tells players how the mod affects difficulty; mod managers show it.",
                 ));
         }
-        // Registry setup folded under its own heading: open among the
-        // everyday fields it read as one more thing to fill in now. Its
-        // heading says whether the range is reserved, so the warning stays
-        // in view.
-        // A game without packaging adds no assets, so has no range to show.
+        // Fold registry setup under its own heading. Open among the daily
+        // fields, it read as one more form to fill in now. Its heading
+        // states the reservation state, so the warning stays in view. A
+        // game with no packaging adds no assets. It has no range to show.
         if let (Some(base), Some(packaging)) = (self.project.guid_base(), self.module.packaging()) {
             let (publishing, publishing_open) =
                 widgets::collapsible("overview-publishing", "Publishing", false, window, cx);
@@ -974,9 +996,10 @@ impl Editor {
                         .gap(px(6.))
                         .font_weight(FontWeight::NORMAL)
                         .text_color(theme::get().muted)
-                        // Grey, not amber: fine until publishing, and amber is
-                        // kept for what blocks playing. A ring, as an open step:
-                        // a filled dot read as a one-item list bullet.
+                        // Use grey here, not amber. The state is fine
+                        // until publishing. Amber marks blocks to play.
+                        // Draw a ring for an open step. A filled dot read
+                        // as a one-item list bullet.
                         .when(!reserved, |d| {
                             d.child(
                                 div()
@@ -996,8 +1019,8 @@ impl Editor {
             if publishing_open {
                 details = details.child(field_row(
                 "First GUID",
-                // The value in the row, as every other field shows its value;
-                // the registry is a small action beside it.
+                // Show the value in its row, as other fields do. The
+                // registry link stays a small action beside it.
                 div()
                     .flex_1()
                     .min_w_0()
@@ -1006,19 +1029,22 @@ impl Editor {
                     .items_start()
                     .gap_1()
                     .child(
-                        // To the field column's right edge, as every other row.
+                        // Run the row to the field column's right edge.
+                        // Other rows end there too.
                         div()
                             .w_full()
                             .flex()
                             .items_center()
                             .gap_2()
-                            // Editable: the range reserved in the registry is
-                            // entered here, so publishing does not end outside.
+                            // Keep the field editable. The reserved range
+                            // goes in here. Publishing then stays in the
+                            // editor.
                             .child(
                                 self.detail_field(
                                     Field::GuidBase,
-                                    // Raw digits: a GUID is pasted into XML, so
-                                    // thousands commas would come along.
+                                    // Show raw digits. Users paste a GUID
+                                    // into XML. Thousands commas would ride
+                                    // along.
                                     &base.to_string(),
                                     "first GUID",
                                     cx,
@@ -1033,8 +1059,9 @@ impl Editor {
                                     .on_click(move |_, _, cx| cx.open_url(packaging.guid_range.registry)),
                             ),
                     )
-                    // Whether the value is a reservation or still the one picked
-                    // from the mod id: both look like a settled number.
+                    // State the value's source below it. A reservation
+                    // and an id-picked base both look like a settled
+                    // number.
                     .child(if self.project.guid_reserved() {
                         hint(format!(
                             "Islands this mod creates are numbered {} – {}; ones already in it keep theirs.",
@@ -1042,11 +1069,12 @@ impl Editor {
                             base + packaging.guid_range.size - 1
                         ))
                     } else {
-                        // A small amber mark, the words muted: it matters before
-                        // publishing, and all-amber text competed with the
-                        // update banner as if both were faults.
-                        // Full width: the column aligns items to the start, which
-                        // sized the row to its unwrapped text, past the card.
+                        // Use a small muted ring here, with muted words.
+                        // The state matters at publishing time. Full amber
+                        // text fought the update banner, as if both were
+                        // faults. Take full width too. A start-aligned
+                        // column sized the row to its unwrapped text, past
+                        // the card edge.
                         div()
                             .w_full()
                             .flex()
@@ -1058,14 +1086,17 @@ impl Editor {
                                     .size(px(7.))
                                     .flex_shrink_0()
                                     .rounded_full()
-                                    // The heading's ring: one mark for one state.
+                                    // Reuse the heading's ring shape. One
+                                    // mark serves one state.
                                     .border_1()
                                     .border_color(theme::get().muted),
                             )
-                            // flex_1 + min_w_0 so it wraps inside the card; a
-                            // bare hint in the row ran past its edge.
+                            // `flex_1` with `min_w_0` lets the hint wrap
+                            // inside the card. A bare hint ran past its
+                            // edge.
                             .child(hint(
-                                // The wizard's sentence, word for word: one state, one line.
+                                // Keep the wizard's sentence word for
+                                // word. One state gets one line.
                                 "GUIDs aren’t reserved yet. Fine for testing; reserve before publishing.",
                             ).flex_1().min_w_0())
                     }),
@@ -1075,8 +1106,8 @@ impl Editor {
 
         let missing = self.missing_dependencies();
         let mut requires = card()
-            // Counted, its jump to the tab on the heading row as the other
-            // cards' ways in are.
+            // Count this card in its title. Put its tab jump on the
+            // heading row. Other cards put their way in there too.
             .child(card_title(
                 counted("Dependencies", info.requires.len()),
                 div()
@@ -1135,8 +1166,8 @@ impl Editor {
         let islands = self.overview_islands(window, cx);
         let layouts = self.overview_layouts(cx);
         let others = self.overview_files(window, cx);
-        // Two rows of one shape: what it does on the left, the button on
-        // the right.
+        // Give both danger rows one shape. Text sits on the left. The
+        // button sits on the right.
         let danger_row = |title: &'static str, what: &'static str, button: Stateful<Div>| {
             div()
                 .flex()
@@ -1152,12 +1183,13 @@ impl Editor {
                 )
                 .child(div().w(px(220.)).flex().justify_end().child(button))
         };
-        // Folded by default: maintenance should not outweigh making content.
+        // Keep the danger zone folded at first. Maintenance must not
+        // outweigh content work.
         let (heading, danger_open) =
             widgets::collapsible("project-danger", "Danger zone", false, window, cx);
-        // A card like the others in its column, folded or open: as a bare
-        // disclosure row under three framed cards it read as stray. The red
-        // frame comes with the buttons.
+        // Use a card like the others in the column, folded or open. A bare
+        // disclosure row under three framed cards read as stray. The red
+        // frame arrives with the open buttons.
         let mut danger = card()
             .when(danger_open, |c| c.border_color(theme::get().danger_border))
             .child(heading.my_0().border_t_0().text_size(px(13.)));
@@ -1194,27 +1226,29 @@ impl Editor {
             ));
         }
 
-        // Wide windows get two columns: what the mod contains on the left,
-        // how it is published on the right. Narrow ones stack them.
+        // Wide windows get two columns. Content sits on the left.
+        // Publishing sits on the right. Narrow windows stack the columns.
         let wide = window.viewport_size().width > px(1300.);
         let column = || div().flex_1().min_w_0().flex().flex_col().gap_4();
-        // Wide: what the mod holds on the left, its details on the right,
-        // cards at their own height; maintenance at the foot of the left
-        // column. Narrow: one column, maintenance last.
+        // In wide form, the left column holds the mod's content. The right
+        // holds its details. Cards keep their own height. Maintenance sits
+        // at the foot of the left column. Narrow form uses one column, with
+        // maintenance last.
         let content = if wide {
             div().flex().flex_col().gap_4().child(
-                // Both columns end on one line once the mod has islands:
-                // the Islands card takes the height to Mod details' foot
-                // (it holds the island list as it grows); the others fit
-                // their content. Empty, it fits its own: stretched, its
-                // two buttons and a link sat over a blank band.
+                // End both columns on one line once the mod has islands.
+                // The Islands card stretches to Mod details' foot, since
+                // its list grows. Other cards fit their content. With no
+                // islands, the card fits its own height. A stretch then
+                // left its buttons and link over a blank band.
                 div()
                     .flex()
                     .items_start()
                     .gap_4()
                     .child(
-                        // Stretched only once its rows fill it: with one
-                        // island the stretch left an empty band under it.
+                        // Stretch the column only when its rows fill the
+                        // space. With one island, a stretch left an empty
+                        // band below.
                         column()
                             .when(self.project.islands.len() >= 3, |c| c.self_stretch())
                             .child(if self.project.islands.len() < 3 {
@@ -1225,10 +1259,10 @@ impl Editor {
                             .children(layouts)
                             .child(others)
                             .child(requires)
-                            // Under the left column, not page wide below
-                            // both: there it sat under a pocket the
-                            // shorter column left, and the columns ended
-                            // apart.
+                            // Keep maintenance under the left column. A
+                            // page-wide slot below both columns sat in the
+                            // pocket the shorter column left. The columns
+                            // then ended apart.
                             .child(danger),
                     )
                     .child(column().child(details)),
@@ -1261,8 +1295,9 @@ impl Editor {
             div()
                 .flex()
                 .gap_2()
-                // Primary while the project has no island: its first job.
-                // With islands, it steps back while the update banner leads.
+                // Make New island primary while the project has no
+                // island. It is the first job then. With islands present,
+                // it steps back. The update banner leads instead.
                 .child(
                     action(
                         "New island…",
@@ -1282,8 +1317,8 @@ impl Editor {
                         cx.notify();
                     })),
                 )
-                // After New island, the order File → Islands and the Island
-                // viewport use.
+                // Put Import after New island. File → Islands and the
+                // Island viewport use that order.
                 .child(
                     action("Import island…", Tone::Secondary)
                         .tooltip(widgets::Tooltip::text(
@@ -1305,8 +1340,8 @@ impl Editor {
                 .child(hint(
                     "No islands yet. Start a new one, or bring one over from the other game.",
                 ))
-                // The third start, editing a shipped island, lives in another
-                // workspace; a link here says it exists.
+                // A third start exists: edit a shipped island. It lives in
+                // another workspace. This link says so.
                 .child(
                     div()
                         .id("overview-browse-islands")
@@ -1324,8 +1359,8 @@ impl Editor {
                         })),
                 );
         } else if self.project.islands.iter().all(|i| !i.listing.on_test_map) {
-            // Only once there is an island to tick; with none, File → Test
-            // in game already says why it waits.
+            // Show this note only when an island exists to tick. With
+            // none, File → Test in game already gives the reason.
             list = list.child(hint(
                 "None is on the test map; tick \"On the test map\" in an island’s settings to use Test in game.",
             ));
@@ -1337,10 +1372,10 @@ impl Editor {
                 .map_or(i.listing.kind.as_str(), |r| r.label);
             let path = i.path.clone();
             let open = self.island.as_ref().is_some_and(|o| o.path == i.path);
-            // A list row, as the Islands pane draws one: the island's map, its
-            // name (a click opens it) and what it is under the name. Rename
-            // is a link that turns the name into its field; an always-open
-            // field made the card read as a form to fill in.
+            // Draw the row as the Islands pane draws one. It shows the
+            // island's map, its name, and a fact line under the name. A
+            // name click opens the island. Rename turns the name into its
+            // field. A field that stayed open made the card read as a form.
             let renaming = self
                 .project_ui
                 .editing
@@ -1357,8 +1392,8 @@ impl Editor {
                     .id(("project-island-name", index))
                     .text_size(px(13.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    // Link blue: the name opens the island too, as the
-                    // Islands pane's rows do.
+                    // Use link blue for the name. It opens the island.
+                    // Islands pane rows do the same.
                     .text_color(theme::get().accent)
                     .cursor_pointer()
                     .hover(|s| s.underline())
@@ -1377,7 +1412,8 @@ impl Editor {
                     .items_center()
                     .gap_3()
                     .child(
-                        // 64 px: at 40 the island read as a dark smudge.
+                        // Use 64 px for the map picture. At 40 px the
+                        // island read as a dark smudge.
                         div()
                             .size(px(64.))
                             .flex_shrink_0()
@@ -1394,15 +1430,17 @@ impl Editor {
                             .flex_col()
                             .gap(px(2.))
                             .child(title)
-                            // "island": bare, "Regular or start" trailed off.
+                            // End the fact line with a bare "island". A
+                            // longer tail such as "Regular or start"
+                            // trailed off.
                             .child(hint(format!(
                                 "{} · {} · {role} island",
                                 self.island_rules().province_short(&i.region),
                                 i.class()
                             )))
-                            // Whether Test in game will show it, here where
-                            // the islands are listed: before, only the open
-                            // island's Inspector said so.
+                            // State the test-map flag in this list. Before
+                            // this row, only the open island's Inspector
+                            // showed it.
                             .child(
                                 div()
                                     .flex()
@@ -1430,10 +1468,11 @@ impl Editor {
                             ),
                     )
                     .when(open, |d| d.child(badge("open", theme::get().accent)))
-                    // Open first: with the name link the only way in, the
-                    // row's two buttons were Rename and Delete, and the
-                    // everyday action looked like the least clickable one.
-                    // Neutral, as the banner holds the screen's primary.
+                    // Put Open first among the row buttons. With the name
+                    // link as the only way in, the row showed Rename and
+                    // Delete alone. The daily action then looked least
+                    // clickable. Keep Open neutral. The banner holds the
+                    // screen's primary action.
                     .when(!renaming, |d| {
                         let path = path.clone();
                         d.child(action("Open", Tone::Secondary).on_click(cx.listener(
@@ -1445,8 +1484,9 @@ impl Editor {
                     })
                     .when(!renaming, |d| {
                         d.child(
-                            // A framed button beside Delete: as a blue text
-                            // link it read as a second link to the island.
+                            // Use a framed button for Rename, beside
+                            // Delete. As blue link text, it read as a second
+                            // link to the island.
                             action("Rename", Tone::Secondary).on_click(cx.listener(
                                 move |this, _, window, cx| {
                                     this.focus.focus(window, cx);
@@ -1473,9 +1513,9 @@ impl Editor {
         list
     }
 
-    /// The project's map layouts, each opening in the Map workspace, with
-    /// New and Open as the Map view has them. None for a game whose maps
-    /// don't open in the editor.
+    /// Renders the project's map layouts. Each one opens in the Map
+    /// workspace. New and Open match the Map view's actions. It returns
+    /// None for a game whose maps do not open in the editor.
     fn overview_layouts(&self, cx: &mut Context<Self>) -> Option<Div> {
         self.maps()?;
         let rules = self.island_rules();
@@ -1555,13 +1595,14 @@ impl Editor {
         Some(list)
     }
 
-    /// Files the mod edits that are neither islands nor models: the
-    /// Overview's "Other edited files", and the status bar's count of them.
+    /// Lists edited files that are neither islands nor models. The
+    /// Overview shows them as "Other edited files". The status bar counts
+    /// the same set.
     pub fn other_edited_files(&self) -> Vec<String> {
         let models: Vec<String> = super::models::project_cfg_files(&self.project);
-        // A layout's files are its variants' map files and those beside
-        // them of the same stem (`.a7tinfo`, `.a7te`): the Map layouts card
-        // lists them.
+        // A layout owns its variants' map files. It also owns side files
+        // with the same stem, `.a7tinfo` and `.a7te`. The Map layouts card
+        // lists those files, so they stay out here.
         let stem = |p: &str| p.rsplit_once('.').map_or(p, |(s, _)| s).to_owned();
         let layouts: Vec<String> = (self.project.layouts.iter())
             .flat_map(|l| l.variants.iter().map(|v| stem(&v.path)))
@@ -1571,12 +1612,14 @@ impl Editor {
             .collect()
     }
 
-    /// What the mod holds, in the Overview's terms: "1 island · 25 models
-    /// · 3 other files". A raw count of written files ("1410 edited game
-    /// files") counted each model's meshes and textures, beside an
-    /// Overview that said no other files were edited.
+    /// Sums what the mod holds, in Overview terms. One result reads "1
+    /// island · 25 models · 3 other files". A raw written-file count once
+    /// read "1410 edited game files". It counted each model's meshes and
+    /// textures. The Overview at the same time said no other files were
+    /// edited.
     pub fn mod_contents(&self) -> String {
-        // Models, not their files: each brings its meshes and textures.
+        // Count models, not model files. Each model brings meshes and
+        // textures with it.
         let models = self.project.models().len();
         let others = self.other_edited_files().len();
         let mut parts = vec![super::plural(
@@ -1602,9 +1645,10 @@ impl Editor {
 
     fn overview_files(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let others = self.other_edited_files();
-        // Both ways in live in other workspaces; links say where. Empty, they
-        // sit on the heading row, as Islands' buttons do on its: on a line
-        // of their own under one sentence the card read as scaffolding.
+        // Both entry points live in other workspaces. These links name
+        // them. In the empty state, the links sit on the heading row. The
+        // Islands card puts its buttons there too. On a line of their own
+        // under one sentence, the card read as scaffolding.
         let link = |id: &'static str, label: &'static str, to: crate::editor::Workspace| {
             div()
                 .id(id)
@@ -1687,8 +1731,8 @@ impl Editor {
         let d = self.project_ui.new_project.as_ref()?;
         let id_ok = valid_id(d.id.text.trim());
         let ready = id_ok && !d.name.text.trim().is_empty();
-        // Why Create waits, naming the field that is wrong: a set name
-        // with a bad id still said "Enter a name".
+        // Name the wrong field in the wait reason. With a name set and a
+        // bad id, the old text still said "Enter a name".
         let waits = if d.name.text.trim().is_empty() {
             "Enter a name to create the project"
         } else {
@@ -1706,27 +1750,29 @@ impl Editor {
                 },
             ))
         };
-        // Which game it is for, since a project belongs to one.
+        // Name the target game in the title. A project belongs to one
+        // game.
         let card = widgets::dialog(format!("New {} project", self.game.profile().title.split(':').next().unwrap_or("")))
             .w(px(560.))
             .gap_2()
             .child(hint(
                 "A project is one mod: its islands, models and edited files, saved as a mod-loader mod folder.",
             ))
-            // Labels above fields, as in the New island dialog.
-            // A step down from the description, so the first field does not
-            // run into it.
+            // Put labels above fields, as the New island dialog does. Leave
+            // one step below the description. The first field then clears
+            // that text.
             .child(hint("Name · required").mt_2())
             .child(field("new-project-name", &d.name, NewField::Name, "e.g. Northern Isles"))
 
-            // Until typed into, the id follows the name; the help line says
-            // so (in the label it read as a developer's note).
+            // The id follows the name until the user types in it. The help
+            // line below says so. In the label, that note read as a
+            // developer note.
             .child(hint("Mod id"))
             .child(field("new-project-id", &d.id, NewField::Id, "e.g. northern-isles"))
             .child(hint(if id_ok || d.id.text.is_empty() {
-                // Why there are two names: the id is what the game and
-                // other mods see. Which characters it takes is said only
-                // when one is wrong, below.
+                // Explain the two names here. The game and other mods see
+                // the id. State the valid characters only when a character
+                // is wrong. That text sits below.
                 format!(
                     "{}{MOD_ID_HELP}",
                     if d.id_typed { "" } else { "Made from the name until you change it. " }
@@ -1741,34 +1787,37 @@ impl Editor {
                     .items_center()
                     .gap_2()
                     .child(
-                        // Its own width, so Change… follows the path it
-                        // changes instead of waiting at the dialog's edge.
+                        // Size the path to its own text. Change… then
+                        // follows the path it changes. It does not wait at
+                        // the dialog edge.
                         div()
                             .min_w_0()
                             .text_size(px(11.))
                             .flex()
                             .overflow_hidden()
                             .whitespace_nowrap()
-                            // The final path, the id part lit as it is
-                            // typed; a dim stand-in until there is one.
+                            // Show the final path as the user types. Light
+                            // the id part. A dim token stands in until an
+                            // id exists.
                             .child(format!(
                                 "{}{}",
                                 super::short_path(&d.parent),
                                 std::path::MAIN_SEPARATOR
                             ))
                             .child(match d.id.text.trim() {
-                                // Until there is an id, a token for the slot: a
-                                // dim example read as a real destination,
-                                // "<mod-id>" as unrendered text, words in
-                                // brackets as a folder of that name.
-                                // Placeholder text in the slot, unframed: a
-                                // framed token read as a field to click.
+                                // With no id yet, show a token in the slot.
+                                // A dim example read as a real target.
+                                // "<mod-id>" read as raw markup. Bracketed
+                                // words read as a folder with that name.
+                                // Keep the token unframed. A framed token
+                                // read as a field to click.
                                 "" => div().text_color(theme::get().disabled).child("‹mod id›"),
                                 id => div().text_color(theme::get().accent).child(id.to_string()),
                             }),
                     )
-                    // A link after the path: as a full button it weighed as
-                    // much as Create and Cancel, for a setting most leave.
+                    // Use a link after the path, not a full button. A
+                    // button weighed as much as Create and Cancel. Most
+                    // users leave this setting alone.
                     .child(
                         div()
                             .id("new-project-parent")
@@ -1798,8 +1847,8 @@ impl Editor {
                     ),
             )
             .child(
-                // The buttons on a band of their own under a rule, as in
-                // the New island dialog.
+                // Put the buttons on a band of their own, under a rule.
+                // The New island dialog does the same.
                 div()
                     .flex()
                     .justify_end()
@@ -1809,8 +1858,8 @@ impl Editor {
                     .border_t_1()
                     .border_color(theme::get().border)
                     .items_center()
-                    // Why Create waits, in words beside it: a dimmed main
-                    // button with no visible reason read as broken.
+                    // State the wait reason beside Create. A dimmed main
+                    // button with no reason on show read as broken.
                     .when(!ready, |d| {
                         d.child(div().flex_1().child(hint(waits)))
                     })
@@ -1828,9 +1877,9 @@ impl Editor {
                             }))
                             .into_any_element()
                     } else {
-                        // Not clickable until there is something to create.
-                        // The kit's disabled look, not a dimmed primary that
-                        // still reads as clickable.
+                        // Keep Create off until the form can create. Use
+                        // the kit's disabled look. A dimmed primary still
+                        // read as clickable.
                         widgets::primary_off("Create project", waits)
                             .into_any_element()
                     }),
@@ -1839,8 +1888,9 @@ impl Editor {
     }
 }
 
-/// The centred column every Project tab sits in, so switching tabs does
-/// not change the content width. `page(window).child(page_column(window)…)`.
+/// Builds the centred column for a Project tab. Tab switches keep one
+/// content width. Callers use `page(window).child(page_column(window)…)`.
+/// `page_column` below sets the width.
 pub(super) fn page(_window: &Window) -> Div {
     div().w_full().flex().justify_center()
 }
@@ -1857,9 +1907,10 @@ pub(super) fn page_column(window: &Window) -> Div {
         .gap_4()
 }
 
-/// A Project tab's heading, where the Overview has the project's name:
-/// the tab's name and one muted line on what it holds. Without it an empty
-/// tab was a card floating a third down, which read as a dialog.
+/// Builds a Project tab's heading. It sits where the Overview shows the
+/// project name. It gives the tab's name and one muted line on its
+/// contents. Without a heading, an empty tab showed a lone card a third
+/// down the page. That card read as a dialog.
 pub(super) fn page_header(title: impl Into<SharedString>, about: &'static str) -> Div {
     div()
         .flex()

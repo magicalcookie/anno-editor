@@ -1,11 +1,11 @@
-// Island load time as the app opens one, phase by phase: the document
-// (`IslandEditor::load_with` and its laps), then the background jobs on
-// threads as the app's executor runs them, with frames drawn into a 5K
-// window's pane at a display's pace and a window's upload budget, until
+// Island load time as the app opens one, phase by phase. First the document
+// (`IslandEditor::load_with` and its laps). Then the background jobs on
+// threads, as the app's executor runs them. Frames draw into a 5K window's
+// pane at a display's pace and a window's upload budget. The run ends when
 // the view is complete: every job landed, nothing uploading, every texture
 // level and ground page the view wants in. The view records on a thread of
-// its own, as the app's panes do, and each frame reports how long the UI
-// thread was blocked on the renderer's lock. Not a pass/fail test.
+// its own, as the app's panes do. Each frame reports how long the UI thread
+// was blocked on the renderer's lock. Not a pass/fail test.
 //
 // `ANNO117_DIR=… ANNO1800_DIR=… cargo test --release load_bench --
 // --ignored --nocapture`. LOAD_ISLANDS=pirate,continental,moderate picks
@@ -102,7 +102,7 @@ fn evict(dir: &std::path::Path) -> usize {
     files
 }
 
-/// Elsewhere there's no `posix_fadvise`: nothing is evicted, so "cold"
+/// Off Linux there is no `posix_fadvise`. Nothing is evicted, so "cold"
 /// opens read a warm cache.
 #[cfg(not(target_os = "linux"))]
 fn evict(_dir: &std::path::Path) -> usize {
@@ -120,7 +120,7 @@ fn rss() -> Option<[f64; 2]> {
     Some([kb("VmRSS:")? / 1024., kb("VmHWM:")? / 1024.])
 }
 
-/// Starts the peak (VmHWM) over from the memory resident now.
+/// Resets the peak (VmHWM) to the memory resident now.
 fn reset_peak() {
     let _ = std::fs::write("/proc/self/clear_refs", "5");
 }

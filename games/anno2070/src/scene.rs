@@ -339,8 +339,8 @@ pub fn held_eye(eye: [f32; 3], anchor: [f32; 3]) -> [f32; 3] {
 /// Where 2070's lighting finds a profile's scattering among the frame's
 /// host words (`gpu::Glow::host`): `Scatter::words`' five vec4 from vec4 3
 /// on. The model family of 117 and 1800 (anno-render `a7m_models`) holds
-/// vec4 0-2, which 2070 islands never draw: the under-water view's two
-/// vec4 (`underwater::words`) sit there.
+/// vec4 0-2. 2070 islands never draw it. The under-water view's two vec4
+/// (`underwater::words`) sit there instead.
 pub const HOST_VEC4: usize = 3;
 
 /// Writes `profile`'s scattering and its water seen from below into the
@@ -548,11 +548,11 @@ impl AmbientMap {
     }
 }
 
-/// The profile lighting island `path` (virtual), and what decided it: the
-/// zone each shipped world placing it gives it (its entry's own
-/// `LightProfile`, else the zone default), the most common one across
-/// worlds, the earliest world winning a tie; with no world placing it, the
-/// zone default. `underwater` as the island lies.
+/// The profile lighting island `path` (virtual), and what decided it.
+/// Each shipped world placing it gives it a zone: its entry's own
+/// `LightProfile`, else the zone default. The most common one across
+/// worlds wins. The earliest world wins a tie. With no world placing it,
+/// the zone default. `underwater` as the island lies.
 pub fn island_profile(
     install: &Install,
     map: &AmbientMap,

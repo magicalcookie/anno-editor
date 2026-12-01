@@ -116,15 +116,13 @@ fn digest(pixels: &[u8]) -> u64 {
     })
 }
 
-/// The kit's lit scene as it stood before the dye and night masks and
-/// rooms left the kit, those cubes now this family's: placements of every
-/// kind, toned, fogged and shadowed over a ground that tints them, a
-/// mip-coloured floor at a slant, a cutout card, a splat-mapped slab, cubes
-/// with a dye mask, steady glow, a night mask and a window's room, a
-/// normal- and surface-mapped quad, a world-tiled quad under the ground's
-/// tint, a sheet bent over the ramp's foot, and a glowing decal on the
-/// floor. Returns the renderer, camera, world, and per pickable row a point
-/// it shows at.
+/// The kit's old lit scene, rebuilt here. The dye-mask, night-mask and
+/// room cubes moved from the kit to this family. The scene holds every
+/// placement kind: toned, fogged and shadowed over tinting ground, a
+/// mip-coloured slanted floor, a cutout card, a splat-mapped slab, dye,
+/// glow, night-mask and room cubes, mapped quads, a world-tiled quad,
+/// a sheet bent over a ramp foot, and a glowing floor decal.
+/// Returns renderer, camera, world, and one shown point per pickable row.
 fn lit_scene() -> (Renderer, Camera, Extent, Vec<(u32, Vec3)>) {
     let mut field = flat_field(33);
     let map = Arc::new(HeightMap::new(&field).unwrap());

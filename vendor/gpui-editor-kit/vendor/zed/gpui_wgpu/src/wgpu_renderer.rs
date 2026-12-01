@@ -506,11 +506,12 @@ impl WgpuRenderer {
             color_space: wgpu::SurfaceColorSpace::Auto,
             width: clamped_width.max(1),
             height: clamped_height.max(1),
-            // Mailbox where offered: X11 asks for nothing and FIFO caps the
-            // frame rate at the display's refresh.
+            // Vsync: FIFO, which every surface offers, presents at the
+            // display's refresh and holds the frame rate to it. Mailbox drew
+            // as fast as the GPU went and threw most frames away, the GPU
+            // busy and hot for frames never shown.
             present_mode: config
                 .preferred_present_mode
-                .or(Some(wgpu::PresentMode::Mailbox))
                 .filter(|mode| surface_caps.present_modes.contains(mode))
                 .unwrap_or(wgpu::PresentMode::Fifo),
             desired_maximum_frame_latency: 2,

@@ -1,6 +1,7 @@
-// Rivers and lakes: the River tool's curve drafts, and committing one as a
-// single edit (the `River`/`Lake` EditorObject copied from a shipped
-// island, a carved bed, River and Water cells, WaterFlow along a river).
+// Rivers and lakes. Holds the River tool's curve drafts and writes one
+// as a single edit. The edit adds the `River`/`Lake` EditorObject (copied
+// from a shipped island), a carved bed, River and Water cells, and
+// WaterFlow along a river.
 // Engine addresses here are Anno117.exe build 24988830 (Steam).
 use super::{Drag, IslandEditor, Item, Tool, grids, harbour};
 use anno_core::harbour::Piece;
@@ -23,11 +24,11 @@ mod bed;
 mod lake;
 pub(super) use bed::Bed;
 
-/// Width of a new river. Shipped river points are mostly 1–5 m wide.
+/// Width of a new river. Shipped river points are mostly 1-5 m wide.
 pub const DEFAULT_WIDTH: f32 = 4.;
-/// Drafts are resampled to a point about this often. Shipped rivers have a
-/// point every 1–2.6 m, and the game draws long stretches between sparse
-/// points as straight water with hard corners.
+/// Drafts resample to about one point this often. Shipped rivers have a
+/// point every 1-2.6 m. The game draws long gaps between sparse points
+/// as straight water with hard corners, so gaps must stay short.
 const SPACING: f32 = 2.;
 /// New points sit this far below the ground they are put on, so the water
 /// stays between its banks.
@@ -1213,10 +1214,10 @@ pub enum Handle {
     Width,
 }
 
-/// Undo while the River tool drafts: the draft's own edits, one step each
-/// (a point added or deleted, a handle dragged), and every draft written,
-/// by the document revision its write made, so undoing the write reopens
-/// it where the editing left off. Without these, undo walked the document
+/// Undo for an open River draft. Each draft edit is one step: a point
+/// added or deleted, a handle dragged. It also keeps each written draft
+/// by the revision its write made. Undo of that write then reopens the
+/// draft where editing left off. Without this, undo walked the document
 /// past an open draft and left the draft as it was.
 #[derive(Default)]
 pub(super) struct DraftHistory {

@@ -1,7 +1,8 @@
-// Counts over every shipped `.rdp` of 117 and 1800: materials, flags,
-// flipbooks, lines, sizes and the files whose particles are not grouped by
-// material. With ANNO2070_DIR set, also how many `.efc` 2070 ships and the
-// head of one. The numbers in docs/particle-format.md come from here.
+// Counts materials, flags, flipbooks, lines and sizes over every shipped
+// `.rdp` of 117 and 1800. It also lists files whose particles do not group
+// by material. With ANNO2070_DIR set, it counts 2070's `.efc` files and
+// prints the head of one. The numbers in docs/particle-format.md come
+// from here.
 //
 //   ANNO117_DIR=… ANNO1800_DIR=… cargo run --release -p anno-formats --example rdp_survey
 

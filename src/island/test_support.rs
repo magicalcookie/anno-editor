@@ -1,6 +1,6 @@
-// Shared setup for the island tests: the installed games, shipped and new
+// Shared setup for the island tests: installed games, shipped and new
 // islands in the editor, and a save read back. Game tests return early
-// (pass silently) when ANNO117_DIR or ANNO1800_DIR is unset.
+// and pass silently when ANNO117_DIR or ANNO1800_DIR is unset.
 use super::{IslandEditor, Skeleton, Spec, Start, doc::Doc, harbour::Library, skeletons};
 use crate::project::Project;
 use anno_core::island::objects::{Object, Objects};
@@ -36,8 +36,8 @@ pub fn install_1800() -> Option<Install> {
     Some(Install::open(anno_formats::vfs::install_dir("ANNO1800_DIR")?, families).unwrap())
 }
 
-/// The installed Anno 2070, or None without ANNO2070_DIR: its archives in
-/// the game's own order, which later patches override by.
+/// The installed Anno 2070, or None without ANNO2070_DIR. Its archives
+/// load in the game's own order, which later patches override by.
 pub fn install_2070() -> Option<Install> {
     let families = crate::games::profile(anno_core::game::Game::Anno2070).archive_families;
     Some(Install::open(anno_formats::vfs::install_dir("ANNO2070_DIR")?, families).unwrap())
@@ -130,7 +130,7 @@ pub fn staged(install: &Install, editor: &mut IslandEditor) -> (tempfile::TempDi
     (config, project)
 }
 
-/// Writes `project`, mounts it over the install and opens `path` again.
+/// Writes `project`, mounts it over the install, and opens `path` again.
 pub fn reopen(install: &Install, project: &mut Project, path: &str) -> IslandEditor {
     project.write().unwrap();
     let module = crate::games::module(crate::games::of(install));

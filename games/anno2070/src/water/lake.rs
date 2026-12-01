@@ -1,28 +1,25 @@
-// Owns 2070's lakes as the sea's pass draws them: each lake's outline and
-// level from the island file's `Lakes`, its look from lakesettings.xml, and
-// the triangles the pass draws them with (lake.fx draws the outline at the
-// lake's level, and the ground hides what lies under it).
+// 2070's lakes for the sea pass: outline and level from the island file's
+// `Lakes`, look from lakesettings.xml, and the triangles that draw them.
 
 use anno_formats::isd::{Doc, NodeId, Value};
 use anyhow::{Context, Result, bail};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-/// The lakes' looks, by the names the islands' lakes give.
+/// Path to the lake looks. Islands name a look for each lake.
 pub const SETTINGS: &str = "data/config/engine/lakesettings.xml";
-/// The look a lake naming none known takes.
+/// Look for a lake that names none known.
 const DEFAULT_LOOK: &str = "A5_Default";
-/// Lake positions and levels are fixed point, 4096 to the metre: the
-/// outlines then fall inside their islands (the largest is 256 m), as no
-/// other scale puts them.
+/// Lake positions and levels use fixed point at 4096 to the metre. Only
+/// that scale puts outlines inside their islands. The largest is 256 m.
 const FIXED: f32 = 4096.;
-/// Lakes a look table holds; lakesettings.xml ships 23. Bounds the storage
-/// buffer the pass binds.
+/// Most looks a table holds. lakesettings.xml ships 23. This bounds the
+/// storage buffer the pass binds.
 pub const MAX_LOOKS: usize = 64;
 
-/// One lake setting: `Color` (lake.fx's WaterPollute with pollution at
-/// zero; alpha how much of it the deep water shows) and `MaxDepth`, the
-/// metres of view through water at which it shows fully.
+/// One lake setting. `Color` is lake.fx's WaterPollute at zero pollution.
+/// Its alpha says how much deep water shows. `MaxDepth` is the metres of
+/// view through water where the colour shows in full.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     pub name: String,
@@ -30,8 +27,8 @@ pub struct Look {
     pub max_depth: f32,
 }
 
-/// Every `LakeSetting` in `xml`, in file order, at most [`MAX_LOOKS`];
-/// settings missing a value are left out.
+/// Every `LakeSetting` in `xml`, in file order, capped at [`MAX_LOOKS`].
+/// A setting that misses a value drops out.
 pub fn looks(xml: &str) -> Vec<Look> {
     use anno_formats::xml::{block, tag};
     let number = |xml: &str, name: &str| -> Option<f32> { tag(xml, name)?.parse().ok() };
@@ -53,7 +50,7 @@ pub fn looks(xml: &str) -> Vec<Look> {
         .collect()
 }
 
-/// One lake: the index of its look, its level and its outline in world X
+/// One lake. It holds a look index, a level, and an outline in world X
 /// and Z.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lake {
@@ -62,8 +59,8 @@ pub struct Lake {
     pub outline: Vec<[f32; 2]>,
 }
 
-/// The lakes in island file `file`, their looks found by name in `looks`
-/// (the default look, or the first, for a name not there).
+/// Lakes in island file `file`. Looks match by name in `looks`. An unknown
+/// name takes the default look, or the first if the table has no default.
 pub fn read(file: &[u8], looks: &[Look]) -> Result<Vec<Lake>> {
     let doc = Doc::parse(file)?;
     let Some(lakes) = doc.root("Lakes") else {
@@ -113,8 +110,9 @@ pub fn read(file: &[u8], looks: &[Look]) -> Result<Vec<Lake>> {
     Ok(out)
 }
 
-/// The lakes' triangles for the pass, three vertices each: world X, the
-/// lake's level, world Z, and its look's index.
+/// Triangles for the pass, three vertices each. A vertex holds world X, the
+/// lake's level, world Z, and the look index. Flat triangles suffice because
+/// lake.fx draws the outline at the level and the ground hides the rest.
 pub fn triangles(lakes: &[Lake]) -> Vec<[f32; 4]> {
     let mut out = Vec::new();
     for lake in lakes {
@@ -128,9 +126,9 @@ pub fn triangles(lakes: &[Lake]) -> Vec<[f32; 4]> {
     out
 }
 
-/// A simple polygon cut into triangles by ear clipping, either winding.
-/// Outlines are a few dozen points (the shipped most is 20), so the
-/// quadratic walk costs nothing. A degenerate rest is dropped.
+/// Cuts a simple polygon into triangles by ear clipping, in either winding.
+/// Outlines hold a few dozen points at most. The shipped most is 20, so the
+/// quadratic walk costs nothing. A degenerate rest drops.
 pub fn triangulate(outline: &[[f32; 2]]) -> Vec<[usize; 3]> {
     let area: f32 = (0..outline.len())
         .map(|i| {
@@ -172,12 +170,12 @@ pub fn triangulate(outline: &[[f32; 2]]) -> Vec<[usize; 3]> {
     out
 }
 
-/// The lakes of the island file a view shows, read off the UI thread when
-/// the file changes (another island): parsing a 2 MB file whole took
-/// longer than a frame. The last read stays drawn meanwhile.
+/// Lakes for the island file a view shows. A change of file starts a read
+/// off the UI thread. A whole 2 MB parse took longer than a frame. Nothing
+/// draws until the new read lands.
 #[derive(Default)]
 pub struct Reader {
-    /// The file asked for last, by pointer.
+    /// Last file asked for, keyed by pointer.
     asked: usize,
     drawn: Option<Arc<Vec<[f32; 4]>>>,
     reading: Option<Receiver<Vec<[f32; 4]>>>,
@@ -224,7 +222,7 @@ impl Reader {
         self.reading = None;
     }
 
-    /// The triangles to draw; `None` until the file's lakes are read.
+    /// Triangles to draw. `None` until the file's lakes land.
     pub fn triangles(&self) -> Option<&Arc<Vec<[f32; 4]>>> {
         self.drawn.as_ref()
     }
@@ -243,8 +241,8 @@ mod tests {
         ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() * 0.5
     }
 
-    // A concave outline, either way round, comes out as triangles that
-    // cover exactly its area and never the notch.
+    // A concave outline in either winding yields triangles that cover its
+    // area and never the notch.
     #[test]
     fn a_concave_outline_triangulates_to_its_area() {
         // A 4x4 square with a 2x2 notch cut from its top edge: 12 m².
@@ -277,8 +275,8 @@ mod tests {
         }
     }
 
-    // An island file's lake comes out with its look by name, its level and
-    // outline from 1/4096 m fixed point; an unknown name takes the default.
+    // A lake reads back with its look by name. Level and outline come from
+    // 1/4096 m fixed point. An unknown name takes the default.
     #[test]
     fn a_lake_reads_its_look_level_and_outline() {
         let point = |x: i64, z: i64| {

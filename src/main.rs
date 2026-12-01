@@ -25,16 +25,17 @@ use std::path::PathBuf;
 #[global_allocator]
 static HEAP: heap::Sampler = heap::Sampler;
 
-/// Allocations of 16 MB and up get pages of their own, handed back to the
-/// system when freed. glibc otherwise raises its mmap threshold to the size
-/// of each large block freed (up to 32 MB), so the big buffers an island
-/// load frees stay in its per-thread arenas. ram_bench over the continental
-/// island, the pirate island, moderate_c_01 and the continental island
-/// again, RSS plus swap: 1457, 1114, 1433, 1738 MB as glibc ships, 1291,
-/// 812, 1069, 1314 so, peak 1993 to 1839, loads as fast. jemalloc,
-/// tcmalloc and mimalloc held 300-450 MB more after the switches; a 4 MB
-/// threshold slowed the continental load 2x, capping arenas at 8 the UI's
-/// parallel layouts by 40%.
+/// Allocations of 16 MB and up get pages of their own. The allocator hands
+/// those pages back to the system when it frees them. glibc otherwise
+/// raises its mmap threshold to the size of each large block freed (up to
+/// 32 MB). The big buffers an island load frees then stay in its per-thread
+/// arenas. ram_bench over the continental island, the pirate island,
+/// moderate_c_01 and the continental island again: RSS plus swap was 1457,
+/// 1114, 1433, 1738 MB as glibc ships, and 1291, 812, 1069, 1314 MB with
+/// this threshold. Peak fell 1993 to 1839 MB. Loads stayed as fast.
+/// jemalloc, tcmalloc and mimalloc held 300-450 MB more after the
+/// switches. A 4 MB threshold slowed the continental load 2x. Capping
+/// arenas at 8 slowed the UI's parallel layouts by 40%.
 fn tune_malloc() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
@@ -47,8 +48,30 @@ fn tune_malloc() {
     }
 }
 
+/// Warnings and errors from the `log` crate on stderr. GPUI reports wgpu's
+/// uncaptured validation errors there (gpui_wgpu::wgpu_context); without a
+/// logger a failing pass is dropped without a word.
+struct StderrLog;
+
+impl log::Log for StderrLog {
+    fn enabled(&self, meta: &log::Metadata) -> bool {
+        meta.level() <= log::Level::Warn
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            eprintln!("{} {}: {}", record.level(), record.target(), record.args());
+        }
+    }
+
+    fn flush(&self) {}
+}
+
 fn main() -> Result<()> {
     tune_malloc();
+    if log::set_logger(&StderrLog).is_ok() {
+        log::set_max_level(log::LevelFilter::Warn);
+    }
     // ANNO_EDITOR_HEAP=seconds (with `--features heap-profile`): the
     // resident size and the live heap's owners that long after start.
     #[cfg(feature = "heap-profile")]

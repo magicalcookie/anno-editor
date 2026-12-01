@@ -1,8 +1,10 @@
-// Owns the widget tree pane and structural edits: the laid-out widgets as a
-// collapsible tree (container template contents start collapsed), and add,
-// duplicate, delete, reorder, reparent, copy and paste, each one undo step
-// through the `phx` tree edits. Widgets from a container's template file
-// show for context and are read-only here.
+// Widget tree pane and structural edits.
+// Laid-out widgets form a collapsible tree. Container template contents
+// start collapsed. Edits cover add, duplicate, delete, reorder,
+// reparent, copy, and paste. Each edit is one undo step through the `phx`
+// tree edits.
+// Widgets from a container template file show for context. They are
+// read-only here.
 use super::{Row, UiEditor, canvas, states};
 use crate::editor::Editor;
 use anno_formats::phx::{self, Asset, Edit, ObjectId, Record, Value, Widget, WidgetCopy};
@@ -114,12 +116,15 @@ pub(super) fn find_widget(asset: &Asset, widgets: &[Widget], id: ObjectId) -> Op
         .position(|w| object_id(asset, w.object) == id)
 }
 
-/// Copies onto a duplicated subtree (root `copy`, inserted next to root
-/// `original`) the bindings that set the original's widgets: targets go to
-/// the matching copy widgets, sources inside the subtree too (a widget
-/// reading its own child), the rest stay shared. A binding that also sets
-/// something outside, or a nested template inside, is left alone: it
-/// cannot be split. Returns the asset and how many were copied and left.
+/// Copies bindings from an original subtree onto its duplicate.
+/// The duplicate root is `copy`. It sits next to root `original`.
+/// Targets move to the matching copy widgets. Sources inside the subtree
+/// move too. One case is a widget that reads its own child. Other
+/// sources stay shared.
+/// A binding that also sets a widget outside the subtree stays alone. A
+/// binding that sets a nested template inside also stays alone. Neither
+/// binding can split.
+/// Returns the asset, plus counts of copied bindings and left bindings.
 fn carry_bindings(
     next: Asset,
     original: ObjectId,
@@ -1417,14 +1422,16 @@ mod tests {
             .collect()
     }
 
-    // Needs the game: a duplicate of the icon row's Icon draws like the
-    // original (24×24, shown, its image), because the four bindings that
-    // set it come along onto the copy; the file reads back with them; one
-    // undo takes the copy and its bindings out. Round 4 got a hidden 0×0.
-    // Undoing a delete selects the widget it brings back, redoing it the
-    // neighbour the delete moved to; the canvas outline, the inspector and
-    // the widget an edit goes to stay one widget (round 12: the undo
-    // selected the neighbour).
+    // Needs the game.
+    // A duplicate of the icon row's Icon draws like the original. It is
+    // 24×24, shown, and uses the same image. The four bindings that set
+    // the original come along onto the copy. The file reads back with
+    // them. One undo removes the copy and its bindings.
+    // Round 4 got a hidden 0×0 copy here.
+    // Undoing a delete selects the widget it brings back. Redoing the
+    // delete selects the neighbour the delete moved to. The canvas
+    // outline, the inspector, and the edit target stay on one widget.
+    // Round 12 broke this. Undo selected the neighbour instead.
     #[test]
     fn duplicating_and_deleting_the_icon_undo_whole() {
         let Some(mut ui) = open(ICON_ROW) else {

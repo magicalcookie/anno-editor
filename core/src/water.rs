@@ -1,9 +1,9 @@
-// Owns the island's water as the editor hands it to a game: rivers and
-// lakes measured into one lattice of corners (`Inland`), each body with the
-// look its record gives it, the `Water` pass a game draws them and its sea
-// with, and what the games' seas share: the coast map measured from the
-// ground (`coast`) and the engine's spectrum noise (`gauss`). The shading
-// is each game's own (anno117::water, anno1800::water).
+// Owns the island's water as the editor hands it to a game. Rivers and
+// lakes go into one lattice of corners (`Inland`), each body with the look
+// its record gives it. A game draws them and its sea with the `Water`
+// pass. The seas share the coast map measured from the ground (`coast`)
+// and the engine's spectrum noise (`gauss`). Shading is each game's own
+// (anno117::water, anno1800::water).
 use crate::ambient::Sea;
 use gpui_editor_kit::{gpu::Pass, heightfield::Heightfield};
 use rayon::prelude::*;
@@ -111,8 +111,8 @@ pub struct Inland {
     pub looks: Vec<Look>,
     pub strips: Strips,
     /// `gpu_corners` (the flow map) and `triangles`, packed where the
-    /// lattice is made: off the UI thread in the editor, which packing on
-    /// a pass's first frame held for 8-11 ms on an 1800 island.
+    /// lattice is made. In the editor that is off the UI thread. Packing on
+    /// a pass's first frame held that thread for 8-11 ms on an 1800 island.
     packed: Vec<[u32; 6]>,
     indices: Vec<u32>,
     split: u32,
@@ -337,11 +337,11 @@ pub trait Water: Pass {
     }
 
     /// Whether this pass draws every river from its own strip
-    /// ([`Inland::strips`]), as 1800 draws each River record as its own
-    /// InlandWaterVB mesh, instead of from the lattice; the lattice then
-    /// still carries the flow map and the lakes. Rivers at different heights
-    /// that meet at a waterfall stay apart, where the lattice would join
-    /// them with walls.
+    /// ([`Inland::strips`]) instead of from the lattice, as 1800 draws each
+    /// River record as its own InlandWaterVB mesh. The lattice then still
+    /// carries the flow map and the lakes. Rivers at different heights that
+    /// meet at a waterfall stay apart. The lattice would join them with
+    /// walls.
     fn river_strips(&self) -> bool {
         false
     }
@@ -818,7 +818,8 @@ fn lower_envelope(f: &[f32], out: &mut Vec<f32>) {
     }
 }
 
-/// TeaRand (functions.fxh, the same in 117 and 1800): one round of the Tiny Encryption Algorithm.
+/// TeaRand (functions.fxh, the same in 117 and 1800): one round of the
+/// Tiny Encryption Algorithm.
 pub fn tea(mut v0: u32, mut v1: u32) -> u32 {
     let delta = 0x9e37_79b9u32;
     let k = [0xa341_316cu32, 0xc801_3ea4, 0xad90_777d, 0x7e95_761e];

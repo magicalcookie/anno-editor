@@ -1,6 +1,6 @@
-// Looking harness for the water of either game, not a pass/fail test:
-// renders an island from named cameras after its water has run a while,
-// into SHOT_DIR, to compare with the game.
+// Looking harness for the water of either game. It is not a pass/fail
+// test. It renders an island from named cameras after its water has run
+// a while, into SHOT_DIR, to compare with the game.
 //
 // `ANNO117_DIR=… SHOT_DIR=… cargo test --release water_shots -- --ignored
 // --nocapture`, or ANNO1800_DIR with SHOT_GAME=1800, or ANNO2070_DIR with
@@ -13,9 +13,10 @@
 // shots SHOT_EVERY seconds apart show motion, at exactly those water
 // times with SHOT_CLOCK=1 (the physical waves then hold; for measuring
 // speed). SHOT_HOURS=12,19.5 shoots each hour, suffixing the files with
-// it. SHOT_MOD mounts a mod folder for SHOT_ISLAND. SHOT_RAIN=1 rains on the water, SHOT_FLOOD=1 shows Egypt in flood, SHOT_HARBOURS=0 and SHOT_OBJECTS=0
-// hide those, SHOT_STILL=1 holds the waves (for comparing two builds pixel
-// for pixel).
+// it. SHOT_MOD mounts a mod folder for SHOT_ISLAND. SHOT_RAIN=1 rains on
+// the water. SHOT_FLOOD=1 shows Egypt in flood. SHOT_HARBOURS=0 and
+// SHOT_OBJECTS=0 hide those. SHOT_STILL=1 holds the waves, for comparing
+// two builds pixel for pixel.
 use super::IslandEditor;
 use super::test_support::{PIRATE, assets, install, install_1800};
 use anno_core::island::objects::PathPoint;

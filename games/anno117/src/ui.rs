@@ -1,5 +1,6 @@
-// Anno 117's UI screens: where they and their textures live, the HUD the
-// game view stacks, and the minimap ring its assets give the preview.
+// Anno 117's UI screens. This file says where screens and textures live,
+// which HUD the game view stacks, and how assets fill the minimap ring
+// in the preview.
 
 use anno_core::ui::{SampleData, Screens, Textures, UiScreens};
 use anno_formats::assets::Assets;
@@ -21,11 +22,11 @@ static SCREENS: Screens = Screens {
         // 4k set (twice the pixels, same UV rects).
         swaps: &[("/fhd/", "/4k/")],
     },
-    // Screens on top of the island in the reference shot. Their contents
-    // that game code spawns (resource and construction bar items,
-    // notifications) are not in the files and stay empty. QuickNavigation
-    // (the province overlay) and QuickTools (the gamepad radial) are not
-    // open there.
+    // Screens on top of the island in the reference shot.
+    // Game code spawns some of their contents at run time (resource and
+    // construction bar items, notifications). Those parts are not in the
+    // files, so they stay empty. QuickNavigation (the province overlay)
+    // and QuickTools (the gamepad radial) are not open there.
     hud: &[
         "hudgovernorsbarscene",
         "resourcebarscene",
@@ -79,8 +80,8 @@ static DATA_FIELDS: DataFields = DataFields::new(
     &[0x20e0_47c1],
 );
 
-/// The minimap ring's entries from the `MinimapScene` and
-/// `GameSpeedFeature` assets (kept whole by the schema).
+/// Minimap ring entries from the `MinimapScene` and `GameSpeedFeature`
+/// assets. The schema keeps those assets whole so this can read them.
 struct Minimap {
     /// The ring list (`RadialButtonsBase`) item by item, in its groups'
     /// order (the wheel group components on the list: DayAndNight,
@@ -178,8 +179,8 @@ impl SampleData for Minimap {
                     Some(DefaultValue::Str(badge.clone()))
                 } else if name.ends_with("states.context.index") {
                     // Context 1 picks the sector style without a button
-                    // tile: fertilities are information, not buttons (they
-                    // float on the band in the 2026-11-04 shots).
+                    // tile. Fertilities are information, not buttons.
+                    // They float on the band in the 2026-11-04 shots.
                     Some(DefaultValue::S32(i32::from(n >= self.fertilities)))
                 } else {
                     None

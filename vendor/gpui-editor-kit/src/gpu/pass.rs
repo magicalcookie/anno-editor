@@ -176,15 +176,24 @@ pub struct Prepare<'a> {
     pub encoder: &'a mut wgpu::CommandEncoder,
     /// Bind group 0's layout: every scene pipeline's first group.
     pub frame_layout: &'a wgpu::BindGroupLayout,
-    /// Seconds on the renderer's clock, for passes that animate.
+    /// Seconds on the view's clock, for passes that animate: the
+    /// renderer's, or for a `Quality::Reduced` view the moment it first
+    /// drew. A buffer the views share takes it through `gpu::write_in`.
     pub time: f32,
     /// The clock cloud shadows move by (`Detail::cloud_shadows`): `time`,
-    /// or `time` in steps; `None` when none are drawn, so a pass's
+    /// or `time` in steps; `None` when none are drawn or the view is
+    /// `Quality::Reduced`, so a pass's
     /// [`Pass::cloud_shade`] is not used and need not be drawn.
     pub cloud_time: Option<f32>,
     /// Where the camera looks, world X and Z: the centre for detail that
     /// follows the view.
     pub focus: [f32; 2],
+    /// Which view this frame draws: a small index, the same for a pane
+    /// from frame to frame. Two panes on one scene prepare and record the
+    /// same passes in turn, often in one submission, so a pass whose
+    /// state follows the camera (a simulation around the focus, uniforms
+    /// written here and read when it records) keeps that state per view.
+    pub view: usize,
     /// The eye's world position in perspective, `None` in orthographic:
     /// for passes that bake what the camera sees from where it stands
     /// (a sky seen from its height).
@@ -244,6 +253,8 @@ pub struct Record<'a> {
     /// occlusion to multiply in (Pass::applies_occlusion), and left out its
     /// own pass for it. Else the prelude's `occlusion_factor` reads 1.
     pub occlusion: bool,
+    /// The view being drawn, as [`Prepare::view`] named it.
+    pub view: usize,
     /// What the kit's own passes record with beyond the public handles.
     pub(crate) kit: Option<super::KitRecord<'a>>,
 }
@@ -292,6 +303,10 @@ pub trait Pass: Send + Sync {
     /// Draws into the stage's render pass. Group 0 is bound and the
     /// scissor set; the pass binds its pipeline and its own groups.
     fn record(&self, frame: &Record<'_>, pass: &mut wgpu::RenderPass<'_>);
+    /// View `view` ([`Prepare::view`]) has gone undrawn for a while (its
+    /// pane hidden behind a tab or closed): drop what the pass keeps for
+    /// it. Should it draw again, it prepares from nothing, as a new view.
+    fn forget_view(&self, _view: usize) {}
     /// Whether it changes by itself, so the view keeps drawing.
     fn animating(&self) -> bool {
         false
@@ -316,9 +331,11 @@ pub trait Pass: Send + Sync {
     fn shadow(&self) -> Option<Caster> {
         None
     }
-    /// The cloud shade it drew for this view, once prepared: the first
-    /// ready pass with one lights the frame by it.
-    fn cloud_shade(&self) -> Option<CloudShade> {
+    /// The cloud shade it drew for view `view` ([`Prepare::view`]) in that
+    /// view's last prepare: the first ready pass with one lights the frame
+    /// by it. A mirror, which prepares no Sky passes, asks for the view it
+    /// mirrors, whose shade is a frame old then.
+    fn cloud_shade(&self, _view: usize) -> Option<CloudShade> {
         None
     }
     /// At Blend, once prepared: whether it multiplies the ambient occlusion

@@ -1,11 +1,11 @@
-// New islands: the sizes the game ships, the wizard's settings, and turning
-// a shipped island of the chosen size into a blank one under a new path, or
-// copying it there for a game whose islands can't be blanked (2070).
+// New islands. This file holds shipped sizes, wizard settings, and the build
+// from a shipped island to a blank island at a new path. Games that cannot
+// blank an island (2070) start from a copy.
 //
-// A shipped island serves as the skeleton because gamedata/rd3d carry many
-// size-dependent managers we do not generate yet; every visible and
-// gameplay layer is replaced, and saves write every terrain file because
-// nothing under the new path is shipped.
+// A shipped island is the skeleton. Its gamedata and rd3d files carry size-
+// bound managers this code does not build yet. All seen and gameplay layers
+// get replaced. A save writes each terrain file. No file at the new path is
+// a shipped file.
 use super::{IslandEditor, Shading, grids, tint};
 use crate::terrain;
 use anno_core::game::{Islands, Module};
@@ -25,36 +25,39 @@ use gpui_editor_kit::{
 };
 use std::{collections::BTreeMap, sync::Arc};
 
-/// A shipped island usable as the skeleton for a size.
+/// A shipped island that can act as the skeleton for one size.
 pub use anno_core::game::ShippedIsland as Skeleton;
 
-/// How the terrain starts.
+/// Starting terrain shape for a new island.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Start {
-    /// Sea floor everywhere; sculpt or import from scratch.
+    /// Sea floor at each point. The user sculpts or imports from scratch.
     Sea,
-    /// A low rounded plateau with a beach, ready to sculpt.
+    /// A low round plateau with a beach. It is ready to sculpt.
     Plateau,
     /// The plateau with rolling hills.
     Hills,
-    /// The shipped island as it is, under the new name: for a game whose
-    /// islands can't be cleared (see `offered`).
+    /// Empty sea, then the World Machine dialog opens on the new island so
+    /// its first build shapes it.
+    WorldMachine,
+    /// The shipped island as-is, under the new name. Games whose islands
+    /// cannot clear use this start. See `offered`.
     Copy,
 }
 
 impl Start {
-    pub const ALL: [(Start, &'static str); 3] = [
+    pub const ALL: [(Start, &'static str); 4] = [
         (Start::Sea, "Empty sea"),
         (Start::Plateau, "Plateau"),
         (Start::Hills, "Hills"),
+        (Start::WorldMachine, "World Machine"),
     ];
     pub const COPY: [(Start, &'static str); 1] = [(Start::Copy, "Copy of the island")];
 
-    /// The starts New island offers for `module`'s islands: a blank island
-    /// is an a7m one cleared; an own-format file (2070's) holds coast
-    /// building lines, lakes, rivers, AI points and animal layers laid for
-    /// its ground, which its codec carries and can't lay again, so a new
-    /// one starts as a copy.
+    /// Lists starts New island can offer for `module`. A blank island is a
+    /// cleared a7m island. An own-format file, such as 2070's, ties coast
+    /// lines, lakes, rivers, AI points, and animal layers to its ground. Its
+    /// codec carries those layers but cannot lay them again. It starts as a copy.
     pub fn offered(module: &dyn Module) -> &'static [(Start, &'static str)] {
         match module.islands().is_some_and(|i| i.codec().own().is_some()) {
             true => &Self::COPY,
@@ -63,7 +66,7 @@ impl Start {
     }
 }
 
-/// What the wizard collects.
+/// Settings the New island wizard collects.
 #[derive(Clone, Debug)]
 pub struct Spec {
     pub name: String,
@@ -72,16 +75,17 @@ pub struct Spec {
     pub listing: crate::project::Listing,
 }
 
-/// Sea floor of a blank island, metres. Shipped open sea sits around −6 to −10.
+/// Sea floor height for a blank island, in metres. Shipped open sea sits
+/// near −6 to −10.
 const SEA_FLOOR: f32 = -8.;
 /// Plateau top above sea level, metres.
 const PLATEAU: f32 = 4.;
-/// Water and active area extend this far beyond land, metres: the shallow
-/// coast band shipped islands mark as island ground.
+/// How far water and active area reach past land, in metres. Shipped islands
+/// mark this shallow coast band as island ground.
 const COAST_BAND: f32 = 12.;
 
-/// Every island size shipped with the game, one skeleton each (the first by
-/// path), keyed by region then size.
+/// Lists one skeleton per shipped island size. It keys by region, then size.
+/// The first island by path wins each key.
 pub fn skeletons(
     module: &dyn Module,
     install: &Install,
@@ -97,7 +101,7 @@ pub fn skeletons(
     by_size.into_values().collect()
 }
 
-/// Every island the game ships, by path, as its module lists them.
+/// Lists each shipped island by path, as the module reports them.
 pub fn islands(
     module: &dyn Module,
     install: &Install,
@@ -106,7 +110,8 @@ pub fn islands(
     (module.islands()).map_or_else(Vec::new, |i| i.shipped(install, assets))
 }
 
-/// A file-safe island name: lowercase ASCII letters, digits and `_`.
+/// Makes a file-safe island name. It keeps lowercase ASCII letters, digits,
+/// and `_`. Other chars become `_`.
 pub fn file_name(name: &str) -> String {
     let mut out: String = name
         .trim()
@@ -123,16 +128,16 @@ pub fn file_name(name: &str) -> String {
     out
 }
 
-/// Virtual path of a new island, next to the shipped ones of its region,
-/// where its codec puts it; empty for a codec that makes no new islands.
+/// Virtual path for a new island. The codec places it by the shipped islands
+/// of its region. A codec with no new-island support returns an empty path.
 pub fn island_path(islands: &dyn Islands, region: &str, name: &str) -> String {
     (islands.codec())
         .island_path(islands.rules(), region, &file_name(name))
         .unwrap_or_default()
 }
 
-/// The `EnvironmentGRid` values land and sea take where the land grids
-/// follow the terrain.
+/// `EnvironmentGRid` values for land and sea. Land grids write them as
+/// terrain changes land cover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LandEnv {
     pub ground: u32,
@@ -152,7 +157,7 @@ impl IslandEditor {
         }
     }
 
-    /// A blank island for `spec`, built on its skeleton.
+    /// Builds the island for `spec` on its skeleton island.
     pub fn create(module: &'static dyn Module, install: &Install, spec: &Spec) -> Result<Self> {
         let name = file_name(&spec.name);
         ensure!(
@@ -187,8 +192,8 @@ impl IslandEditor {
         Ok(editor)
     }
 
-    /// The open shipped island as a new one under `path`, everything kept:
-    /// unedited, it saves as the file it was read from.
+    /// Turns the open shipped island into a new island at `path`. It keeps all
+    /// island data. With no edits, a save writes the source file as-is.
     fn copy_as(&mut self, path: String) {
         self.say(
             format!(
@@ -202,8 +207,8 @@ impl IslandEditor {
         self.is_new = true;
     }
 
-    /// Replaces everything the player sees or plays on with a blank island
-    /// under `path`.
+    /// Clears each seen and gameplay layer. The result is a blank island at
+    /// `path`.
     fn blank(&mut self, path: String, start: Start) {
         self.path = path;
         if let Some(source) = self.island.a7m_mut() {
@@ -213,16 +218,16 @@ impl IslandEditor {
         shape(Arc::make_mut(&mut self.island.doc.field), start);
 
         self.island.doc.props.clear();
-        // TODO(alex): shipped islands carry markers (spawn points, pier
-        // positions, coast paths) the game may require; place them once the
-        // registration research says which are mandatory.
+        // TODO(alex): Shipped islands carry markers such as spawn points,
+        // pier sites, and coast paths. The game may need some of them. Place
+        // them once registration work shows which ones are required.
         Arc::make_mut(&mut self.island.doc.objects).clear();
         self.selection.clear();
 
         let names = &self.rules().ground_names;
         if let Some(m) = &mut self.island.doc.materials {
-            // One ground material everywhere: the game's base, else the
-            // set's first non-rock one.
+            // Paint one ground material in all cells. Use the game's base
+            // material. Else use the set's first non-rock material.
             let files = (self.palette.iter())
                 .flat_map(|p| p.materials.iter().map(|(&id, m)| (id, m.file.as_str())));
             let named = names.pick(names.painted("island base"), files.clone());
@@ -251,13 +256,13 @@ impl IslandEditor {
         }
 
         self.island.doc.tint = Some(Arc::new(TintMap::neutral(tint::WORK_LEVEL, self.world())));
-        // Nothing shipped to compare against: save always bakes tint.
+        // No shipped tint exists at this path. Each save bakes tint in full.
         self.tint_loaded = None;
 
         if let Some(g) = &mut self.island.doc.grids {
             let g = Arc::make_mut(g);
             for kind in grids::PAINTABLE {
-                // Still water is 0x7f7f; `derive_land` sets the coast byte.
+                // Still water reads as 0x7f7f. `derive_land` sets the coast byte next.
                 let blank = if kind == Kind::WaterFlow { 0x7f7f } else { 0 };
                 if let Some(layer) = g.layer_mut(kind) {
                     for y in 0..layer.height {
@@ -267,13 +272,13 @@ impl IslandEditor {
                     }
                 }
             }
-            // The template's shore paint would follow its old coast.
+            // Clear template shore paint. It tracks the old coast line.
             water::clear_paint(g);
         }
         let environment = self.land_environment();
         derive_land(&mut self.island.doc, environment);
-        // Areas follow the land too, or the template island's stay:
-        // buildable where the slope allows.
+        // Areas must track new land too. Else the template island's areas
+        // stay. Slope decides where ground is buildable.
         self.derive_areas_from_slope();
 
         self.shipped = terrain::ShippedMeshes::empty(size);
@@ -284,8 +289,8 @@ impl IslandEditor {
             self.shading = Shading::Ground;
         }
         self.ground_stale = true;
-        // The splat still shows the template island's materials; without
-        // this the editor shows ground the saved island does not have.
+        // Mark the splat stale. It still holds template materials. The view
+        // would else show ground the saved island lacks.
         self.splat_stale = true;
         self.history = History::new(false);
         self.island.next_id = 1;
@@ -298,8 +303,8 @@ impl IslandEditor {
         );
     }
 
-    /// Re-derives land/sea, the active area and the ambience environment
-    /// from the heights, as one undo step.
+    /// Rebuilds land and sea, active area, and ambience from heights. The
+    /// whole change forms one undo step.
     pub fn derive_land(&mut self) {
         if self.island.doc.grids.is_none() {
             return self.say("This island has no grids", true);
@@ -307,8 +312,8 @@ impl IslandEditor {
         self.checkpoint();
         let environment = self.land_environment();
         derive_land(&mut self.island.doc, environment);
-        // Areas follow the land too, or the template island's stay:
-        // buildable where the slope allows.
+        // Areas must track new land too. Else the template island's areas
+        // stay. Slope decides where ground is buildable.
         self.derive_areas_from_slope();
         self.rebuild_tiles(None);
         self.say(
@@ -318,8 +323,8 @@ impl IslandEditor {
     }
 }
 
-/// Starting heights. Shapes are radial with a little low-frequency wobble
-/// so coastlines are not perfect circles.
+/// Writes starting heights into `field`. Shapes are radial. A small low-
+/// frequency wobble keeps coasts off a perfect circle.
 fn shape(field: &mut Heightfield, start: Start) {
     let g = field.grid;
     let size = g.size()[0];
@@ -331,8 +336,8 @@ fn shape(field: &mut Heightfield, start: Start) {
     }
 }
 
-/// The starting height at world `wx, wz` on a `size` metre map; `shape`
-/// and the wizard's preview both sample it, so the sketch is the terrain.
+/// Starting height at world point `wx, wz` on a `size` metre map. `shape`
+/// and the wizard preview both sample this. The sketch then matches terrain.
 fn start_height(wx: f32, wz: f32, size: f32, start: Start) -> f32 {
     let c = size / 2.;
     let (dx, dz) = (wx - c, wz - c);
@@ -349,17 +354,14 @@ fn start_height(wx: f32, wz: f32, size: f32, start: Start) -> f32 {
         0.
     };
     match start {
-        Start::Sea | Start::Copy => SEA_FLOOR,
+        Start::Sea | Start::WorldMachine | Start::Copy => SEA_FLOOR,
         Start::Plateau | Start::Hills => SEA_FLOOR + (PLATEAU - SEA_FLOOR) * land + hills,
     }
 }
 
-/// A `side` × `side` RGBA sketch of the starting terrain on a `size` metre
-/// map, north up: sea by depth, beach, then grass lit from the north-west
-/// so plateau and hills read apart.
-/// The preview's colour for ground `y` metres above the sea, unshaded:
-/// beach sand, then low ground green, high ground olive to dry brown. The
-/// wizard's height key draws the same ramp.
+/// Preview colour for ground at `y` metres, with no shading. Low ground is
+/// beach sand, then green. High ground runs olive to dry brown. The wizard's
+/// height key uses the same ramp.
 pub fn land_color(y: f32) -> [f32; 3] {
     if y < 1.2 {
         return [210., 192., 140.];
@@ -368,6 +370,9 @@ pub fn land_color(y: f32) -> [f32; 3] {
     [92. + 70. * lift, 138. - 10. * lift, 66. - 6. * lift]
 }
 
+/// A `side` × `side` RGBA sketch of starting terrain on a `size` metre map.
+/// North is up. Sea darkens with depth. Beach follows. Grass takes light from
+/// the north-west, so plateau and hills read apart.
 pub fn start_preview(start: Start, size: f32, side: u32) -> Vec<u8> {
     let n = side as usize;
     let step = size / side as f32;
@@ -386,7 +391,7 @@ pub fn start_preview(start: Start, size: f32, side: u32) -> Vec<u8> {
         for x in 0..n {
             let y = at(x, z);
             let [r, g, b] = if y < -0.3 {
-                // Deeper is darker; the sea floor is the darkest blue.
+                // Deep water is dark. The sea floor gets the darkest blue.
                 let t = ((y - SEA_FLOOR) / -SEA_FLOOR).clamp(0., 1.);
                 [
                     (22. + 30. * t) as u8,
@@ -396,17 +401,17 @@ pub fn start_preview(start: Start, size: f32, side: u32) -> Vec<u8> {
             } else if y < 1.2 {
                 [210, 192, 140]
             } else {
-                // Lit from the north-west, slopes exaggerated: at true
-                // scale a plateau and gentle hills both read as one flat
-                // green, and the preview is how the start is chosen.
+                // Light comes from the north-west. Slopes get extra weight.
+                // At true scale a plateau and soft hills both read as flat
+                // green. The preview is how a user picks a start.
                 let dx = at(x + 1, z) - at(x.saturating_sub(1), z);
                 let dz = at(x, z + 1) - at(x, z.saturating_sub(1));
-                // Saturating smoothly: clamped, steep hillsides hit the
-                // limit and left a hard straight seam along each ridge.
+                // Use a smooth cap. A hard clamp put steep slopes at one
+                // limit. It left a straight seam on each ridge.
                 let shade = 1. - 0.5 * ((dx + dz) * 1.2 / step).tanh();
                 let mut c = land_color(y).map(|v| v * shade);
-                // A contour every 2 m: rings at a plateau's edge, rings
-                // around each hill, none on flat ground.
+                // Draw a contour each 2 m. Rings mark plateau edges and hills.
+                // Flat ground gets no ring.
                 let band = |y: f32| (y / 2.).floor();
                 if band(y) != band(at(x + 1, z)) || band(y) != band(at(x, z + 1)) {
                     c = c.map(|v| v * 0.72);
@@ -424,8 +429,9 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
-/// Water (island ground incl. the coast band), active area, environment and
-/// the water render bytes (`anno_formats::a7m::water`) from the heights.
+/// Derives water, active area, environment, and water render bytes from
+/// heights. Water includes island ground in the coast band. Render bytes
+/// come from `anno_formats::a7m::water`.
 pub(super) fn derive_land(doc: &mut super::Doc, land_env: LandEnv) {
     doc.land_heights = doc.field.clone();
     let Some(g) = &mut doc.grids else { return };
@@ -433,15 +439,15 @@ pub(super) fn derive_land(doc: &mut super::Doc, land_env: LandEnv) {
     derive_land_grids(g, &doc.field, land_env, None);
 }
 
-/// How far a height change reaches into the land grids, metres: the
-/// active area's band (twice the coast band, plus a cell) and the water
-/// grid's coast distance (13 m), with room to spare.
+/// Reach of a height change in land grids, in metres. It must cover the
+/// active band at twice the coast band plus one cell. It must also cover the
+/// water grid's 13 m coast ramp. The value leaves spare room past both.
 const LAND_REACH: f32 = COAST_BAND * 2. + 16.;
-/// How far it reaches into the areas: slope patches under `MIN_PATCH` m²
-/// flip, so a patch the edit touches can span that far.
+/// Reach of a height change in area grids. Slope patches under `MIN_PATCH`
+/// m² can flip as a whole. A touched patch can span this far from the edit.
 const AREA_REACH: f32 = LAND_REACH + super::harbour::MIN_PATCH as f32 + 8.;
 
-/// Merge terrain-derived changes while retaining cells painted elsewhere.
+/// Merges terrain-derived grid changes into `doc`. Cells painted by hand stay.
 pub(super) fn sync_land(
     doc: &mut super::Doc,
     coasts: &[Vec<anno_core::island::objects::PathPoint>],
@@ -465,7 +471,7 @@ pub(super) fn sync_land(
     true
 }
 
-/// The layers `sync_land` derives from the heights.
+/// Grid layers that `sync_land` derives from heights.
 const DERIVED: [Kind; 6] = [
     Kind::Water,
     Kind::ActiveMap,
@@ -475,18 +481,19 @@ const DERIVED: [Kind; 6] = [
     Kind::AreaIds,
 ];
 
-/// Land-grid cells that follow a height change, as (layer, x, y, value):
-/// computed from snapshots off the UI thread, applied on it.
+/// Land-grid cell writes from a height change. Each entry is (layer, x, y,
+/// value). Code builds the list from snapshots off the UI thread. It applies
+/// the list on the UI thread.
 #[derive(Default)]
 pub(crate) struct LandChanges(Vec<(Kind, usize, usize, u32)>);
 
 impl LandChanges {
-    /// What deriving the land grids from heights `now` instead of `was`
-    /// changes in `grids`; `None` when the heights are the same.
+    /// Diffs land grids derived from `now` against grids derived from `was`.
+    /// Equal heights return `None`.
     ///
-    /// Each derived cell depends only on heights within a reach of it, so
-    /// only the changed heights' bounds plus that reach derive: over the
-    /// whole island, twice, a stroke's release took 375 ms on a 1 km island.
+    /// Each derived cell reads heights in a fixed reach only. The code can
+    /// derive just the changed bounds plus that reach. A full-island pass,
+    /// run twice, took 375 ms per stroke release on a 1 km island.
     pub(super) fn between(
         grid: Grid,
         was: &[f32],
@@ -519,8 +526,8 @@ impl LandChanges {
         ))
     }
 
-    /// `between`, deriving the land grids within `land_window` and the
-    /// areas within `area_window` (every cell for `None`).
+    /// Core of `between`. It derives land grids in `land_window` and areas
+    /// in `area_window`. `None` means all cells.
     #[allow(clippy::too_many_arguments)]
     fn within(
         grid: Grid,
@@ -534,7 +541,7 @@ impl LandChanges {
     ) -> Self {
         let before = Heightfield::new(grid, was.to_vec());
         let after = Heightfield::new(grid, now.to_vec());
-        // Only the layers derived here; the island has 14.
+        // Copy the derived layers only. The island holds 14 layers in all.
         let mut old = grids.only(&DERIVED);
         let mut new = old.clone();
         derive_land_grids(&mut old, &before, land_env, land_window);
@@ -556,7 +563,7 @@ impl LandChanges {
         let mut out = Vec::new();
         for kind in DERIVED {
             if let (Some(was), Some(now)) = (old.layer(kind), new.layer(kind)) {
-                // The areas' window holds the land grids' too.
+                // The area window is the wider one. It contains the land window.
                 let (cols, rows) = now.cells_within(area_window);
                 for y in rows {
                     for x in cols.clone() {
@@ -579,15 +586,15 @@ impl LandChanges {
     }
 }
 
-/// The land grids from `field`, in the cells within `window` (world metres
-/// `[x0, z0, x1, z1]`, every cell without).
+/// Derives land grids from `field` in cells inside `window`. `window` uses
+/// world metres as `[x0, z0, x1, z1]`. `None` derives all cells.
 fn derive_land_grids(
     g: &mut Grids,
     field: &Heightfield,
     land_env: LandEnv,
     window: Option<[f32; 4]>,
 ) {
-    // Land within `reach` metres of (x, z), checked on a coarse ring.
+    // Tests for land within `reach` metres of (x, z). It samples a coarse ring.
     let near_land = |x: f32, z: f32, reach: f32| {
         let steps = 8;
         (0..steps).any(|k| {
@@ -624,12 +631,12 @@ fn derive_land_grids(
             }
         }
     }
-    // The water render bytes that follow the coast (depth, coast distance),
-    // every cell: this runs for new islands and when asked to re-derive.
+    // Derive water render bytes next. They hold depth and coast distance.
+    // This full derive runs for new islands and on a manual re-derive.
     water::derive(g, heights(field), None, window);
 }
 
-/// The editor heights as the water rules read them.
+/// Wraps editor heights in the form the water rules read.
 pub(super) fn heights(field: &Heightfield) -> water::Heights<'_> {
     water::Heights {
         data: &field.heights,
@@ -638,11 +645,11 @@ pub(super) fn heights(field: &Heightfield) -> water::Heights<'_> {
     }
 }
 
-/// The four map images every shipped island carries, as `.png` and
-/// `_0.dds`: ground color with hill shading and transparent sea. One render
-/// serves all four.
-// TODO(alex): shipped DDS are BC7 and `activemapimage` is cropped to the
-// active area; these are uncompressed RGBA8 at 512², unverified in game.
+/// Builds the four map images each shipped island carries. Each name gets a
+/// `.png` and a `_0.dds`. The image shows ground color with hill shading.
+/// Sea stays clear. One render feeds all four names.
+// TODO(alex): Shipped DDS files use BC7. `activemapimage` crops to the
+// active area. These files use plain RGBA8 at 512².
 pub fn map_images(ground: Option<&Texture>, field: &Heightfield) -> Vec<(String, Vec<u8>)> {
     const SIDE: usize = 512;
     let size = field.grid.size()[0];
@@ -671,7 +678,7 @@ pub fn map_images(ground: Option<&Texture>, field: &Heightfield) -> Vec<(String,
         .expect("buffer matches the image size")
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .expect("PNG encodes into memory");
-    // The game's DDS map images are stored bottom row first.
+    // Game DDS map images store the bottom row first. Flip rows to match.
     let row = SIDE * 4;
     let flipped: Vec<u8> = rgba.chunks(row).rev().flatten().copied().collect();
     let dds = rgba_dds(SIDE, flipped);
@@ -691,10 +698,9 @@ pub fn map_images(ground: Option<&Texture>, field: &Heightfield) -> Vec<(String,
     .collect()
 }
 
-/// The starting land a wizard choice makes: the side of its bounding square
-/// in metres (what the size class follows) and its highest point above sea
-/// level. `None` for open sea. Sampled on a 128 grid, as close as the class
-/// thresholds need.
+/// Measures land from a wizard start pick. It returns the bounding square
+/// side in metres and the high point over sea level. Size class reads the
+/// side. Open sea returns `None`. A 128 grid is fine for class thresholds.
 pub fn start_relief(start: Start, size: f32) -> Option<(u32, f32)> {
     const N: usize = 128;
     let step = size / N as f32;
@@ -720,7 +726,8 @@ pub fn start_relief(start: Start, size: f32) -> Option<(u32, f32)> {
     })
 }
 
-/// A DX10 DDS of square RGBA8 with a full box-filtered mip chain.
+/// Builds a DX10 DDS from square RGBA8 data. It adds a full mip chain with
+/// box filters.
 fn rgba_dds(side: usize, top: Vec<u8>) -> Vec<u8> {
     let mut mips = vec![top];
     while mips.last().map_or(0, |m| m.len()) > 4 {
@@ -774,12 +781,12 @@ mod tests {
     const OLIVE: &str =
         "data/base/graphics/roman/environment/props/vegetation/trees/olive_trees/olive_tree_07.cfg";
 
-    // Needs Anno 2070: the Islands pane lists every shipped `.isd` (384),
-    // grouped by folder, with the maps' own islands as Playable; New island
-    // offers one start, a copy, on a template of each surface and Deep
-    // Ocean size. The copy goes to `data/levels/islands/<folder>/<name>.isd`,
-    // saves byte for byte as its template, joins the project, and a sculpt
-    // on it saves and reopens.
+    // Needs Anno 2070. The Islands pane lists each shipped `.isd` (384) by
+    // folder. Map islands show as Playable. New island offers one start, a
+    // copy. It has a template for each surface and Deep Ocean size. The copy
+    // lands at `data/levels/islands/<folder>/<name>.isd`. It saves byte for
+    // byte as its template. It joins the project. A sculpt on it saves and
+    // reopens.
     #[test]
     fn a_2070_island_list_and_new_island_copy_save_and_reopen() {
         use crate::island::test_support::{install_2070, reopen};
@@ -816,7 +823,7 @@ mod tests {
             Start::offered(module),
             &[(Start::Copy, "Copy of the island")]
         );
-        assert_eq!(Start::offered(crate::games::module(Game::Anno117)).len(), 3);
+        assert_eq!(Start::offered(crate::games::module(Game::Anno117)).len(), 4);
 
         let template = (skeletons.iter())
             .find(|s| s.region == "normal" && s.world[0] == 208)
@@ -1113,12 +1120,11 @@ mod tests {
         }
     }
 
-    // Needs the game: a new island is grass in both provinces, and the next
-    // ground bake rebuilds the splat, so the viewport shows the island's own
-    // ground instead of the template island's. Saved, its UsedMaterialBits
-    // cover every material it paints: the game bakes no material whose bit
-    // is missing; new islands kept their template's bits and drew white
-    // ground.
+    // Needs the game. A new island is grass in both provinces. The next ground
+    // bake rebuilds the splat. The viewport then shows this island's ground,
+    // not the template's. On save, UsedMaterialBits cover each painted
+    // material. The game skips a material with a missing bit. New islands once
+    // kept template bits and drew white ground.
     #[test]
     fn new_islands_are_grass_and_mark_every_painted_material_as_used() {
         let Some(install) = install() else {
@@ -1362,9 +1368,9 @@ mod tests {
         assert_eq!(project.islands.len(), 1, "same entry, same GUID");
     }
 
-    // Needs the game: a harbour spot clicked on a new island saves as a
-    // coastline curve with a construction-area pad into the sea, a player
-    // marker, and no land outside an area — what shipped islands have.
+    // Needs the game. A harbour spot clicked on a new island saves as a
+    // coastline curve. It adds a build pad into the sea and a player marker.
+    // No land sits outside an area. Shipped islands match that shape.
     #[test]
     fn harbour_spot_makes_a_new_island_settleable() {
         use super::super::{Item, Tool, harbour};
@@ -1942,12 +1948,11 @@ mod tests {
         }
     }
 
-    // Needs the game: releasing a stroke derives the land grids around it
-    // alone, exactly as deriving the whole island would. The stroke raises
-    // the coast (water, active area, coast bytes) and roughens a slope
-    // (area patches). Then on the editor: a released stroke's land job
-    // lands what syncing on the UI thread would, and a sync that takes
-    // over drops its result.
+    // Needs the game. A stroke release derives land grids near the stroke
+    // only. The result matches a whole-island derive. The stroke lifts the
+    // coast and roughens a slope. That hits water, active area, and coast
+    // bytes, plus area patches. In the editor, the land job lands the same
+    // result as a UI-thread sync. A sync that takes over drops the job result.
     /// 117's Meadow over land, Sea over water.
     const MEADOW_117: super::LandEnv = super::LandEnv { ground: 8, sea: 20 };
 
@@ -2141,11 +2146,10 @@ mod tests {
         assert!(editor.island.doc.field.heights == states[n - 3]);
     }
 
-    // Undoing a ground paint stroke puts back the material maps, the live
-    // splat's control texels and the drawn ground exactly as they were
-    // before it, and redo the stroke's; the splat is edited in place, not
-    // rebuilt, so only the ground pages under the stroke re-bake. A changed
-    // area computed too small leaves painted texels and pixels behind.
+    // Undo of a ground paint stroke restores material maps, live splat control
+    // texels, and drawn ground. Redo restores the stroke state. Code edits the
+    // splat in place. It does not rebuild it. Only ground pages under the
+    // stroke re-bake. A change box that is too small leaves stray texels.
     #[test]
     fn undoing_a_paint_stroke_restores_the_ground_exactly() {
         use super::super::{Drag, Stroke, Tool, gpu_bench::settle, water_shots::show_water_at};

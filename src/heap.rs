@@ -1,12 +1,10 @@
-// Owns the memory report: resident size from /proc, and a sampling heap
-// profiler that says which call sites hold the live heap.
-//
-// The profiler is the global allocator in tests and with the
-// `heap-profile` feature; it records nothing until `start`. About one
-// allocation per `RATE` bytes allocated keeps its call stack, weighted so
-// the sum estimates the live heap (tcmalloc's scheme): allocations of
-// `RATE` or more are always kept. `report` resolves the stacks and prints
-// the largest owners.
+// The memory report: resident size from /proc, and a sampling heap
+// profiler that says which call sites hold the live heap. The profiler
+// is the global allocator in tests and with the `heap-profile` feature,
+// and records nothing until `start`. About one allocation per `RATE`
+// bytes keeps its stack, weighted so the sum estimates the live heap
+// (tcmalloc's scheme). Allocations of `RATE` or more always stay.
+// `report` resolves the stacks and prints the largest owners.
 
 /// Resident and peak resident set, its anonymous, file and shared-memory
 /// shares and what is swapped out, in MiB, from /proc/self/status, with

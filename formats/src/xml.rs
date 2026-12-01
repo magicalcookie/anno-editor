@@ -1,19 +1,20 @@
-// Anno's hand-written engine XML (cfgs, prps, ambient presets, materials,
-// globals), which closes tags with a bare `</>` that a real XML parser
-// rejects: `Doc` holds a whole file as a tree that writes back byte for
-// byte, for editors; the free functions read and edit single values in text.
+// Anno's hand-written engine XML: cfgs, prps, ambient presets, materials,
+// and globals. Tags close with a bare `</>`, which a real XML parser
+// rejects. `Doc` holds a whole file as a tree for editors. It writes
+// back byte for byte. The free functions read and edit single values in
+// text.
 
-/// A whole engine-XML file as an element tree that keeps every byte:
-/// whitespace, both closer styles, stray closers, garbage in unused
-/// strings. Writing an unedited doc gives the input back, and an edit
-/// changes only the bytes of what it edits.
+/// A whole engine-XML file as an element tree. It keeps every byte:
+/// whitespace, both closer styles, stray closers, and garbage in unused
+/// strings. An unedited doc writes back as the input. An edit changes
+/// only the bytes it edits.
 ///
-/// Elements live in one array linked by index, their raw bytes in one
-/// arena and their decoded names and texts in another. Edits append to the
-/// arenas and relink, so a removed element's entry and bytes stay until the
-/// next parse: bounded by a session's edits, small next to a file of a few
-/// hundred KB. Cloning is a whole-document snapshot, which is what undo
-/// keeps.
+/// Elements live in one array, linked by index. Raw bytes sit in one
+/// arena. Decoded names and texts sit in another. Edits append to the
+/// arenas and relink. A removed element's entry and bytes therefore stay
+/// until the next parse. The cost tracks a session's edits. It stays
+/// small next to a file of a few hundred KB. Cloning snapshots the whole
+/// document. Undo keeps those snapshots.
 #[derive(Clone, Debug, Default)]
 pub struct Doc {
     bytes: Vec<u8>,

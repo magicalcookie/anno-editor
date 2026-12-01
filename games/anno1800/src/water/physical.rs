@@ -1,5 +1,5 @@
 // Owns Anno 1800's physical waves (water_physical_waves.fx): the map that
-// follows the camera, its compute step and the two textures the ocean
+// follows a view's camera, its compute step and the two textures the ocean
 // reads (height, foam; normals, choppy offset). Stepped in the water
 // pass's prepare after the FFT waves.
 // Engine addresses here are Anno1800.exe build 16367353 (Steam).
@@ -11,9 +11,9 @@ use super::{entry, layout_entry, uniform};
 pub(super) const SIDE: u32 = 2048;
 /// World units a texel: the game sets the map's extent to its width times
 /// 0.125 (0x141ec6190), 256 units, and snaps its corner to eighths
-/// (0x141ec6316). The wave equation moves half a texel a step, so the
-/// texel sets how fast waves run: at a whole unit they ran 16 times as
-/// fast as the game's with the 60 steps below.
+/// (0x141ec6316). The wave equation moves half a texel a step. So the
+/// texel size sets how fast waves run. At a whole unit they ran 16 times as
+/// fast as the game's.
 pub(super) const TEXEL: f32 = 0.125;
 /// Steps a second: the game steps when more than 1/30 s of game time has
 /// passed since the last (0x141ec5475, 0.0333 over the game speed), not
@@ -23,13 +23,18 @@ const RATE: f32 = 30.;
 /// speed down to 3.75 frames a second; after a stall they skip ahead.
 const MAX_STEPS: u32 = 8;
 
-/// The map on the GPU: two state textures stepped into each other, the
-/// normals, and where the window stands.
+/// The step's pipeline and layouts, shared by every view's [`Map`].
 pub(super) struct Physical {
     pipeline: wgpu::ComputePipeline,
     /// The sea's bindings the step reads, as a compute layout.
     sea_layout: wgpu::BindGroupLayout,
     layout: wgpu::BindGroupLayout,
+}
+
+/// One view's map on the GPU: two state textures stepped into each other,
+/// the normals, and where the window stands. It follows that view's
+/// camera, so each view keeps its own: 2048² RGBA16F three times, 100 MB.
+pub(super) struct Map {
     params: wgpu::Buffer,
     state: [wgpu::Texture; 2],
     pub normals: wgpu::TextureView,
@@ -100,6 +105,15 @@ impl Physical {
                 cache: None,
             })
         });
+        Self {
+            pipeline,
+            sea_layout,
+            layout,
+        }
+    }
+
+    /// A view's map, stepped from rest on its first step.
+    pub fn map(&self, d: &wgpu::Device) -> Map {
         let texture = |label| {
             d.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -122,10 +136,7 @@ impl Physical {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        Self {
-            pipeline,
-            sea_layout,
-            layout,
+        Map {
             params,
             state: [
                 texture("1800 physical waves a"),
@@ -137,7 +148,9 @@ impl Physical {
             stepped: None,
         }
     }
+}
 
+impl Map {
     /// The latest state: height, last height, FFT-wave foam, wave foam.
     pub fn state(&self) -> wgpu::TextureView {
         self.state[self.latest].create_view(&Default::default())
@@ -156,6 +169,7 @@ impl Physical {
     /// stay as they are.
     pub fn step(
         &mut self,
+        physical: &Physical,
         d: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
@@ -197,7 +211,7 @@ impl Physical {
         self.window = Some(now);
         let sea_group = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("1800 physical waves sea"),
-            layout: &self.sea_layout,
+            layout: &physical.sea_layout,
             entries: &(sea.iter())
                 .filter(|e| [0, 1, 2, 3, 4, 5, 7, 9, 10, 16, 17, 18].contains(&e.binding))
                 .cloned()
@@ -239,7 +253,7 @@ impl Physical {
             let view = |t: &wgpu::Texture| t.create_view(&Default::default());
             let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("1800 physical waves"),
-                layout: &self.layout,
+                layout: &physical.layout,
                 entries: &[
                     entry(0, buffer.as_entire_binding()),
                     entry(
@@ -257,7 +271,7 @@ impl Physical {
                 label: Some("1800 physical waves"),
                 timestamp_writes: None,
             });
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(&physical.pipeline);
             pass.set_bind_group(1, &sea_group, &[]);
             pass.set_bind_group(2, &group, &[]);
             pass.dispatch_workgroups(SIDE / 8, SIDE / 8, 1);

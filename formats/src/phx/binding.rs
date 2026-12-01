@@ -1,15 +1,14 @@
-// Data bindings of a widget template: the binding tables decoded, and the
-// edits that add, copy, rewire and remove bindings. The shell's UI editor
-// evaluates them (src/ui/evaluate.rs).
-//
-// The root holds the binding tables. A binding (`0xedcf0433`) copies from
-// its source slots to its target slots; slot indices run through one table,
-// PropertyContainers first, then the template-property containers, then the
-// constants (checked on 164,931 indices in the install; no target is ever a
-// constant). A PropertyContainer names a property of a widget: a provider
-// (a path to a widget, `0x8fda299c`) and a PropertyPath, either one
-// built-in widget property id (`0x80000001` Position …) or a component
-// instance UniqueId and one of its custom property UniqueIds.
+// Data bindings of a widget template. Decodes the binding tables and
+// adds, copies, rewires and removes bindings. The shell evaluates them
+// (src/ui/evaluate.rs).
+// The root holds the tables. A binding (`0xedcf0433`) copies from source
+// slots to target slots. Slot indices run in one order: PropertyContainers,
+// then template-property containers, then constants. That order checks
+// out on 164,931 indices in the install. No target is a constant.
+// A PropertyContainer names a widget property. It holds a provider
+// (`0x8fda299c`, a path to a widget) and a PropertyPath. The path is one
+// built-in id (`0x80000001` Position …) or a component UniqueId plus a
+// custom property UniqueId.
 
 use std::collections::HashMap;
 
@@ -76,11 +75,11 @@ pub struct Binding {
 }
 
 /// Binding converters. Class crcs are `crc32("<Name>ConverterInstance")`
-/// (see `Converter::BY_CLASS`); designers see a looser name on the template property
-/// that holds the result (`Addition`, `IfTrueFalseAssignment`,
-/// `SignConverter`…). Sign is the one class with no name found. Operand order
-/// read from shipped bindings (Clamp `value, min, max`, Divide `a / b`,
-/// IfTrueFalseAssign `if true, if false, condition`).
+/// (see `Converter::BY_CLASS`). Designers see a looser name on the result
+/// property (`Addition`, `IfTrueFalseAssignment`, `SignConverter`…).
+/// Sign is the one class with no name found. Operand order comes from
+/// shipped bindings: Clamp `value, min, max`, Divide `a / b`,
+/// IfTrueFalseAssign `if true, if false, condition`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Converter {
     Assign,

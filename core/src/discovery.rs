@@ -1,5 +1,5 @@
-// Local launcher metadata and install identity. Discovery reads registry
-// keys and small metadata files; it never starts a launcher or indexes RDAs.
+// Owns install discovery. It reads registry keys and small metadata
+// files. It never starts a launcher and never indexes RDAs.
 use std::path::{Component, Path, PathBuf};
 
 use anno_formats::rda;
@@ -27,8 +27,8 @@ fn has_archives(dir: &Path) -> bool {
         })
 }
 
-/// Every distinct install of the game `profile` describes that `roots`
-/// (Steam clients) and `ubisoft` (launcher installs) know of.
+/// Every distinct install of the game `profile` describes. `roots` holds
+/// Steam clients. `ubisoft` holds launcher installs.
 pub fn installations(profile: &Profile, roots: &[PathBuf], ubisoft: &[PathBuf]) -> Vec<PathBuf> {
     find(
         [profile.steam_app_id, profile.steam_folder, profile.exe],
@@ -57,7 +57,7 @@ fn find([app, folder, exe]: [&str; 3], roots: &[PathBuf], ubisoft: &[PathBuf]) -
         {
             candidates.push(apps.join("common").join(name));
         }
-        // Retain support for copied installs or stale/missing manifests.
+        // Keep this for copied installs and stale or missing manifests.
         candidates.push(apps.join("common").join(folder));
     }
     candidates.extend_from_slice(ubisoft);
@@ -105,9 +105,9 @@ pub fn steam_roots() -> Vec<PathBuf> {
         let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
             return Vec::new();
         };
-        // The Mac Steam client. Anno itself is a Windows game, so a library
-        // here only counts when the install folder is the Windows one (a
-        // copy, or a bottle that registered it). Choose folder covers the rest.
+        // The Mac Steam client. Anno is a Windows game. A library here
+        // counts only when its install folder is the Windows one, from a
+        // copy or a bottle. Choose folder covers the rest.
         unique([home.join("Library/Application Support/Steam")])
     }
     #[cfg(not(any(windows, target_os = "macos")))]
@@ -165,8 +165,8 @@ mod windows {
     pub(super) fn ubisoft_installs() -> Vec<PathBuf> {
         let root = RegKey::predef(HKEY_LOCAL_MACHINE);
         let mut dirs = Vec::new();
-        // Some installations register only in the 32-bit view, even when
-        // the editor itself is 64-bit. Read both, then deduplicate paths.
+        // Some installs register only in the 32-bit view, even on a
+        // 64-bit editor. Read both views. The caller drops duplicates.
         for view in [KEY_WOW64_32KEY, KEY_WOW64_64KEY] {
             let Ok(installs) =
                 root.open_subkey_with_flags(r"SOFTWARE\Ubisoft\Launcher\Installs", KEY_READ | view)
@@ -188,8 +188,8 @@ mod windows {
     }
 }
 
-// Valve KeyValues uses quoted strings, braces, and // comments. Retaining
-// braces prevents treating an object name as a string-valued property.
+// Valve KeyValues uses quoted strings, braces and // comments. Keep the
+// braces. Without them an object name looks like a string-valued property.
 #[derive(PartialEq)]
 enum Token {
     Text(String),

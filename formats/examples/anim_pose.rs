@@ -1,13 +1,14 @@
-// Poses a skinned model with one of its animations and draws it, to check
-// the skeleton and animation decode by eye: one row per time (the bind pose,
-// then the animation at 0, 1/4, 1/2 and 3/4 of its duration), the side view
-// (model Z to the right) and the front view (model X to the right) side by
-// side. Vertices are grey points, bones red lines, joints black dots.
+// Draws a skinned model posed by one of its animations. Use it to check
+// the skeleton and animation decode by eye. One row per time: the bind
+// pose, then the animation at 0, 1/4, 1/2 and 3/4 of its duration. Side
+// view (model Z to the right) sits beside front view (model X to the
+// right). Vertices are grey points. Bones are red lines. Joints are black
+// dots.
 //
 //   cargo run -p anno-formats --example anim_pose -- [<mesh.rdm> <anim.rdm>] [<out.png>]
 //
-// Paths are inside the archives of ANNO117_DIR (else ANNO1800_DIR). The
-// default is 117's big dog walking, written to anim_pose.png in the
+// Paths sit inside the archives of ANNO117_DIR (else ANNO1800_DIR). The
+// default is 117's big dog walking. It writes anim_pose.png to the
 // system's temp folder.
 
 use std::io::Write;
@@ -106,7 +107,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// The vertex at `p` moved by its weighted joints' skinning matrices.
+/// Moves the vertex at `p` by its weighted joints' skinning matrices.
 fn skin_vertex(skin: &[[[f32; 4]; 4]], p: [f32; 3], joints: [u8; 4], weights: [u8; 4]) -> [f32; 3] {
     let sum: f32 = weights.iter().map(|&w| w as f32).sum();
     if sum == 0. {
@@ -171,7 +172,8 @@ impl Image {
         }
     }
 
-    /// 8-bit RGB PNG: unfiltered scanlines, zlib-compressed into one IDAT.
+    /// Writes an 8-bit RGB PNG. Scanlines stay unfiltered. One IDAT holds
+    /// the zlib stream.
     fn write_png(&self, path: &str) -> Result<()> {
         let mut raw = Vec::with_capacity((self.width * 3 + 1) * self.height);
         for row in self.rgb.chunks_exact(self.width * 3) {

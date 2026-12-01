@@ -312,9 +312,24 @@ fn attachment(view: &wgpu::TextureView, load: bool) -> Option<wgpu::RenderPassCo
     })
 }
 
+/// The lit draws `[whole, cut]`, and the posed ones after them when
+/// `posed`: a `Quality::Reduced` view draws posed placements with the
+/// rest, in the pose they hold then, and has no posed targets of its own.
+fn lit_ranges(r: &placed::Ranges, posed: bool) -> [Vec<std::ops::Range<u32>>; 2] {
+    let with = |lit: &[std::ops::Range<u32>; 2], more: &[std::ops::Range<u32>; 2]| {
+        let more = if posed { &more[..] } else { &[] };
+        lit.iter().chain(more).cloned().collect()
+    };
+    [
+        with(&r.lit_opaque, &r.posed_whole),
+        with(&r.lit_cutout, &r.posed_cutout),
+    ]
+}
+
 impl Device {
     /// Lit placements the view saw last frame (the cull's first phase) into
-    /// the visibility buffer, starting it and the frame's depth.
+    /// the visibility buffer, starting it and the frame's depth; the posed
+    /// ones too when `posed` (`lit_ranges`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_visibility(
         &self,
@@ -326,6 +341,7 @@ impl Device {
         frame: &wgpu::BindGroup,
         args: &wgpu::Buffer,
         scissor: [u32; 4],
+        posed: bool,
     ) {
         let (Some(vis), Some(arena)) = (&self.visibility, &placed.arena) else {
             return;
@@ -359,14 +375,14 @@ impl Device {
         let [x, y, w, h] = scissor;
         pass.set_scissor_rect(x, y, w, h);
         pass.set_bind_group(0, frame, &[]);
-        let r = &arena.ranges;
+        let [whole, cut] = lit_ranges(&arena.ranges, posed);
         self.draw_lit(
             &mut pass,
             vis.pipelines(arena, 0),
             arena,
             draws,
             args,
-            [&r.lit_opaque, &r.lit_cutout],
+            [&whole[..], &cut[..]],
         );
     }
 
@@ -387,6 +403,7 @@ impl Device {
         frame: &wgpu::BindGroup,
         args: &wgpu::Buffer,
         scissor: [u32; 4],
+        posed: bool,
     ) {
         let (Some(vis), Some(arena)) = (&self.visibility, &placed.arena) else {
             return;
@@ -418,14 +435,14 @@ impl Device {
         let [x, y, w, h] = scissor;
         pass.set_scissor_rect(x, y, w, h);
         pass.set_bind_group(0, frame, &[]);
-        let r = &arena.ranges;
+        let [whole, cut] = lit_ranges(&arena.ranges, posed);
         self.draw_lit(
             &mut pass,
             vis.pipelines(arena, 1),
             arena,
             draws,
             args,
-            [&r.lit_opaque, &r.lit_cutout],
+            [&whole[..], &cut[..]],
         );
         self.draw_arena_opaque(&mut pass, placed, draws, args, true, true, None);
     }

@@ -1,20 +1,20 @@
-// Names for the ids the shipped UI files use (PropertyId records) that
-// `data/data_fields.tsv` lacks, written as `data/named_ids.tsv`:
+// Writes `data/named_ids.tsv`. It names the ids the shipped UI files use
+// (PropertyId records) that `data/data_fields.tsv` lacks:
 // cargo run -p anno117 --example phx_named_ids -- GAME117_DIR GAME1800_DIR > games/anno117/data/named_ids.tsv
 //
-// Sources, Anno 117's first:
-// - Anno117.exe's id/name rows, `{type ptr, u32 id, 0, name ptr}` or
-//   `{type ptr, u32 id, 0, u64 -1, name ptr}`: game objects' events and
-//   actions (the scene transition's ShowSingle) and their other fields, which
-//   the 0x38-byte property rows `data_fields.tsv` comes from do not cover. On
-//   the ids both name, 4357 of 4360 agree.
-// - Anno1800.exe, which builds its rows at start-up: `mov [rip+x], id` then
+// Sources, in order. Anno 117 comes first:
+// - Anno117.exe id/name rows: `{type ptr, u32 id, 0, name ptr}` or
+//   `{type ptr, u32 id, 0, u64 -1, name ptr}`. These cover game objects'
+//   events and actions (the scene transition's ShowSingle) and their other
+//   fields. The 0x38-byte property rows behind `data_fields.tsv` do not
+//   cover them. On ids both sources name, 4357 of 4360 agree.
+// - Anno1800.exe builds its rows at start-up: `mov [rip+x], id`, then
 //   `lea rax, [rip+name]`. Files kept from Anno 1800 (the construction bar)
-//   use its ids; the two games share one id space (175 of the 188 ids both
-//   name agree).
-// - The component and effect JSON (`data/ui/pwl/{components,effects}`):
-//   UniqueId, PropertyName and the component's name, for paths whose
-//   component instance sits in a template that does not ship.
+//   use its ids. The two games share one id space. 175 of the 188 ids both
+//   name agree.
+// - Component and effect JSON (`data/ui/pwl/{components,effects}`):
+//   UniqueId, PropertyName and the component's name. These cover paths
+//   whose component instance sits in a template that does not ship.
 use std::collections::{BTreeMap, BTreeSet};
 
 use anno_formats::vfs::Install;

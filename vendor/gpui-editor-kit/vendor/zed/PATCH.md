@@ -120,6 +120,10 @@ that diff.
 - **Error reporting.** Log each uncaptured device error before storing the
   latest error for recovery. Otherwise a dependent invalid-command error
   can overwrite the original pipeline or binding failure before observation.
+  A backend the context provider names that has no usable adapter is a
+  warning, with each adapter's reason (`for_window`,
+  `select_adapter_and_device`): Windows fell back from Vulkan to DX12 with
+  the cause logged only at info.
 - **Windows on wgpu.** `gpui_windows` draws each window with
   `gpui_wgpu::WgpuRenderer` on a swap chain for its HWND
   (`gpui_windows/src/wgpu_window.rs`) instead of its DirectX 11 renderer,
@@ -145,6 +149,11 @@ that diff.
   - The DX12 shader compiler is wgpu's `Auto`: `dxcompiler.dll` next to the
     executable or on PATH if present, else the system's FXC, which is slow
     to build pipelines.
+  - Direct Manipulation (precision touchpad pan and pinch) is optional:
+    `WindowsWindowState::direct_manipulation` is `None` where it fails to
+    start, and the window opens without it. Zed returned the error, and
+    Wine, which has none ("Not implemented", 0x80004001), could not open a
+    window.
 - **Lockfile.** `gpu-allocator` resolves to `windows` 0.62 (as in Zed's
   lock) to match wgpu-hal's DX12 backend; `zed-scap` keeps 0.61.
 

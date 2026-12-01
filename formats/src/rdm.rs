@@ -1,8 +1,7 @@
-// `.rdm` containers: the block framing, the mesh record (vertex layout,
-// vertex and index buffers, material ranges), the per-vertex attribute
-// decode, skeletons, and animation-only files with their sampler, writer
-// and key edits. The skeleton and animation layout is in
-// docs/model-animation.md.
+// `.rdm` containers: block framing, the mesh record (vertex layout,
+// buffers, material ranges), per-vertex attribute decode, skeletons,
+// and animation-only files with their sampler, writer and key edits.
+// docs/model-animation.md has the skeleton and animation layout.
 //
 // Layout and vertex codes follow lukts30/rdm4 (MIT, Anno 1800):
 // https://github.com/lukts30/rdm4, rdm4lib/src/{rdm_data_main,rdm_data_anim,vertex}.rs.
@@ -334,7 +333,7 @@ impl Preamble {
     const LEN: usize = 0x1c;
 }
 
-/// Each block's `count` and `stride`, before the payload pointers name.
+/// Each block's `count` and `stride`. They sit before the payload.
 struct BlockHead;
 impl BlockHead {
     const COUNT: usize = 8;
@@ -1826,8 +1825,7 @@ impl Animation {
     /// record, else any record. A joint without a track keeps its bind
     /// pose. The game's shader gives such a joint the identity instead,
     /// which would turn the DLC02 quadriga ponies' root a quarter over, so
-    /// that reading is not followed until it is checked in game
-    /// (docs/model-animation.md). `t` outside the keys holds the first or
+    /// the bind pose stays (docs/model-animation.md). `t` outside the keys holds the first or
     /// last key: whether to wrap is the caller's (a cfg sequence's
     /// `Looped`). Allocates nothing.
     pub fn sample(&self, t: f32, skeleton: &Skeleton, out: &mut [JointPose]) {

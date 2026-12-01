@@ -1,9 +1,9 @@
-// Owns the Model workspace's asset picker: a search over the install's
-// files of one kind (prop cfgs, particle effects, animations, meshes,
-// textures) or the game's sounds, listed with folder and texture
-// thumbnails, picked by mouse or keys, and what a pick does: add an entry,
-// an animation or a sound clip, or set a field. Drops from the Asset
-// browser end in the same place.
+// Owns the Model workspace's asset picker. It searches the install's
+// files of one kind: prop cfgs, particle effects, animations, meshes or
+// textures. It can also search the game's sounds. Hits list with their
+// folder. Texture hits show thumbnails. The mouse or the keys pick one. A
+// pick adds an entry, an animation or a sound clip, or it sets a field.
+// Drops from the Asset browser end in the same place.
 
 use super::ModelEditor;
 use crate::editor::Editor;
@@ -19,11 +19,12 @@ use gpui_editor_kit::{
     widgets::{self, Tone},
 };
 
-/// How many hits the picker lists: a search of "a" over 430k files would
+/// Caps the hits the picker lists. A search for "a" over 430k files would
 /// otherwise lay out a list nobody scrolls.
 const HITS: usize = 400;
 
-/// What a picked file is.
+/// Names the kind of thing a pick adds or sets. The picker lists one kind
+/// at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Prop,
@@ -31,7 +32,7 @@ pub enum Kind {
     Animation,
     Mesh,
     Texture,
-    /// An `Audio` asset, by name: not a file.
+    /// An `Audio` asset. It goes by name, not by file.
     Sound,
 }
 
@@ -47,14 +48,14 @@ impl Kind {
         }
     }
 
-    /// Whether the shipped file at `path` is one.
+    /// Says whether the shipped file at `path` is this kind.
     pub fn takes(self, path: &str) -> bool {
         match self {
             Kind::Prop => path.ends_with(".cfg") || path.ends_with(".prp"),
-            // 117's and 1800's baked effects, 2070's emitter files.
+            // 117 and 1800 bake effects to `.rdp`. 2070 keeps emitter files.
             Kind::Effect => path.ends_with(".rdp") || path.ends_with(".efc"),
-            // Animation rdms live in `anim`/`animations` folders; meshes in
-            // `rdm` ones.
+            // Animation rdms carry `anim` in their path. Any other rdm
+            // counts as a mesh here.
             Kind::Animation => path.ends_with(".rdm") && path.contains("anim"),
             Kind::Mesh => path.ends_with(".rdm") && !path.contains("/anim"),
             Kind::Texture => path.ends_with(".dds"),
@@ -62,8 +63,9 @@ impl Kind {
         }
     }
 
-    /// `path` as a cfg names it: a texture by its source (`maps/x.psd`
-    /// ships as `maps/x_0.dds`), the rest as shipped.
+    /// Gives `path` as a cfg names it. A texture goes by its source name:
+    /// `maps/x.psd` ships as `maps/x_0.dds`. Other kinds keep the shipped
+    /// name.
     pub fn cfg_path(self, path: &str) -> String {
         match (self, path.strip_suffix("_0.dds")) {
             (Kind::Texture, Some(stem)) => format!("{stem}.psd"),
@@ -71,8 +73,9 @@ impl Kind {
         }
     }
 
-    /// Of a file dropped from the Asset browser on the model: what it
-    /// adds, if anything. A texture drops on a field, not as a decal.
+    /// Works out what a file dropped from the Asset browser adds to the
+    /// model. It returns None when the file adds nothing. A texture drops
+    /// on a field. It does not drop as a decal.
     pub fn of_drop(path: &str) -> Option<Kind> {
         [Kind::Prop, Kind::Effect, Kind::Animation, Kind::Mesh]
             .into_iter()
@@ -80,11 +83,11 @@ impl Kind {
     }
 }
 
-/// What a pick does.
+/// Names the job a pick carries out when the user chooses a hit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Want {
-    /// Adds an entry of this kind: a prop, a particle effect, a mesh, or a
-    /// decal of a texture.
+    /// Adds an entry of this kind. The kind is a prop, a particle effect
+    /// or a mesh. A texture adds as a decal.
     Add(Kind),
     /// Adds an animation to this part entry.
     Animation(Id),
@@ -110,15 +113,16 @@ impl Want {
 pub struct Picker {
     pub want: Want,
     pub query: TextEdit<()>,
-    /// Shipped paths; a sound's name.
+    /// Shipped paths. A sound hit holds the sound's name instead.
     pub hits: Vec<String>,
     /// The highlighted hit.
     pub at: usize,
     rows: Tree<()>,
 }
 
-/// Files of `kind` whose path holds `query`; with no query, the ones in
-/// and under `near`'s folder and its parent's, nearest first.
+/// Finds files of `kind` whose path holds `query`. With no query, it
+/// finds the files in and under `near`'s folder and its parent. Nearest
+/// files come first.
 fn search_files(install: &Install, near: &str, kind: Kind, query: &str) -> Vec<String> {
     let mut hits: Vec<String> = match query.trim().is_empty() {
         false => (install.search(query.trim(), HITS * 20).into_iter())
@@ -127,8 +131,8 @@ fn search_files(install: &Install, near: &str, kind: Kind, query: &str) -> Vec<S
             .take(HITS)
             .collect(),
         true => {
-            // The model's folder and its parent's: a building's props
-            // and maps sit beside it.
+            // Search the model's folder and its parent. A building's
+            // props and maps sit beside it.
             let dir = near.rsplit_once('/').map_or("", |(d, _)| d);
             let up = dir.rsplit_once('/').map_or(dir, |(d, _)| d);
             (install.search(&format!("{up}/"), HITS * 20).into_iter())
@@ -143,8 +147,9 @@ fn search_files(install: &Install, near: &str, kind: Kind, query: &str) -> Vec<S
 }
 
 impl ModelEditor {
-    /// Hits for `query`: files of `kind` whose path holds it; with no
-    /// query, the ones in and under the cfg's own folder, nearest first.
+    /// Finds hits for `query`. It lists files of `kind` whose path holds
+    /// the query. With no query, it lists the files in and under the cfg's
+    /// folder and its parent. Nearest files come first.
     fn search(&self, kind: Kind, query: &str) -> Vec<String> {
         match kind {
             Kind::Sound => self.search_sounds(query),
@@ -152,8 +157,9 @@ impl ModelEditor {
         }
     }
 
-    /// Sounds whose name holds every word of `query`, by name; with no
-    /// query, the ones this model's sequences play.
+    /// Finds sounds whose name holds every word of `query`. It sorts them
+    /// by name. With no query, it lists the sounds this model's sequences
+    /// play.
     fn search_sounds(&self, query: &str) -> Vec<String> {
         let Some(sounds) = &self.sounds else {
             return Vec::new();
@@ -174,16 +180,18 @@ impl ModelEditor {
                 })
                 .collect(),
         };
-        // Sound events first: 2,966 of 117's 2,977 sound clips play an
-        // `evt_` one, 4,840 of 1800's 5,342 a `wwe_` or `wwc_` one; most
-        // other sounds are voice lines (13.7k in 117, 19.6k `Play_` in 1800).
+        // Put sound events first. 2,966 of 117's 2,977 sound clips play
+        // an `evt_` one. 4,840 of 1800's 5,342 play a `wwe_` or `wwc_` one.
+        // Most other sounds are voice lines: 13.7k in 117, 19.6k `Play_` in
+        // 1800.
         let event = |n: &str| ["evt_", "wwe_", "wwc_"].iter().any(|p| n.starts_with(p));
         hits.sort_by_cached_key(|n| (!event(n), n.to_lowercase()));
         hits.dedup();
         hits.into_iter().take(HITS).map(str::to_owned).collect()
     }
 
-    /// Does what `want` asks with `path`, a shipped file or a sound's name.
+    /// Carries out `want` with `path`. `path` is a shipped file or a
+    /// sound's name.
     pub fn pick(&mut self, want: Want, path: &str) -> anyhow::Result<()> {
         match want {
             Want::Sound { track, at } => {
@@ -207,16 +215,16 @@ impl ModelEditor {
                 self.set_value(leaf, &kind.cfg_path(path));
                 Ok(())
             }
-            // The editor opens it: it replaces this model.
+            // The editor opens the pick. It replaces this model.
             Want::Open => anyhow::bail!("opening a model is the editor's"),
         }
     }
 }
 
 impl Editor {
-    /// A file from the Asset browser dropped on the model: a prop, an
-    /// effect or a mesh places at the origin, an animation goes to the
-    /// selected part.
+    /// Handles a file from the Asset browser dropped on the model. A
+    /// prop, an effect or a mesh places at the origin. An animation goes
+    /// to the selected part.
     pub(crate) fn model_drop(&mut self, path: &str, cx: &mut Context<Self>) {
         let Some(m) = &mut self.model else { return };
         let part = (m.selected).filter(|&s| m.model.parts.iter().any(|p| p.element == s));
@@ -236,8 +244,9 @@ impl Editor {
         self.model_edited(cx);
     }
 
-    /// The picker's hits for `query`. Open lists the models opened this
-    /// session first, then the open model's neighbours; it needs no model.
+    /// Gives the picker's hits for `query`. Open lists this session's
+    /// models first. The open model's neighbours follow. Open needs no
+    /// model open.
     fn picker_hits(&self, want: Want, query: &str) -> Vec<String> {
         if want != Want::Open {
             return (self.model.as_ref()).map_or_else(Vec::new, |m| m.search(want.kind(), query));
@@ -275,7 +284,7 @@ impl Editor {
         cx.notify();
     }
 
-    /// Plays the highlighted sound, to hear it before picking.
+    /// Plays the highlighted sound. The user hears it before picking.
     fn model_picker_listen(&mut self) {
         let guid = (self.model_picker.as_ref())
             .and_then(|p| p.hits.get(p.at))
@@ -305,8 +314,8 @@ impl Editor {
         self.model_edited(cx);
     }
 
-    /// Keys while the picker is open: typing searches, arrows move, Enter
-    /// picks, Esc closes. Takes every key, as a dialog does.
+    /// Handles keys while the picker is open. Typing searches. Arrows
+    /// move. Enter picks. Esc closes. It takes every key, as a dialog does.
     pub(crate) fn model_picker_key(
         &mut self,
         event: &KeyDownEvent,
@@ -340,7 +349,7 @@ impl Editor {
         true
     }
 
-    /// The picker over the window, when open.
+    /// Renders the picker over the window, when it is open.
     pub(crate) fn render_model_picker(
         &mut self,
         window: &mut Window,
@@ -355,7 +364,8 @@ impl Editor {
             })
             .collect();
         let at = p.at;
-        // Texture hits show their picture, as the Asset browser's rows do.
+        // Texture hits show their picture. The Asset browser's rows do
+        // the same.
         let thumbs: Vec<Option<std::sync::Arc<RenderImage>>> = match kind {
             Kind::Texture => (p.hits.iter())
                 .take(60)
@@ -443,7 +453,7 @@ impl Editor {
 }
 
 impl Picker {
-    /// The query, for the platform's text input.
+    /// Gives the query buffer to the platform's text input.
     pub(crate) fn typing(&mut self) -> &mut dyn gpui_editor_kit::field::InputBuffer {
         &mut self.query
     }

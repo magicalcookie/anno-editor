@@ -1,6 +1,7 @@
-// The two side files next to an island `.a7m`: the `.a7minfo` ADF the game
-// reads to place the island on a map, and the `.a7me` XML only the Anno
-// editor reads. Both round-trip every shipped file byte-exactly.
+// The two side files next to an island `.a7m`. The game reads the
+// `.a7minfo` ADF to place the island on a map. Only the Anno editor reads
+// the `.a7me` XML. `.a7minfo` files round-trip byte-exactly. `A7me::new`
+// writes each shipped `.a7me` byte-exactly. There is no `.a7me` parser.
 
 use anyhow::{Context, Result, bail, ensure};
 
@@ -43,10 +44,10 @@ pub struct A7mInfo {
     /// pool islands inside its quadrants say `layer01`.
     source_layer: Option<SourceLayer>,
 
-    // Dictionary listing order of the parsed file. The engine binds names by
-    // id, so the order only matters for byte-exact re-encodes; it is neither
-    // id order nor any FNV bucket order we could reproduce. New files list
-    // names in id order.
+    // Dictionary listing order from the parsed file. The engine binds names
+    // by id. The order matters only for byte-exact re-encodes. It follows
+    // neither id order nor any FNV bucket order we can reproduce. New files
+    // list names in id order.
     dict_order: Option<[Vec<String>; 2]>,
     source: Option<Vec<u8>>,
 }
@@ -364,9 +365,10 @@ impl A7mInfo {
         Ok(())
     }
 
-    /// Writes fields in the order of every shipped file. Ids come out in
-    /// first-use order like the engine writer allocates them. `AreaIndexes`
-    /// and `AreaTiles` never ship together; their relative order is a guess.
+    /// Writes fields in the order every shipped file uses. Ids come out in
+    /// first-use order. The engine writer allocates them that way.
+    /// `AreaIndexes` and `AreaTiles` never ship together. Their relative
+    /// order here is a guess.
     pub fn encode(&self) -> Vec<u8> {
         self.build().expect("fresh ADF only takes valid names")
     }

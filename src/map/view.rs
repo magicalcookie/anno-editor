@@ -1,6 +1,5 @@
-// The Map workspace's centre pane: the toolbar, the variant tabs, and one
-// canvas that draws the sea, the slots and the start points with a draw call
-// each (never a div per slot), plus the tools' presses, drags and keys.
+// The Map workspace's centre pane: toolbar, variant tabs, and the canvas.
+// The canvas draws sea, slots, and start points without a div per slot.
 
 use super::{Drag, MapEditor, Tool, panels};
 use crate::editor::{Editor, Pane};
@@ -14,12 +13,12 @@ use gpui_editor_kit::{
 };
 use std::sync::Arc;
 
-/// Pixels a side of an island's top view: a Large 117 island fills a
-/// third of a 1080p canvas at most, and four turns of tens of islands stay
-/// a few megabytes.
+/// Pixels per side of an island top view. A Large 117 island fills at most
+/// a third of a 1080p canvas. Four turns of tens of islands stay a few
+/// megabytes.
 const TOP_PX: u32 = 384;
 
-/// Fill colour per role, RGB; a slot's outline and label share it.
+/// Fill colour for a role, as RGB. A slot's outline and label share it.
 fn role_color(role: Role) -> u32 {
     match role {
         Role::Normal => 0x6fb36f,
@@ -35,7 +34,7 @@ fn role_color(role: Role) -> u32 {
     }
 }
 
-/// The class's short name on a pool slot.
+/// Short class name shown on a pool slot.
 fn class_label(classes: &[SizeClass], class: u8) -> &'static str {
     match classes.get(class as usize).map(|c| c.name) {
         Some("Small") => "S",
@@ -47,10 +46,10 @@ fn class_label(classes: &[SizeClass], class: u8) -> &'static str {
     }
 }
 
-/// An island's top view at `TOP_PX`, turned 0 to 3 quarter turns
-/// clockwise, sea transparent. 117 and 1800 take the island's minimap
-/// picture uncut, so it lies at true size over the slot; other games their
-/// codec's `top_view`.
+/// An island's top view at `TOP_PX`, at 0 to 3 clockwise quarter turns.
+/// The sea stays transparent. 117 and 1800 use the minimap picture uncut,
+/// so it lies at true size over the slot. Other games use their codec's
+/// `top_view`.
 pub fn top_views(
     module: &dyn Module,
     install: &Install,
@@ -84,7 +83,7 @@ pub fn top_views(
     })
 }
 
-/// One slot as the canvas draws it, in metres.
+/// One slot in canvas form, in metres.
 struct Drawn {
     rect: [f32; 4],
     color: u32,
@@ -96,8 +95,8 @@ struct Drawn {
 }
 
 impl MapEditor {
-    /// Map point under window point `p`, from the canvas rectangle the last
-    /// paint measured.
+    /// Map point under window point `p`. It uses the canvas rectangle from
+    /// the last paint.
     pub fn to_map(&self, p: Point<Pixels>) -> [f32; 2] {
         let c = &self.camera;
         let [x, y, w, h] = self.rect;
@@ -107,7 +106,7 @@ impl MapEditor {
         ]
     }
 
-    /// The camera that shows the whole map in a canvas `w` by `h`.
+    /// Fits the whole map into a canvas `w` by `h`.
     fn fit(&mut self, w: f32, h: f32) {
         let [mw, mh] = self.size().map(|v| v.max(1) as f32);
         self.camera.scale = (w / mw).min(h / mh) * 0.92;
@@ -115,8 +114,8 @@ impl MapEditor {
         self.camera.fitted = true;
     }
 
-    /// Zooms by `factor` about window point `p`, keeping the map point
-    /// under it there.
+    /// Zooms by `factor` about window point `p`. The map point under `p`
+    /// stays put.
     pub fn zoom_at(&mut self, p: Point<Pixels>, factor: f32) {
         let before = self.to_map(p);
         self.camera.scale = (self.camera.scale * factor).clamp(0.02, 8.);
@@ -144,8 +143,7 @@ impl Editor {
         let classes = rules.size_classes;
         let document = self.map_document_bar(cx);
         let bar = self.map_toolbar(rules, window, cx);
-        // Everything the paint needs, owned, in metres: the paint runs
-        // after this borrow ends.
+        // The paint runs after this borrow ends. It needs owned data in metres.
         let slots: Vec<Drawn> = (m.slots().iter().enumerate())
             .map(|(i, s)| {
                 let [x0, y0, x1, y1] = m.footprint(s, rules).map(|v| v as f32);
@@ -168,7 +166,7 @@ impl Editor {
                 }
             })
             .collect();
-        // Start slots are numbered in slot order, as players are.
+        // Number start slots in slot order, as the game numbers players.
         let mut slots = slots;
         let mut player = 0;
         for (d, s) in slots.iter_mut().zip(m.slots()) {
@@ -226,8 +224,8 @@ impl Editor {
                 window.paint_quad(fill(bounds, theme::get().viewport));
                 window.with_content_mask(Some(ContentMask { bounds }), |window| {
                     window.paint_quad(fill(bounds_of([0., 0., size[0], size[1]]), sea));
-                    // A line every four grid steps: 117's 32 m grid draws
-                    // one every 128 m, a ship's turning circle or so.
+                    // One line every four grid steps. On 117's 32 m grid that
+                    // is 128 m, about a ship's turning circle.
                     let line = rgba(0xffffff14);
                     let mut x = grid;
                     while x < size[0] {
@@ -347,7 +345,7 @@ impl Editor {
                             let _ = line.paint(at, px(16.), TextAlign::Left, None, window, cx);
                         }
                     }
-                    // 2070's arks: pins at their point.
+                    // 2070's arks get a pin at their point.
                     for (p, selected) in &starts {
                         let at = to(p[0], p[1]);
                         paint::filled_circle(at, 7., theme::get().accent, window);
@@ -388,8 +386,8 @@ impl Editor {
                     this.notify_pane(Pane::MapView, cx);
                 }
             }))
-            // An island dragged from the Islands tab: onto a slot, or as a
-            // new one where it lands.
+            // An island from the Islands tab drops onto a slot, or starts a
+            // new slot where it lands.
             .drag_over::<panels::IslandDrag>(|d, _, _, _| {
                 d.border_2().border_color(theme::get().accent)
             })
@@ -409,9 +407,8 @@ impl Editor {
             .into_any_element()
     }
 
-    /// The open layout's name, what it is, whether it has unsaved edits,
-    /// and New, Open and Close: the same actions as the Map menu and the
-    /// empty state.
+    /// Bar for the open layout. It shows the name, the kind, and unsaved
+    /// state. New, Open, and Close match the Map menu and the empty state.
     fn map_document_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         let m = self.map.as_ref()?;
         let kind = match (m.shipped, &m.path) {
@@ -481,7 +478,7 @@ impl Editor {
         )
     }
 
-    /// No map open: what to start from.
+    /// Empty state when no map is open.
     fn render_map_empty(&self, cx: &mut Context<Self>) -> AnyElement {
         let layouts: Vec<(String, String)> = (self.project.layouts.iter())
             .map(|l| (l.name.clone(), l.path.clone()))
@@ -524,8 +521,8 @@ impl Editor {
             .into_any_element()
     }
 
-    /// Tools, the role and class Add places, the variant tabs and the
-    /// variant actions.
+    /// Toolbar with the tools, the role and class Add places, variant tabs,
+    /// and variant actions.
     fn map_toolbar(&self, rules: &'static MapRules, _: &mut Window, cx: &mut Context<Self>) -> Div {
         let classes = rules.size_classes;
         let Some(m) = &self.map else {
@@ -566,8 +563,8 @@ impl Editor {
                 this.map_edited(cx);
             },
         );
-        // Tabs as `segmented` draws them, a variant with a problem in the
-        // error colour: 1800's nine are too many to check one by one.
+        // Draw tabs as `segmented` does. A broken variant uses the error
+        // colour. 1800 has nine variants, too many to check one by one.
         let variants = (m.map.variants.len() > 1).then(|| {
             let mut row = div()
                 .flex()
@@ -648,8 +645,8 @@ impl Editor {
             })
     }
 
-    /// Copies the shown variant's slots and starts over the others, saying
-    /// what it replaced.
+    /// Copies the shown variant's slots and starts over the others. The
+    /// status line says what changed.
     pub(crate) fn copy_variant(&mut self, cx: &mut Context<Self>) {
         let Some(m) = &mut self.map else {
             return;
@@ -660,7 +657,7 @@ impl Editor {
         self.message(format!("{done}. Ctrl Z undoes it"), false);
     }
 
-    /// The canvas's keys, only those this game's maps have.
+    /// Key hints for the canvas. It lists only keys this game's maps use.
     fn map_key_hints(&self, rules: &MapRules) -> Div {
         let mut keys = vec!["Drag: move", "Shift click: add to selection", "Del: delete"];
         if rules.fixed_turns {
@@ -803,8 +800,8 @@ impl Editor {
         self.map_edited(cx);
     }
 
-    /// Keys while the Map workspace has them; false for keys it leaves to
-    /// the window (Ctrl S, Ctrl Z, workspace switches).
+    /// Handles Map workspace keys. It returns false for keys the window owns,
+    /// such as Ctrl S, Ctrl Z, and workspace switches.
     pub(crate) fn map_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
         let Some(maps) = self.maps() else {
             return false;
@@ -859,8 +856,8 @@ pub fn copy_label(variants: usize) -> String {
     }
 }
 
-/// What the copy does to the open map: which variant's layout replaces
-/// what in how many others.
+/// Text for the copy action. It names the source variant and counts the
+/// variants it replaces.
 fn copy_what(m: &super::MapEditor) -> String {
     let n = m.map.variants.len().saturating_sub(1);
     let from = (m.map.variants.get(m.variant))
@@ -871,14 +868,14 @@ fn copy_what(m: &super::MapEditor) -> String {
     )
 }
 
-/// A variant tab: the setup option it answers. The world size only where
-/// the variants differ in it: every 117 template is world size Large.
+/// Label for a variant tab, from its setup option. World size shows only
+/// where variants differ in it. Every 117 template is world size Large.
 pub fn variant_label(all: &[anno_core::map::Variant], v: &anno_core::map::Variant) -> String {
     let worlds = all.iter().any(|o| o.setup.world_size != v.setup.world_size);
     setup_label(v.setup, worlds)
 }
 
-/// A setup option in words, its world size only with `worlds`.
+/// A setup option in words. World size appears only when `worlds` is set.
 pub fn setup_label(setup: anno_core::map::Setup, worlds: bool) -> String {
     let world = if worlds { setup.world_size } else { "" };
     match (setup.island_size, world) {

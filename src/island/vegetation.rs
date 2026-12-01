@@ -1,7 +1,7 @@
 // Ground vegetation: the engine's prop sets (`prop_sets.xml`) and a CPU
 // stand-in for the game's run-time scatter, drawn as a preview layer. The
-// game never stores these props; it regenerates them on the GPU from the
-// session's `VegetationPropSetName`, the material maps and the island's
+// game never stores these props. It regenerates them on the GPU from the
+// session's `VegetationPropSetName`, the material maps, and the island's
 // placed props.
 //
 // 117's traced rule (`data/shaders/fx/prop_generate.fx`, CPropManager).
@@ -35,7 +35,7 @@ use gpui_editor_kit::{heightfield::Heightfield, math::Mat4};
 use std::collections::BTreeMap;
 
 /// Preview instances at most. A 512 m island's Small tier alone yields
-/// ~100k candidates; past this the preview thins evenly instead of
+/// ~100k candidates. Past this bound the preview thins evenly instead of
 /// stalling the viewport.
 pub const MAX_INSTANCES: usize = 40_000;
 /// Cone radius of a placed prop in the density map, per unit of its
@@ -283,10 +283,10 @@ pub fn scatter(set: &PropSet, ground: &Ground, max: usize) -> Preview {
 }
 
 /// Scatters `set` again where the island changed under each of `changed`
-/// (world `[x0, z0, x1, z1]`), leaving the rest as it is. Every candidate reads
-/// only the ground within a tier radius of it, so the window grows by the
-/// largest radius. A dab on a 512 m island rescatters in well under a
-/// millisecond where the whole island takes 60 ms.
+/// (world `[x0, z0, x1, z1]`). It leaves the rest as it is. Every candidate
+/// reads only the ground within a tier radius of it, so the window grows
+/// by the largest radius. A dab on a 512 m island rescatters in well under
+/// a millisecond. The whole island takes 60 ms.
 ///
 /// The thinning share stays the full scatter's, and the bound is not
 /// re-applied: a stroke that grows many new candidates can pass `max`

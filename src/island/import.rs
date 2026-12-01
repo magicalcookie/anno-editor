@@ -362,7 +362,7 @@ impl Editor {
             picking_ground: None,
             // Within one game the target province's own ground is the point.
             own_ground: !same,
-            // Painted tint is the source province's color; a conversion
+            // Painted tint is the source province's colour. A conversion
             // starts from the target's plain ground.
             options: Options {
                 tint: !same,
@@ -1983,7 +1983,7 @@ mod tests {
 
     /// Imports `path` from `from` as the dialog does: open it on that game,
     /// pick the island, name it, convert, accept every loss the review asks
-    /// about, then save. Gives the new island's path.
+    /// about, then save. The result is the new island's path.
     fn import(app: &mut TestApp, w: &mut TestAppWindow<Editor>, from: Game, path: &str) -> String {
         w.update(|ed, _, cx| ed.open_import_from(crate::games::module(from), cx));
         app.run_until_parked();

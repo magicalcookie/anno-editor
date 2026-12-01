@@ -15,14 +15,15 @@ use crate::scene::WaterLight;
 
 /// The view mode's index in 2070's lighting (`scene::lighting`'s modes).
 ///
-/// The game runs this view while the camera's eye is below y = 0 (Anno5.exe
-/// 0x14086E270, 0x140883820): then its lighting pass is
-/// `DeferredShading*UnderWater` (deferredshading.fx:428-485, :599-643), the
-/// sea surface isn't drawn at all (its from-below technique is commented out,
-/// waterocean.fx:491-507), and empty pixels fog to the water's colour (the
-/// under-water shader has no `clip`, unlike the surface's at :274). The
-/// editor's camera stays free, so an island's view decides it instead: a
-/// Deep Ocean island is seen from below, a surface island never.
+/// The game runs this view while the camera's eye is below y = 0
+/// (Anno5.exe 0x14086E270, 0x140883820). Its lighting pass is then
+/// `DeferredShading*UnderWater` (deferredshading.fx:428-485, :599-643).
+/// It does not draw the sea surface at all. Its from-below technique is
+/// commented out (waterocean.fx:491-507). Empty pixels fog to the
+/// water's colour. The under-water shader has no `clip`, unlike the
+/// surface's at :274. The editor's camera stays free, so the island's
+/// view decides instead. A Deep Ocean island is seen from below. A
+/// surface island never is.
 pub const MODE: u32 = 1;
 
 /// Where the mode finds its profile's water among the host words: two vec4
@@ -39,14 +40,17 @@ pub const CAUSTICS: &str = "data/graphics/effects/water/caustics.dds";
 /// time; the sea's caustics drift by the same estimate.
 pub const CAUSTIC_DRIFT: [f32; 4] = [0.021, 0.033, 0.027, -0.017];
 
-/// How far the eye the water is measured from may back off the camera's
-/// anchor, and the highest it stands. The game's eye sits below the surface
+/// How far from the camera's anchor the eye the water is measured from
+/// may sit, and the highest it stands. The game's eye sits below the surface
 /// and close in: terrain above it is squashed to stay under -7 m
 /// (functions.fxh:527-549) and the far plane is 95 m (camera.xml
 /// `m_BackClipUnderWater`), past every profile's view depth (48-58.6 m).
 /// The editor's camera backs off hundreds of metres and looks from above,
 /// so the water is measured from an eye held 40 m from the anchor and
-/// below the surface.
+/// below the surface, over the scene shrunk about the anchor by as much as
+/// the eye was pulled in (`underwater_distance`): zoomed out, the island
+/// fogs as the game's close view fogs what lies in front of it, instead of
+/// everything past 50 m of the held eye fading into the water.
 /// TODO: both from a capture of the game's under-water camera.
 pub const REACH: f32 = 40.;
 pub const EYE_TOP: f32 = -1.;
@@ -88,6 +92,28 @@ fn underwater_eye() -> vec4<f32> {
     if length(back) > underwater_reach { eye = globals.anchor.xyz + back * (underwater_reach / length(back)); }
     eye.y = min(eye.y, underwater_eye_top);
     return vec4<f32>(eye, 1.0);
+}
+
+// How far the view runs through water to `world`: from the held eye, over
+// the scene shrunk across about the anchor as far as the eye was pulled in
+// (REACH). Depth is not shrunk, and the shrink lets go toward the seabed
+// (20 to 40 m down): the open floor's chunks end around the island, and
+// unshrunk the water hides their edge as it did. 0 in orthographic views,
+// which have no eye.
+fn underwater_distance(world: vec3<f32>) -> f32 {
+    let eye = underwater_eye();
+    if eye.w < 0.5 { return 0.0; }
+    let back = length(globals.eye.xyz - globals.anchor.xyz);
+    let pulled = min(1.0, underwater_reach / max(back, 1e-3));
+    let k = mix(pulled, 1.0, clamp((-world.y - 20.0) / 20.0, 0.0, 1.0));
+    return length(globals.anchor.xyz + (world - globals.anchor.xyz) * vec3<f32>(k, 1.0, k) - eye.xyz);
+}
+
+// How much of the view toward `world` is the water's own light, 0 to 1
+// (deferredshading.fx:471: view depth to its exponent).
+fn underwater_fog_share(world: vec3<f32>) -> f32 {
+    let d = underwater_depths();
+    return pow(clamp(underwater_distance(world) / d.x, 0.0, 1.0), d.y);
 }
 
 // The water's own light toward the eye along `to_eye` (deferredshading.fx:470),
@@ -133,8 +159,7 @@ fn underwater_shade(world: vec3<f32>, s: Surface, emissive: vec3<f32>, has_norma
     let d = underwater_depths();
     let eye = underwater_eye();
     // How far the light came down, and the view went through.
-    var distance = 0.0;
-    if eye.w > 0.5 {{ distance = length(world - eye.xyz); }}
+    let distance = underwater_distance(world);
     let view_depth = clamp(distance / d.x, 0.0, 1.0);
     let light_depth = max(clamp(-world.y / a.w, 0.0, 1.0), clamp(distance / (a.w * 2.0), 0.0, 1.0));
     let c = lit.color + underwater_caustics(world, light_depth) * (0.5 * s.normal.y + 0.5) * max(0.3, lit.shadow);
@@ -158,8 +183,7 @@ const UNLIT_WGSL: &str = r#"
 fn underwater_unlit(color: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let a = underwater_absorb();
     let eye = underwater_eye();
-    var distance = 0.0;
-    if eye.w > 0.5 { distance = length(world - eye.xyz); }
+    let distance = underwater_distance(world);
     let light_depth = max(clamp(-world.y / a.w, 0.0, 1.0), clamp(distance / (a.w * 2.0), 0.0, 1.0));
     let absorbed = color * pow(vec3<f32>(max(1.0 - light_depth, 1e-6)), a.rgb);
     let faded = clamp(distance / underwater_depths().x, 0.0, 1.0);
@@ -222,8 +246,11 @@ pub fn view(install: &Install) -> View {
         name: "Under water",
         mode: MODE,
         host_texture: caustics(install),
+        // The occlusion before the sprites: it darkens surfaces, not the
+        // plankton drifting in front of them.
         passes: vec![
             Arc::new(Background::default()),
+            Arc::new(Occlusion::default()),
             Arc::new(Sprites::new(sprite_picture(install))),
         ],
     }
@@ -270,10 +297,147 @@ impl Pass for Background {
 
 const BACKGROUND: &str = "2070 under-water background";
 
+/// The ambient occlusion, which the kit hands this view to apply itself
+/// (`Pass::applies_occlusion`): the shade fogs before the kit's own
+/// full-screen pass would multiply the occlusion in, so surfaces the water
+/// had hidden still showed it, dark blotches on the water's colour. Here it
+/// darkens only the share of each pixel the surface still shows.
+#[derive(Default)]
+pub struct Occlusion {
+    pipeline: std::sync::Mutex<gpu::OnDevice<wgpu::RenderPipeline>>,
+}
+
+impl Pass for Occlusion {
+    fn stage(&self) -> Stage {
+        Stage::Blend
+    }
+
+    fn warm(&self, gpu: &gpu::Warm<'_>) {
+        warm(gpu);
+    }
+
+    fn prepare(&self, frame: &mut gpu::Prepare<'_>) -> bool {
+        (self.pipeline.lock_any())
+            .get_or_insert_with(frame.device, || occlusion(frame.device, frame.frame_layout));
+        true
+    }
+
+    fn applies_occlusion(&self) -> bool {
+        true
+    }
+
+    fn record(&self, frame: &gpu::Record<'_>, pass: &mut wgpu::RenderPass<'_>) {
+        // Without the occlusion handed over, the kit applied it already.
+        if !frame.occlusion {
+            return;
+        }
+        let pipeline = self.pipeline.lock_any();
+        let Some(pipeline) = pipeline.get(frame.device) else {
+            return;
+        };
+        pass.set_pipeline(pipeline);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+const OCCLUSION: &str = "2070 under-water occlusion";
+
 /// Compiles the view's pipelines before an island needs them.
 pub fn warm(gpu: &gpu::Warm<'_>) {
     background(gpu.device, gpu.frame_layout);
+    occlusion(gpu.device, gpu.frame_layout);
     sprite_pipelines(gpu.device, gpu.frame_layout);
+}
+
+/// A full-screen triangle multiplying the target by the occlusion factor,
+/// eased toward 1 by the water's share of each pixel.
+fn occlusion(device: &wgpu::Device, frame_layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+    gpu::per_device(device, OCCLUSION, || {
+        let source = format!(
+            "{}{}{}",
+            gpu::FRAME_WGSL,
+            common(),
+            r#"
+struct OccOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) ndc: vec2<f32>,
+}
+
+@vertex fn vs_occlusion(@builtin(vertex_index) vertex: u32) -> OccOut {
+    let p = vec2<f32>(f32((vertex << 1u) & 2u), f32(vertex & 2u)) * 2.0 - 1.0;
+    var out: OccOut;
+    out.clip = vec4<f32>(p, 0.0, 1.0);
+    out.ndc = p;
+    return out;
+}
+
+@fragment fn fs_occlusion(in: OccOut) -> @location(0) vec4<f32> {
+    let px = vec2<i32>(in.clip.xy);
+    let z = textureLoad(t_depth, px, 0);
+    if z <= 0.0 { discard; }
+    let f = occlusion_factor(px);
+    if all(f > vec3<f32>(1.0 - 1.0 / 512.0)) { discard; }
+    // The fog mixes in gamma space (underwater_shade): taking its share
+    // off the darkening here is close, not exact.
+    let water = underwater_fog_share(unproject(in.ndc, z));
+    return vec4<f32>(1.0 - (1.0 - f) * (1.0 - water), 1.0);
+}
+"#
+        );
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(OCCLUSION),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(OCCLUSION),
+            bind_group_layouts: &[Some(frame_layout)],
+            immediate_size: 0,
+        });
+        // The target times the factor; its alpha kept.
+        let multiply = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::Src,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(OCCLUSION),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_occlusion"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_occlusion"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: gpu::HDR_FORMAT,
+                    blend: Some(multiply),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: gpu::DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+    })
 }
 
 fn background(device: &wgpu::Device, frame_layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
@@ -484,14 +648,25 @@ const CONE: f32 = 0.66;
 /// (additive) for the under-water view, at Blend over what the view drew.
 pub struct Sprites {
     picture: (u32, u32, Arc<Vec<u8>>),
-    rays: std::sync::Mutex<Rays>,
     gpu: std::sync::Mutex<gpu::OnDevice<SpriteGpu>>,
 }
 
 struct SpriteGpu {
     pipelines: SpritePipelines,
+    picture: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+    /// Each perspective view's own rays, by `Prepare::view`: they live
+    /// around its eye and heading, and one run stepped by two views
+    /// respawned every ray each frame. `None` for orthographic views,
+    /// which draw no sprites.
+    views: Vec<Option<SpriteView>>,
+}
+
+/// One view's sunrays and the buffers and group it draws them with.
+struct SpriteView {
+    rays: Rays,
     params: wgpu::Buffer,
-    rays: wgpu::Buffer,
+    buffer: wgpu::Buffer,
     group: wgpu::BindGroup,
 }
 
@@ -506,11 +681,6 @@ impl Sprites {
     pub fn new(picture: (u32, u32, Arc<Vec<u8>>)) -> Self {
         Self {
             picture,
-            rays: std::sync::Mutex::new(Rays {
-                rays: Vec::new(),
-                seed: 0x2070_5eed,
-                time: None,
-            }),
             gpu: std::sync::Mutex::default(),
         }
     }
@@ -518,18 +688,6 @@ impl Sprites {
     fn resources(&self, frame: &gpu::Prepare<'_>) -> SpriteGpu {
         let device = frame.device;
         let pipelines = sprite_pipelines(device, frame.frame_layout);
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(SPRITE),
-            size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let rays = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(SPRITE),
-            size: (RAYS * 32) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let (width, height, texels) = &self.picture;
         let size = wgpu::Extent3d {
             width: *width,
@@ -565,10 +723,32 @@ impl Sprites {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let view = texture.create_view(&Default::default());
+        SpriteGpu {
+            pipelines,
+            picture: texture.create_view(&Default::default()),
+            sampler,
+            views: Vec::new(),
+        }
+    }
+}
+
+impl SpriteGpu {
+    fn view(&self, device: &wgpu::Device) -> SpriteView {
+        let params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(SPRITE),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(SPRITE),
+            size: (RAYS * 32) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(SPRITE),
-            layout: &pipelines.layout,
+            layout: &self.pipelines.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -576,22 +756,26 @@ impl Sprites {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: rays.as_entire_binding(),
+                    resource: buffer.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&view),
+                    resource: wgpu::BindingResource::TextureView(&self.picture),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
                 },
             ],
         });
-        SpriteGpu {
-            pipelines,
+        SpriteView {
+            rays: Rays {
+                rays: Vec::new(),
+                seed: 0x2070_5eed,
+                time: None,
+            },
             params,
-            rays,
+            buffer,
             group,
         }
     }
@@ -606,14 +790,29 @@ impl Pass for Sprites {
         true
     }
 
+    fn forget_view(&self, view: usize) {
+        if let Some(gpu) = self.gpu.lock_any().last_mut()
+            && let Some(v) = gpu.views.get_mut(view)
+        {
+            *v = None;
+        }
+    }
+
     fn warm(&self, gpu: &gpu::Warm<'_>) {
         sprite_pipelines(gpu.device, gpu.frame_layout);
     }
 
     fn prepare(&self, frame: &mut gpu::Prepare<'_>) -> bool {
+        let mut gpu = self.gpu.lock_any();
+        let gpu = gpu.get_or_insert_with(frame.device, || self.resources(frame));
+        if gpu.views.len() <= frame.view {
+            gpu.views.resize_with(frame.view + 1, || None);
+        }
         let Some(eye) = frame.eye else {
-            // Orthographic: no eye to be under water with.
-            return false;
+            // Orthographic: no eye to be under water with, so nothing to
+            // draw; ready all the same, or the view counts as loading.
+            gpu.views[frame.view] = None;
+            return true;
         };
         // The eye the water is measured from, as `underwater_eye` holds it.
         let back = [eye[0] - frame.focus[0], eye[2] - frame.focus[1]];
@@ -624,18 +823,20 @@ impl Pass for Sprites {
             frame.focus[1] + back[1] * scale,
         ];
         let yaw = (-back[1]).atan2(-back[0]);
-        let mut rays = self.rays.lock_any();
-        rays.step(frame.time, held, yaw);
-        let mut gpu = self.gpu.lock_any();
-        let gpu = gpu.get_or_insert_with(frame.device, || self.resources(frame));
+        if gpu.views[frame.view].is_none() {
+            gpu.views[frame.view] = Some(gpu.view(frame.device));
+        }
+        let view = gpu.views[frame.view].as_mut().expect("made above");
+        view.rays.step(frame.time, held, yaw);
+        let count = view.rays.rays.len() as f32;
         frame.queue.write_buffer(
-            &gpu.params,
+            &view.params,
             0,
-            bytemuck::cast_slice(&[frame.time, 1., rays.rays.len() as f32, 0.]),
+            bytemuck::cast_slice(&[frame.time, 1., count, 0.]),
         );
         frame
             .queue
-            .write_buffer(&gpu.rays, 0, bytemuck::cast_slice(&rays.words()));
+            .write_buffer(&view.buffer, 0, bytemuck::cast_slice(&view.rays.words()));
         true
     }
 
@@ -644,7 +845,10 @@ impl Pass for Sprites {
         let Some(gpu) = gpu.get(frame.device) else {
             return;
         };
-        pass.set_bind_group(1, &gpu.group, &[]);
+        let Some(Some(view)) = gpu.views.get(frame.view) else {
+            return;
+        };
+        pass.set_bind_group(1, &view.group, &[]);
         pass.set_pipeline(&gpu.pipelines.plankton);
         pass.draw(0..6, 0..PLANKTON * CELLS);
         pass.set_pipeline(&gpu.pipelines.rays);

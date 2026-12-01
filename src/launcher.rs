@@ -1,5 +1,5 @@
-// Owns game selection and the editor's lifetime. Switching drops the old
-// editor entity, so its asynchronous loads cannot land in another game.
+// Game selection and editor lifetime. A switch drops the old editor
+// entity. Then its async loads cannot land in another game.
 use crate::editor::{Editor, SwitchGame};
 use crate::games::GameExt;
 use anno_core::game::Game;
@@ -47,9 +47,9 @@ impl Settings {
     }
 }
 
-/// Where `game` is installed: the environment variable, the folder the
-/// launcher remembers, else the first one the launchers report. For
-/// importing islands from the game not being edited.
+/// Install folder for `game`. Order: environment variable, remembered
+/// folder, first folder the launchers report. Island import uses this
+/// for the game not being edited.
 pub fn install_dir(game: Game) -> Option<PathBuf> {
     Settings::load()
         .directory(game, game.environment_dir())

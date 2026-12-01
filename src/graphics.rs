@@ -1,13 +1,14 @@
-// Owns the editor's graphics settings: what the island view leaves out or
-// draws cheaper, for every island, saved to graphics.json beside theme.json,
-// and the Graphics pane that sets them. What the view shows (props, water,
-// rain) stays per island in View settings; this is what showing it costs.
+// The editor's graphics settings: what every island view leaves out or
+// draws cheaper, saved to graphics.json beside theme.json, and the
+// Graphics pane that sets them. What a view shows stays per island in
+// View settings. This file owns what showing it costs.
 use crate::editor::Editor;
 use anno_core::ambient;
 use gpui_editor_kit::gpu::{self, CloudMotion};
 use gpui_editor_kit::gpui::{
-    Context, DragMoveEvent, InteractiveElement, IntoElement, ParentElement, ScrollEvent,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
+    Context, DragMoveEvent, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    prelude::FluentBuilder, px,
 };
 use gpui_editor_kit::widgets::{self, Tooltip, checkbox, hint, section};
 use gpui_editor_kit::{field, platform, theme};
@@ -49,6 +50,9 @@ pub struct Graphics {
     /// Models move: parts turn and swing, skinned figures play their idle.
     /// Off, they stand in their bind pose and a still view can rest whole.
     pub animation: bool,
+    /// Models' textures at the level their distance asks for, or one
+    /// coarser (`gpu::Detail::coarser_textures`).
+    pub textures: Textures,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +67,14 @@ pub enum CloudShadows {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Waves {
+    #[default]
+    Full,
+    Reduced,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Textures {
     #[default]
     Full,
     Reduced,
@@ -147,6 +159,7 @@ impl Default for Graphics {
             render_scale: 1.,
             idle_fps: IdleFps::Off,
             animation: true,
+            textures: Textures::Full,
         }
     }
 }
@@ -183,6 +196,7 @@ impl Graphics {
                 render_scale: 0.75,
                 idle_fps: IdleFps::Fifteen,
                 animation: false,
+                textures: Textures::Reduced,
                 ..high
             },
         }
@@ -245,6 +259,7 @@ impl Graphics {
                 IdleFps::Fifteen => Some(15),
             },
             live_ground: false,
+            coarser_textures: self.textures == Textures::Reduced,
         }
     }
 
@@ -379,6 +394,9 @@ impl ViewDistances {
 /// The settings in force, read from graphics.json on first use.
 static CURRENT: Mutex<Option<Graphics>> = Mutex::new(None);
 
+/// What a slider drag that applies on release shows until then.
+static DRAGGED: Mutex<Option<Graphics>> = Mutex::new(None);
+
 fn path() -> std::path::PathBuf {
     platform::config_dir("anno-editor").join("graphics.json")
 }
@@ -452,13 +470,25 @@ impl Editor {
                 })
                 .into_any_element()
             };
+        // `on_release`: the drag shows its value and applies it when the
+        // button comes up, for a setting each step of which rebuilds
+        // much (render scale remakes every view's targets).
         let slider = |id: &'static str,
                       label: &'static str,
                       text: String,
                       fraction: f32,
                       set: fn(&mut Graphics, f32),
+                      on_release: bool,
                       cx: &mut Context<Self>| {
             let me = SharedString::from(id);
+            // The drag ends wherever the button comes up: over the slider
+            // or anywhere else.
+            let release = |this: &mut Editor, cx: &mut Context<Self>| {
+                if let Some(g) = DRAGGED.lock().unwrap().take() {
+                    apply(this, g);
+                    cx.notify();
+                }
+            };
             field::slider_field(id, label, text, fraction, false)
                 .tooltip(Tooltip::text(label, "", "Drag to adjust · Scroll to nudge"))
                 .on_drag_move(cx.listener(
@@ -468,12 +498,22 @@ impl Editor {
                         }
                         let mut g = current();
                         set(&mut g, field::slider_fraction(e));
-                        if g != current() {
+                        if on_release {
+                            *DRAGGED.lock().unwrap() = Some(g);
+                        } else if g != current() {
                             apply(this, g);
                         }
                         cx.notify();
                     },
                 ))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| release(this, cx)),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| release(this, cx)),
+                )
                 .on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
                     let dy = f32::from(e.delta.pixel_delta(window.line_height()).y);
                     if dy == 0. {
@@ -534,6 +574,14 @@ impl Editor {
             ],
             cx,
         );
+        let textures = choice(
+            "graphics-textures",
+            vec![
+                (with(|g| g.textures = Textures::Full), "Full".into()),
+                (with(|g| g.textures = Textures::Reduced), "Reduced".into()),
+            ],
+            cx,
+        );
         let shadows = choice(
             "graphics-shadows",
             vec![
@@ -590,6 +638,7 @@ impl Editor {
                 // Whole 10 m: a drag does not land on 347.25.
                 g.shadow_distance = ((lo + f.clamp(0., 1.) * (hi - lo)) / 10.).round() * 10.;
             },
+            false,
             cx,
         );
         let small = choice(
@@ -621,16 +670,21 @@ impl Editor {
             }
         };
         let env_scale = std::env::var("ANNO_EDITOR_RENDER_SCALE").is_ok();
+        let shown_scale = DRAGGED
+            .lock()
+            .unwrap()
+            .map_or(g.render_scale, |d| d.render_scale);
         let scale = slider(
             "graphics-render-scale",
             "Scale",
-            format!("{:.0}%", g.render_scale * 100.),
-            fraction(g.render_scale, RENDER_SCALE),
+            format!("{:.0}%", shown_scale * 100.),
+            fraction(shown_scale, RENDER_SCALE),
             |g, f| {
                 let (lo, hi) = RENDER_SCALE;
                 // Whole 5%.
                 g.render_scale = ((lo + f.clamp(0., 1.) * (hi - lo)) * 20.).round() / 20.;
             },
+            true,
             cx,
         );
 
@@ -733,6 +787,11 @@ impl Editor {
                 "While the camera rests, waves, clouds and drift redraw at most this often.",
             ))
             .child(heading("Models"))
+            .child(row("Texture quality", textures))
+            .child(note(match g.textures {
+                Textures::Full => "Models' textures are as sharp as their distance from the camera allows.",
+                Textures::Reduced => "Models' textures one step softer than their distance allows, so close up they look blurrier.",
+            }))
             .child(toggle(
                 "Animation",
                 g.animation,
@@ -864,6 +923,10 @@ mod tests {
             (4096, 3, 2048, 500., 1.5)
         );
         assert!(Graphics::preset(Preset::Low).shadow_maps().is_some());
+        // Low draws models' textures a level coarser; Medium keeps them.
+        let d = ViewDistances::default();
+        assert!(Graphics::preset(Preset::Low).kit(&d).coarser_textures);
+        assert!(!Graphics::preset(Preset::Medium).kit(&d).coarser_textures);
         let off = Graphics {
             shadows: Shadows::Off,
             ..g

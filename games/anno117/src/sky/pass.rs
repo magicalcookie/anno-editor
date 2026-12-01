@@ -1,8 +1,8 @@
-// Owns 117's sky as the island view draws it from the camera (pass.wgsl):
-// the shown preset's atmosphere, sun and moon, the transmittance and
-// multiple scattering tables uploaded for it, its night cube, the moon's
-// texture and its clouds (clouds.rs), and the two passes, the backdrop at
-// the Sky stage and the haze at Blend, sharing that state.
+// 117's sky as the island view draws it from the camera (pass.wgsl).
+// Owns the shown preset's atmosphere, sun and moon. Also owns the
+// transmittance and multiple scattering tables, the night cube, the
+// moon's texture, and the clouds (clouds.rs). Two passes share that
+// state: the backdrop at the Sky stage and the haze at Blend.
 // Engine addresses here are Anno117.exe build 24988830 (Steam).
 use super::clouds::{self, CloudGpu, Clouds, VolumeFiles};
 use super::{AMBIENT, Atmosphere, MULTISCATTER, PresetSky, SUN_DISC, TRANSMITTANCE};
@@ -44,15 +44,16 @@ const SCATTER_BLEND_DIST: f32 = 40.;
 /// ATMOSPHERE_STAR_LIGHT (0.0005) is for ambient light, not the stars.
 /// TODO: read globals.xml rather than hold its value.
 const STAR_LIGHT: f32 = 0.512;
-/// camera.xml's highest island preset (20, 175 units): sky and haze are
-/// drawn as from no higher than this, as far as the game's camera goes.
-/// The editor zooms far higher, through air the game never shows. Earlier
-/// this held at the default preset (13, 60 units): from 175 the island sat
-/// under a blue veil then, which retail screenshots do not show. With the
-/// clouds' and the sky's light and the day path since matched, from 175 the
-/// near ground stays clear and the distance hazes to the pale blue the game
-/// shows (Colony02 at noon, far grass 133 123 127 in game, 104 85 66 held
-/// at 60).
+/// camera.xml's highest island preset (20, 175 units). Sky and haze draw
+/// as if from no higher than this. That is as far as the game's camera
+/// goes. The editor zooms far higher, through air the game never shows.
+///
+/// This once held at the default preset (13, 60 units). From 175 the
+/// island then sat under a blue veil. Retail screenshots show no veil.
+/// Cloud light, sky light, and the day path now match the game. From 175
+/// the near ground stays clear. Distance hazes to the pale blue the game
+/// shows. Check: Colony02 at noon. Far grass reads 133 123 127 in game.
+/// Held at 60 it read 104 85 66.
 const AIR_CEILING: f32 = 175.;
 
 /// 117's sky passes for one island view (`Module::sky`).
@@ -188,11 +189,20 @@ struct Gpu {
     blank: wgpu::TextureView,
     cloud_sampler: wgpu::Sampler,
     empty: wgpu::BindGroup,
-    /// The quarter-size haze of the view being drawn: views draw one after
-    /// another, each marching into it before compositing it.
-    haze: Option<HazeTarget>,
-    /// The cloud shade the view being drawn is lit by.
-    shade: Option<gpu::CloudShade>,
+    /// Each view's quarter-size haze, by `Prepare::view`: made as a view
+    /// first marches, let go when it goes undrawn (`Pass::forget_view`).
+    /// Panes are few, each target a sixteenth of its pixels and its blocks.
+    /// One shared target was made anew twice a frame while the panes'
+    /// sizes differed.
+    haze: Vec<Option<HazeTarget>>,
+    /// The view prepared last, which `after_opaque` (not told the view)
+    /// marches for: views prepare and draw one after another.
+    drawing: usize,
+    /// The cloud shade each view is lit by, by `Prepare::view`, from its
+    /// last prepare: the kit asks after it (and for a mirror, with its
+    /// parent's view) once other views may have prepared since. Only a
+    /// perspective view, which marches the clouds, has one.
+    shade: Vec<Option<gpu::CloudShade>>,
 }
 
 /// fs_haze's quarter-size target for a view target of `size`, and the group
@@ -368,6 +378,19 @@ impl Pass for Part {
         self.shared.prepare(frame, self.stage == Stage::Sky)
     }
 
+    // Both parts are told; the haze and the shade's handle are what is
+    // kept per view.
+    fn forget_view(&self, view: usize) {
+        if let Some(gpu) = self.shared.gpu.lock_any().last_mut() {
+            if let Some(haze) = gpu.haze.get_mut(view) {
+                *haze = None;
+            }
+            if let Some(shade) = gpu.shade.get_mut(view) {
+                *shade = None;
+            }
+        }
+    }
+
     // Both parts draw with the one set.
     fn warm(&self, gpu: &gpu::Warm<'_>) {
         warm(gpu);
@@ -399,15 +422,17 @@ impl Pass for Part {
         let detail = *self.shared.detail.lock_any();
         let gpu = self.shared.gpu.lock_any();
         gpu.last().is_some_and(|g| {
-            g.pipelines.occluded.is_some() && g.group.is_some() && g.haze.is_some()
+            g.pipelines.occluded.is_some()
+                && g.group.is_some()
+                && g.haze.iter().any(Option::is_some)
         }) && (detail.haze || detail.clouds)
     }
 
-    fn cloud_shade(&self) -> Option<gpu::CloudShade> {
+    fn cloud_shade(&self, view: usize) -> Option<gpu::CloudShade> {
         if self.stage != Stage::Sky {
             return None;
         }
-        (self.shared.gpu.lock_any().last()).and_then(|g| g.shade.clone())
+        (self.shared.gpu.lock_any().last()).and_then(|g| g.shade.get(view).cloned().flatten())
     }
 
     fn record(&self, frame: &gpu::Record<'_>, pass: &mut wgpu::RenderPass<'_>) {
@@ -418,7 +443,8 @@ impl Pass for Part {
         let Some((group, _)) = &gpu.group else { return };
         if self.stage == Stage::Sky {
             // With this frame's haze marched, its sky texels hold the air.
-            match gpu.haze.as_ref().filter(|h| h.ready) {
+            let haze = gpu.haze.get(frame.view).and_then(Option::as_ref);
+            match haze.filter(|h| h.ready) {
                 Some(haze) => {
                     pass.set_pipeline(&gpu.pipelines.backdrop_up);
                     pass.set_bind_group(2, &haze.group, &[]);
@@ -434,7 +460,8 @@ impl Pass for Part {
         // a march this frame either (a view with no pixels).
         let detail = *self.shared.detail.lock_any();
         let clouds = gpu.clouds.is_some() && detail.clouds;
-        let Some(haze) = gpu.haze.as_mut().filter(|h| h.ready) else {
+        let haze = gpu.haze.get_mut(frame.view).and_then(Option::as_mut);
+        let Some(haze) = haze.filter(|h| h.ready) else {
             return;
         };
         haze.ready = false;
@@ -472,7 +499,11 @@ impl Pass for Part {
         let Some((group, _)) = &gpu.group else { return };
         let k = HAZE_SCALE;
         let half = frame.size.map(|v| v.div_ceil(k).max(1));
-        if gpu.haze.as_ref().is_none_or(|h| h.size != frame.size) {
+        if gpu.haze.len() <= gpu.drawing {
+            gpu.haze.resize_with(gpu.drawing + 1, || None);
+        }
+        let slot = &mut gpu.haze[gpu.drawing];
+        if slot.as_ref().is_none_or(|h| h.size != frame.size) {
             let view = frame
                 .device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -537,7 +568,7 @@ impl Pass for Part {
                     },
                 ],
             });
-            gpu.haze = Some(HazeTarget {
+            *slot = Some(HazeTarget {
                 size: frame.size,
                 view,
                 group,
@@ -548,7 +579,7 @@ impl Pass for Part {
                 ready: false,
             });
         }
-        let haze = gpu.haze.as_mut().expect("made above");
+        let haze = slot.as_mut().expect("made above");
         let [x, y, w, h] = frame.viewport;
         let (x0, y0) = ((x / k).min(half[0]), (y / k).min(half[1]));
         let (x1, y1) = (
@@ -685,7 +716,7 @@ impl Shared {
         let Some(shown) = shown.as_ref() else {
             if let Some(gpu) = self.gpu.lock_any().last_mut() {
                 gpu.group = None;
-                gpu.shade = None;
+                gpu.shade.clear();
             }
             return true;
         };
@@ -729,6 +760,10 @@ impl Shared {
             }
         }
         let gpu = gpu.get_mut(frame.device).expect("built above");
+        gpu.drawing = frame.view;
+        if gpu.shade.len() <= frame.view {
+            gpu.shade.resize_with(frame.view + 1, || None);
+        }
         let key = (shown.atmosphere, shown.ground);
         let mut changed = false;
         if gpu.tables.as_ref().is_none_or(|(k, ..)| *k != key) {
@@ -804,10 +839,14 @@ impl Shared {
             );
             changed = true;
         }
-        // The cloud map follows the view's size. TODO: two perspective
-        // views of one island share it and march it in turn each frame;
-        // the editor shows one.
-        if let Some(c) = gpu.clouds.as_mut() {
+        // The cloud map follows the size of the view that marches it, a
+        // perspective one: fitted to the Top view as well, it was made anew
+        // (its history dropped) twice a frame while the panes' sizes
+        // differed. TODO: two perspective views of one island share it and
+        // march it in turn each frame; the editor shows one.
+        if let Some(c) = gpu.clouds.as_mut()
+            && frame.eye.is_some()
+        {
             changed |= c.fit(frame.device, frame.size);
         }
         if (changed || gpu.group.is_none())
@@ -825,18 +864,25 @@ impl Shared {
         };
         let mut air = shown.air;
         let detail = *self.detail.lock_any();
+        // Every view writes the one uniform, and all views' writes land
+        // before any of them draws: it must not depend on the view. The
+        // Top view, which marches no map, zeroed the flag and took the
+        // clouds from the perspective view drawn beside it. Orthographic
+        // views read no map anyway (pass.wgsl, `globals.eye.w`).
+        if gpu.clouds.is_some() && shown.clouds.is_some() {
+            // Clouds off: the backdrop shows clear sky (no map baked).
+            air[15][0] = if detail.clouds { 1. } else { 0. };
+            // For clouds_over (pass.wgsl): the layer's base, to tell what lies under it.
+            air[15][1] = clouds::DOME_RADIUS;
+        }
+        frame
+            .queue
+            .write_buffer(&gpu.buffer, 0, bytemuck::cast_slice(&air));
         // The clouds, marched into their map for this view when it, the
         // sun or the preset moved.
         if let (Some(c), Some(clouds), Some(eye), Some(tables)) =
             (gpu.clouds.as_mut(), &shown.clouds, frame.eye, &gpu.tables)
         {
-            // Clouds off: the backdrop shows clear sky (no map baked).
-            air[15][0] = if detail.clouds { 1. } else { 0. };
-            // For clouds_over (pass.wgsl): the layer's base, to tell what lies under it.
-            air[15][1] = clouds::DOME_RADIUS;
-            frame
-                .queue
-                .write_buffer(&gpu.buffer, 0, bytemuck::cast_slice(&air));
             // The clouds are marched from the eye itself, through the layer
             // and above it: the editor zooms past camera.xml's highest
             // island preset (175), and the volumes are there to fly through.
@@ -871,7 +917,7 @@ impl Shared {
             // when cloud shadows are off.
             // TODO: two perspective views share the shade as they share
             // the map, and redraw it in turn when they look apart.
-            gpu.shade = match frame.cloud_time {
+            gpu.shade[frame.view] = match frame.cloud_time {
                 Some(time) => c.shade(
                     frame,
                     &gpu.pipelines.cloud_shade,
@@ -882,10 +928,7 @@ impl Shared {
                 None => None,
             };
         } else {
-            gpu.shade = None;
-            frame
-                .queue
-                .write_buffer(&gpu.buffer, 0, bytemuck::cast_slice(&air));
+            gpu.shade[frame.view] = None;
         }
         true
     }
@@ -952,8 +995,9 @@ impl Shared {
             blank,
             cloud_sampler,
             empty,
-            haze: None,
-            shade: None,
+            haze: Vec::new(),
+            drawing: 0,
+            shade: Vec::new(),
         }
     }
 }

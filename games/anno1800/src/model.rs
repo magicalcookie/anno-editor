@@ -1,11 +1,11 @@
 // Converts 1800's prop prps to and from the neutral model (core::neutral).
-// A prp holds one static mesh with no part placement, so reading one gives
-// one piece, or a decal when the mesh is the unit ground quad; an effect cfg
-// reads as one effect. Writing makes a prp per piece of whatever kind its materials
-// call for, copied from a shipped prp of that `<Type>`, with the piece's
-// placement and 1800's vertex layout baked into its own mesh; projector
-// decals become 1800's unit ground quad. Particle effects become 1800's
-// own effects, by name.
+// A prp holds one static mesh with no part placement. Reading one gives
+// one piece, or a decal when the mesh is the unit ground quad. An effect
+// cfg reads as one effect. Writing makes a prp per piece, of whatever kind
+// its materials call for, copied from a shipped prp of that `<Type>`. The
+// piece's placement and 1800's vertex layout are baked into its own mesh.
+// Projector decals become 1800's unit ground quad. Particle effects become
+// 1800's own effects, by name.
 
 use anno_core::neutral::{
     Effect, Material, Model, Piece, Ported, Shape, Source, texture_files, texture_source,
@@ -212,10 +212,10 @@ impl Kind {
 }
 
 /// Colors a plant lacks for 1800's plant layout, by slot. Slot 0 is the
-/// wind mask (0 trunk, 255 leaves, alpha 0). A plant with no colors at all,
-/// like bushes and wheat fields, gets 0 and stands still; making up a mask
-/// seemed worse. Slot 1 is a signed vector around 128, and zero bends
-/// nothing. Not checked in game yet.
+/// wind mask (0 trunk, 255 leaves, alpha 0). A plant with no colors at
+/// all, like bushes and wheat fields, gets 0 and stands still. A made-up
+/// mask would be worse. Slot 1 is a signed vector around 128, and zero
+/// bends nothing.
 const PLANT_COLOR_FILL: [[u8; 4]; 2] = [[0; 4], [128; 4]];
 
 /// 1800's unit ground quad (x and z ±0.5, texcoords 0..1). Projector decals
@@ -306,10 +306,10 @@ pub(crate) fn effect_counterpart(to: &Install, name: &str) -> Option<String> {
 }
 
 /// A mesh piece as the prp `prp_path`, of whatever [`Kind`] its materials
-/// call for. Returns `None` for a hidden volume (it cuts terrain or water
-/// and draws nothing). The placement and layout are baked into a mesh
-/// named after the prp, since two models may place the same rdm
-/// differently. Returns the files to stage, prp last.
+/// call for. `None` for a hidden volume: it cuts terrain or water and
+/// draws nothing. The placement and layout are baked into a mesh named
+/// after the prp, since two models may place the same rdm differently.
+/// Gives the files to stage, prp last.
 fn write_mesh(
     piece: &Piece,
     rdm: &str,

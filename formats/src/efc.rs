@@ -1,8 +1,9 @@
-// Anno 2070's `.efc` effects: a file of emitters (`<Effect0>`, `<Effect1>`,
-// …), each a few scalars and named curves, read and edited the way the
-// game's loader reads them, and the game's own emitter run to bake one into
-// an `.rdp` the editor plays and the later games read. docs/particle-format.md
-// (`.efc`) has the fields, the emitter and the Anno5.exe functions behind it.
+// Anno 2070's `.efc` effects. A file holds emitters (`<Effect0>`,
+// `<Effect1>`, …). Each emitter holds a few scalars and named curves. This
+// file reads and edits them the way the game's loader reads them. It also
+// runs the game's own emitter to bake one into an `.rdp`. The editor plays
+// that `.rdp` and the later games read it. docs/particle-format.md (`.efc`)
+// lists the fields, the emitter and the Anno5.exe functions behind it.
 // Engine addresses here are Anno5.exe build 11514956 (Steam).
 
 use crate::rdp::{Material, Rdp};
@@ -22,10 +23,10 @@ pub const ARROW: u32 = 6;
 /// One sprite the flame shader animates with noise.
 pub const FLAME: u32 = 7;
 
-/// A whole `.efc`, kept as its element tree so an unedited file writes back
-/// byte for byte and an edit changes only the elements it names. Fields the
-/// editor does not model (`Texture1`, `RenderTarget`, a mesh's `Model`) stay
-/// as the file has them.
+/// A whole `.efc`. It stays as its element tree. An unedited file then
+/// writes back byte for byte. An edit changes only the elements it names.
+/// Fields the editor does not model (`Texture1`, `RenderTarget`, a mesh's
+/// `Model`) stay as the file has them.
 #[derive(Clone, Debug)]
 pub struct Efc {
     doc: Doc,
@@ -316,11 +317,11 @@ impl Curve {
         scale((1. - u) * k[lo].value[0] + u * k[hi].value[0])
     }
 
-    /// All four values at `t` as the colour map's bake reads `Color`
-    /// (`sub_14089E230`): the nearest knots below and at or above `t` in any
-    /// order, blended. As the game writes it, only the upper knot is scaled
-    /// by the range; every shipped colour curve spans 0..1, where that
-    /// changes nothing.
+    /// All four values at `t`, as the colour map's bake reads `Color`
+    /// (`sub_14089E230`). It blends the nearest knots below `t` and at or
+    /// above `t`, in any order. The game scales only the upper knot by the
+    /// range. Every shipped colour curve spans 0..1, so that changes
+    /// nothing there.
     pub fn values_at(&self, t: f32) -> [f32; 4] {
         let k = &self.knots;
         match k.len() {
@@ -370,10 +371,10 @@ impl Curve {
         }
     }
 
-    /// Sets value `k` at the start or end: the first or last knot, one added
-    /// at 0 or 1 when the knots stop short, two made from `def` when there
-    /// are none. `min..max` widens to hold it, the other knots keeping their
-    /// values.
+    /// Sets value `k` at the start or end. It uses the first or last knot.
+    /// It adds one at 0 or 1 when the knots stop short. With no knots it
+    /// makes two from `def`. `min..max` widens to hold the value. The other
+    /// knots keep their values.
     pub fn set_edge(&mut self, end: bool, k: usize, v: f32) {
         if self.knots.is_empty() {
             let x = self.normalize(self.def);
@@ -622,11 +623,12 @@ struct Born {
 type Tick = ([f32; 3], f32, f32, [f32; 4]);
 
 impl Effect {
-    /// The game's run of this effect, baked as an `.rdp` of one material at
-    /// 30 frames a second: a looped effect as whole emitter cycles long
-    /// enough for a particle's life, a one-shot one until its last particle
-    /// dies. `None` for kinds the editor does not draw. `seed` picks the
-    /// random rolls; the same seed bakes the same effect.
+    /// Runs this effect as the game runs it and bakes an `.rdp` with one
+    /// material at 30 frames a second. A looped effect runs whole emitter
+    /// cycles, long enough for a particle's life. A one-shot runs until its
+    /// last particle dies. Returns `None` for kinds the editor does not
+    /// draw. `seed` picks the random rolls. The same seed bakes the same
+    /// effect.
     ///
     /// Particles (`sub_14089FA60`): one born every `PEP` milliseconds,
     /// `PEP` read at the emitter's time in its `duration`, on a horizontal

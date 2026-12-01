@@ -1,14 +1,14 @@
-// Sound spots: invisible `AudioSpots` objects that loop a sound where they
-// stand. Shipped islands put Spot_Waterfall_* at the foot of waterfall
-// models and Spot_Cliff at the waterline under steep coast. Forest, meadow
-// and beach ambience come from the EnvironmentGRid, not from spots, so none
-// are placed for them.
+// Sound spots: invisible `AudioSpots` objects that loop a sound where
+// they stand. Shipped islands put Spot_Waterfall_* at the foot of
+// waterfall models and Spot_Cliff at the waterline under steep coast.
+// Forest, meadow, and beach ambience come from the EnvironmentGRid, not
+// from spots, so this file places none for them.
 use super::IslandEditor;
 use anno_core::game::IslandRules;
 use gpui_editor_kit::heightfield::Heightfield;
 
-/// Every spot asset the auto placement writes, and so replaces: the
-/// waterfall spots by size, then the cliff spot.
+/// Every spot asset auto placement writes, and so replaces: the waterfall
+/// spots by size, then the cliff spot.
 pub fn guids(p: &IslandRules) -> Vec<u32> {
     let falls = p.waterfall_spots.iter().flat_map(|s| s.iter().copied());
     falls.chain([p.cliff_spot]).collect()
@@ -195,7 +195,7 @@ pub fn cliff_spots(guid: u32, field: &Heightfield, keep: &[[f32; 3]]) -> Vec<Spo
 
 impl IslandEditor {
     /// Replaces the generated sound spots with waterfall spots at every
-    /// waterfall and cliff spots along steep coast; one undo step.
+    /// waterfall and cliff spots along steep coast. One undo step.
     /// Hand-placed and shipped spots stay, and keep generated ones away.
     pub fn auto_sound_spots(&mut self) {
         let Some(records) = self.spot_records.clone() else {

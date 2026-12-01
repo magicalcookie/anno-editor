@@ -1,26 +1,23 @@
-// Owns the bytes of the rd3d water render maps that follow the terrain:
-// WaterInfos byte 0 (water depth) and WaterFlow byte 2 (distance from the
-// coast). Both are rebuilt from the heights; the other WaterInfos bytes are
-// hand-painted masks and only reset. Rules and agreement over the shipped
-// islands are measured in the tests below.
+// The rd3d water bytes that follow the terrain: WaterInfos byte 0 (depth) and
+// WaterFlow byte 2 (coast distance), rebuilt from heights. Painted masks only reset.
 
 use crate::a7m::grids::{Grids, Kind};
 use std::ops::Range;
 
-/// Depth at which WaterInfos byte 0 saturates (255), metres below sea level.
+/// Depth where WaterInfos byte 0 saturates at 255, in metres below sea level.
 const FULL_DEPTH: f32 = 5.;
-/// WaterFlow's coast distance treats cells whose centre is above this as
-/// land. Sea level (0) fits 92 % of shipped cells, 0.2 m 99.9 %.
+/// Coast distance counts a cell as land when its centre sits above this.
+/// Sea level (0) fits 92 % of shipped cells. 0.2 m fits 99.9 %.
 const COAST_LAND: f32 = 0.2;
-/// WaterFlow byte 2 is this times the squared cell distance to land, capped
-/// at 255: the ramp ends 6.5 cells (13 m) out.
+/// WaterFlow byte 2 is this times squared cell distance to land, capped at
+/// 255. The ramp ends 6.5 cells (13 m) out.
 const COAST_STEP: u32 = 6;
 /// Largest cell offset with `COAST_STEP * d²` under 255 (d² ≤ 42).
 const COAST_REACH: i32 = 6;
 
-// Each cell is a u32 word of four bytes, byte 0 lowest: WaterInfos holds the
-// depth in byte 0 and painted masks in bytes 1..3, WaterFlow the flow in
-// bytes 0 and 1 and the coast distance in byte 2.
+// Each cell is a u32 word, byte 0 lowest. WaterInfos holds depth in byte 0
+// and painted masks in bytes 1..3. WaterFlow holds flow in bytes 0 and 1
+// and coast distance in byte 2.
 const DEPTH_BYTE: usize = 0;
 const COAST_BYTE: usize = 2;
 /// WaterInfos bytes 1..3 where nothing is painted.
@@ -33,15 +30,15 @@ fn with_byte(word: u32, at: usize, value: u8) -> u32 {
     u32::from_le_bytes(bytes)
 }
 
-/// WaterInfos byte 0 for a cell whose centre lies `height` metres above sea
-/// level: 0 on land, `255 · (depth / 5 m)^1.5` below, truncated.
+/// WaterInfos byte 0 for a centre `height` metres above sea level.
+/// It is 0 on land and `255 · (depth / 5 m)^1.5` below, truncated.
 fn depth_byte(height: f32) -> u8 {
     let t = (-height / FULL_DEPTH).clamp(0., 1.);
     (f32::from(u8::MAX) * t.powf(1.5)) as u8
 }
 
-/// Heights of an island in metres, row-major, `width` samples per row and
-/// `spacing` metres apart (the 0.5 m heightfield of `Island::heights`).
+/// Island heights in metres, row-major. Rows hold `width` samples spaced
+/// `spacing` metres apart. This is the 0.5 m heightfield of `Island::heights`.
 #[derive(Clone, Copy)]
 pub struct Heights<'a> {
     pub data: &'a [f32],
@@ -50,9 +47,9 @@ pub struct Heights<'a> {
 }
 
 impl Heights<'_> {
-    /// Height at the centre of cell `(x, y)` of a grid with `cell`-metre
-    /// cells: the sample there, as the shipped bake reads it (centre beats
-    /// cell means by 7 points on byte 0).
+    /// Height at the centre of cell `(x, y)` in a grid of `cell`-metre cells.
+    /// The shipped bake reads the centre sample. It beats cell means by
+    /// 7 points on byte 0.
     fn centre(&self, x: usize, y: usize, cell: f32) -> f32 {
         let at = |c: usize| ((c as f32 + 0.5) * cell / self.spacing).round() as usize;
         let rows = self.data.len() / self.width;
@@ -60,8 +57,8 @@ impl Heights<'_> {
     }
 }
 
-/// The derived bytes of a `width × height` water grid, in the cells of
-/// `cols × rows` (meaningless elsewhere).
+/// Derived bytes for a `width × height` water grid. Values outside
+/// `cols × rows` mean nothing.
 fn derived(
     h: Heights,
     width: usize,
@@ -84,8 +81,8 @@ fn derived(
         })
         .collect();
     let depth = centres.iter().map(|&c| depth_byte(c)).collect();
-    // Exact squared Euclidean distance by brute force: the window is 13×13
-    // and maps are at most 384² cells, so this stays well under a second.
+    // Brute-force squared Euclidean distance. The window is 13×13 and maps
+    // reach at most 384² cells, so this stays well under a second.
     let land: Vec<bool> = centres.iter().map(|&c| c > COAST_LAND).collect();
     let coast = (0..width * height)
         .map(|k| {
@@ -115,12 +112,12 @@ fn derived(
 
 /// Rewrites WaterInfos byte 0 and WaterFlow byte 2 from `now`.
 ///
-/// With `was`, the heights the stored bytes belong to, a cell is rewritten
-/// only where `now` derives a different value than `was`: an unedited
-/// island keeps its shipped bytes (the rule is exact on 85 % of byte-0 ramp
-/// cells and 99.9 % of WaterFlow cells, not all). Without `was` every cell
-/// is rewritten. With `window` (world metres `[x0, z0, x1, z1]`) only cells
-/// whose centres lie in it are.
+/// `was` holds the heights behind the stored bytes. With it, a cell changes
+/// only where `now` derives a different value. An unedited island then keeps
+/// its shipped bytes. The rule is exact on 85 % of byte-0 ramp cells and
+/// 99.9 % of WaterFlow cells, not all. Without `was`, every cell is rewritten.
+/// `window` is world metres `[x0, z0, x1, z1]`. It limits work to cells whose
+/// centres lie in it.
 pub fn derive(grids: &mut Grids, now: Heights, was: Option<Heights>, window: Option<[f32; 4]>) {
     for (kind, at) in [
         (Kind::WaterInfos, DEPTH_BYTE),
@@ -147,13 +144,13 @@ pub fn derive(grids: &mut Grids, now: Heights, was: Option<Heights>, window: Opt
     }
 }
 
-/// Resets WaterInfos bytes 1..3 to their unpainted state (255, 0, 0), as 24
-/// of 88 shipped islands store them everywhere. Shipped islands paint them
-/// with soft round brushes along their coast, so a new island built from a
-/// template must not keep the template's.
-// The shaders read them as WaterInfo (GetWaterInfos): byte 1 how much coast
-// waves roll in, byte 2 beach rather than cliff (on lakes, duckweed), byte 3
-// painted foam.
+/// Resets WaterInfos bytes 1..3 to the unpainted state (255, 0, 0).
+/// 24 of 88 shipped islands store that everywhere. The rest paint along the
+/// coast with soft round brushes. A new island must not keep its template's
+/// paint.
+// The shaders read these as WaterInfo (GetWaterInfos). Byte 1 is how much
+// coast waves roll in. Byte 2 is beach rather than cliff (duckweed on lakes).
+// Byte 3 is painted foam.
 pub fn clear_paint(grids: &mut Grids) {
     let Some(layer) = grids.layer_mut(Kind::WaterInfos) else {
         return;
@@ -182,8 +179,8 @@ mod tests {
         assert_eq!(depth_byte(-40.), 255);
     }
 
-    // A square of land in a 32 m sea: the coast byte counts squared cells
-    // out from the land and the depth byte follows the heights.
+    // A square of land in a 32 m sea. The coast byte counts squared cells
+    // out from the land. The depth byte follows the heights.
     #[test]
     fn coast_byte_rings_the_land() {
         let (side, spacing) = (65, 0.5);
@@ -238,12 +235,12 @@ mod tests {
         }
     }
 
-    // Needs the game. Rebuilding every cell of shipped islands lands on the
-    // shipped bytes; thresholds sit just under the measured agreement
-    // (byte 0 within 2 on 80 of 88 islands ≥ 99 %, coast exact
-    // ≥ 99.1 % on all). celtic large_01 (85 %) and dlc01 medium_03 (82 %) are
-    // left out: their byte 0 disagrees in patches, probably terrain changed
-    // after the bake. Rebuilding against unchanged heights changes nothing.
+    // Needs the game. A rebuild of every shipped cell lands on the shipped
+    // bytes. Thresholds sit just under the measured agreement. Byte 0 is
+    // within 2 on 80 of 88 islands at ≥ 99 %. Coast is exact at ≥ 99.1 % on
+    // all. celtic large_01 (85 %) and dlc01 medium_03 (82 %) stay out. Their
+    // byte 0 disagrees in patches. Terrain probably changed after the bake.
+    // A rebuild against unchanged heights changes nothing.
     #[test]
     fn rebuilt_water_bytes_match_shipped_islands() {
         let Some(dir) = crate::vfs::install_dir("ANNO117_DIR") else {

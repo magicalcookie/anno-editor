@@ -154,9 +154,9 @@ impl Maps for World {
     }
 
     /// The one world: its source with the slots placed by
-    /// `world::write_by_source`, so an entry keeps its carried children
-    /// and an unchanged map writes its bytes. A slot whose island changed
-    /// takes the new island's side and file stem as its name.
+    /// `world::write_by_source`. An entry keeps its carried children. An
+    /// unchanged map writes its bytes. A slot whose island changed takes
+    /// the new island's side and file stem as its name.
     fn write(
         &self,
         install: &Install,

@@ -71,9 +71,9 @@ impl Preview {
 }
 
 /// The preview inputs of `asset`: its template properties of kinds the
-/// preview edits that none of its own bindings write. Those the bindings
-/// write are results (`Subtraction`, `MOBO`, `Division`…): a preview value
-/// there is overwritten at once.
+/// preview edits, where none of its own bindings write them. Properties
+/// the bindings write are results (`Subtraction`, `MOBO`, `Division`…).
+/// A preview value there is overwritten at once.
 pub fn file(asset: &Asset, owner: &str) -> Option<File> {
     let guid = asset.guid()?;
     let widgets = asset.widgets();
@@ -375,11 +375,12 @@ fn flag_name(name: &str) -> &str {
 }
 
 /// The flags a layout of `asset` reads, and what flipping each one does.
-/// Lays the screen out once, recording which template instances read each
-/// flag; then, per flag, rebuilds only those instances from that layout
-/// (and what their change reaches) and compares. Hidden readers count: a
-/// template can show its own container, or hand a size to a parent. Run
-/// it off the UI thread; `stop` ends it early (a newer probe replaced it).
+/// Lays the screen out once and records which template instances read
+/// each flag. Then, per flag, it rebuilds only those instances from that
+/// layout (and what their change reaches) and compares. Hidden readers
+/// count. A template can show its own container, or hand a size to a
+/// parent. Run it off the UI thread. `stop` ends it early, when a newer
+/// probe replaces it.
 pub fn probe_flags(
     install: &anno_formats::vfs::Install,
     shared: &super::Shared,
@@ -726,10 +727,10 @@ impl UiEditor {
     }
 }
 
-/// Flags of game data set by hand in the Game data section, by path as the
-/// sampler sees it, and every flag sampling was asked for with what it
-/// gave, for the section to list. `generation` moves on every change, so
-/// layout evaluates anew (see `layout::Options::sample_generation`).
+/// Flags of game data set by hand in the Game data section, by path as
+/// the sampler sees it. Also every flag sampling was asked for, with what
+/// it gave, for the section to list. `generation` moves on every change,
+/// so layout evaluates anew (see `layout::Options::sample_generation`).
 #[derive(Default)]
 struct GameData {
     overrides: std::collections::BTreeMap<String, bool>,
@@ -1261,7 +1262,6 @@ fn effect_line(e: &FlagEffect) -> String {
     .join(" · ")
 }
 
-/// The last two steps of a data path: the object and its field.
 /// A flag path as the Game data list groups it: who owns the flag, and the
 /// flag under that owner. Game data (`GameContext.Menu.Button.IsNew`) is
 /// owned by its object; a template input the screen leaves unbound
@@ -1396,12 +1396,12 @@ impl Editor {
         .detach();
     }
 
-    /// The inspector's Game data section: the yes/no game data this screen
-    /// reads that changes what it shows (the quest tracker's
-    /// `ObjectivesListData.IsVisible`, the minimap's `MinimapContent`), each
-    /// with what switching it does. Flags that change nothing here fold
-    /// away: most of what a screen reads sits in hidden template parts or
-    /// feeds events the editor does not run.
+    /// The inspector's Game data section. It lists the yes/no game data
+    /// this screen reads that changes what it shows: the quest tracker's
+    /// `ObjectivesListData.IsVisible`, the minimap's `MinimapContent`.
+    /// Each row says what switching it does. Flags that change nothing
+    /// here fold away. Most of what a screen reads sits in hidden template
+    /// parts or feeds events the editor does not run.
     pub(super) fn game_data_section(
         &self,
         selected: bool,

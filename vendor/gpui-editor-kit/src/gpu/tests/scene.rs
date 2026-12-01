@@ -11,6 +11,9 @@ pub(super) struct Quad {
     stage: Stage,
     source: String,
     pipeline: std::sync::Mutex<OnDevice<wgpu::RenderPipeline>>,
+    /// With `Quad::clocked`: one uniform for every view, `clock.x` the
+    /// clock the view prepared at, and its group 1.
+    clock: Option<std::sync::Mutex<OnDevice<(wgpu::Buffer, wgpu::BindGroup)>>>,
 }
 
 impl Quad {
@@ -42,7 +45,18 @@ impl Quad {
             stage,
             source,
             pipeline: Default::default(),
+            clock: None,
         })
+    }
+
+    /// A `Quad` whose `color` reads `clock.x`, `Prepare::time` as the
+    /// view drawing it prepared, from a buffer the views share.
+    pub(super) fn clocked(stage: Stage, color: &str) -> Arc<Self> {
+        let own = "@group(1) @binding(0) var<uniform> clock: vec4<f32>;";
+        let quad = Self::new(stage, FRAME_WGSL, own, color);
+        let mut quad = Arc::into_inner(quad).expect("just made");
+        quad.clock = Some(Default::default());
+        Arc::new(quad)
     }
 }
 
@@ -53,17 +67,55 @@ impl Pass for Quad {
 
     fn prepare(&self, frame: &mut Prepare<'_>) -> bool {
         let mut pipeline = self.pipeline.lock().unwrap();
-        if pipeline.get(frame.device).is_some() {
+        let d = frame.device;
+        let clock_layout = self.clock.as_ref().map(|_| {
+            d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("test quad clock"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            })
+        });
+        if let (Some(clock), Some(layout)) = (&self.clock, &clock_layout) {
+            let mut clock = clock.lock().unwrap();
+            if clock.get(d).is_none() {
+                let buffer = d.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("test quad clock"),
+                    size: 16,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("test quad clock"),
+                    layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buffer.as_entire_binding(),
+                    }],
+                });
+                clock.set(d, (buffer, group));
+            }
+            let (buffer, _) = clock.get(d).expect("made above");
+            let words = [frame.time, 0., 0., 0.];
+            write_in(d, frame.encoder, buffer, 0, bytemuck::cast_slice(&words));
+        }
+        if pipeline.get(d).is_some() {
             return true;
         }
-        let d = frame.device;
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("test quad"),
             source: wgpu::ShaderSource::Wgsl(self.source.as_str().into()),
         });
         let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("test quad"),
-            bind_group_layouts: &[Some(frame.frame_layout)],
+            bind_group_layouts: &[Some(frame.frame_layout), clock_layout.as_ref()],
             immediate_size: 0,
         });
         let opaque = self.stage == Stage::Opaque;
@@ -106,6 +158,11 @@ impl Pass for Quad {
     fn record(&self, frame: &Record<'_>, pass: &mut wgpu::RenderPass<'_>) {
         if let Some(pipeline) = self.pipeline.lock().unwrap().get(frame.device) {
             pass.set_pipeline(pipeline);
+            if let Some(clock) = &self.clock
+                && let Some((_, group)) = clock.lock().unwrap().get(frame.device)
+            {
+                pass.set_bind_group(1, group, &[]);
+            }
             pass.draw(0..3, 0..1);
         }
     }

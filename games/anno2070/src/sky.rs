@@ -1,8 +1,7 @@
-// Owns 2070's sky as the island view draws it from the camera (sky.wgsl):
-// the shown profile's gradient, sun and clouds, the noise volume its
-// clouds come from, and the one Sky-stage pass that draws it in place of
-// the kit's backdrop. The scene's haze is 2070's fog (scene.rs), so there
-// is no haze pass.
+// 2070's sky as the island view draws it (sky.wgsl): the shown
+// profile's gradient, sun and clouds, the noise volume the clouds come
+// from, and the one Sky-stage pass that draws it in place of the kit's
+// backdrop. The scene's haze is 2070's fog (scene.rs), so no haze pass.
 // Engine addresses here are Anno5.exe build 11514956 (Steam).
 
 use std::sync::{Arc, Mutex};
@@ -295,9 +294,14 @@ impl Pass for Shared {
         let mut gpu = self.gpu.lock_any();
         let gpu = gpu.get_or_insert_with(frame.device, || self.resources(frame));
         let look = look(profile, ms);
-        frame
-            .queue
-            .write_buffer(&gpu.buffer, 0, bytemuck::cast_slice(&look));
+        // The views' one buffer, each at its own clock.
+        gpu::write_in(
+            frame.device,
+            frame.encoder,
+            &gpu.buffer,
+            0,
+            bytemuck::cast_slice(&look),
+        );
         true
     }
 

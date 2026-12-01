@@ -517,7 +517,6 @@ impl Library {
         self.templates.get(&piece).map(|t| t.object.guid)
     }
 
-    /// Whether `guid` is one of the slot assets the library places.
     pub fn is_slot(&self, guid: u32) -> bool {
         self.resource_of(guid).is_some()
     }

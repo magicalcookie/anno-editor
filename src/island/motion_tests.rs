@@ -18,9 +18,9 @@ fn moved(piece: &Piece, f: usize, j: usize, p: [f32; 3]) -> [f32; 3] {
 }
 
 // Needs the game: a 117 resident plays its Neutral Idle 1 on the island.
-// Its skinned body carries four joints a vertex and a pose over its
-// skeleton's 32 joints, looping that sequence, each placement at a phase
-// of its own; frames move its joints, and the pose's box holds every frame.
+// Its skinned body carries four joints per vertex. Its pose covers the
+// skeleton's 32 joints and loops that sequence. Each placement starts at
+// its own phase. Frames move the joints, and the pose box holds every frame.
 #[test]
 fn a_resident_plays_its_neutral_idle() {
     let Some(install) = install() else {

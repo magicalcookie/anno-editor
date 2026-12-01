@@ -1,7 +1,7 @@
-// Other installed mods: finding them, mounting the project's dependencies
-// under it the way the mod loader stacks them, telling which mod a model
-// comes from, and flagging models an island takes from a mod the project
-// does not depend on.
+// Owns the other installed mods. It finds them. It mounts the project's
+// dependencies under the project, in the mod loader's stacking order. It
+// tells which mod a model comes from. It flags models an island takes
+// from a mod the project does not depend on.
 use crate::editor::Editor;
 use anno_core::modinfo::{self, Installed};
 use anno_formats::rda;
@@ -12,7 +12,7 @@ use gpui_editor_kit::{
 };
 use std::path::{Path, PathBuf};
 
-/// Where a model an island uses comes from.
+/// Names the layer a model an island uses comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Origin {
     Shipped,
@@ -23,8 +23,8 @@ pub enum Origin {
     Missing,
 }
 
-/// Models an island takes from one installed mod the project does not
-/// depend on.
+/// Groups the models an island takes from one installed mod. The
+/// project does not depend on that mod yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Undeclared {
     pub id: String,
@@ -44,8 +44,8 @@ impl Editor {
             .into_iter()
             .filter(|m| m.info.id != own)
             .collect();
-        // By the name the list shows, ignoring case: in folder order
-        // "Anno 2070 content for 117" came last.
+        // Sort by the shown name, ignoring case. Folder order put "Anno
+        // 2070 content for 117" last.
         self.mods.sort_by_cached_key(|m| {
             let name = if m.info.name.is_empty() {
                 &m.info.id
@@ -56,14 +56,15 @@ impl Editor {
         });
     }
 
-    /// The installed mods the project requires, in its order.
+    /// Lists the installed mods the project requires. They keep the
+    /// project's order.
     pub fn dependencies(&self) -> Vec<&Installed> {
         (self.project.info.requires.iter())
             .filter_map(|id| self.mods.iter().find(|m| m.info.id == *id))
             .collect()
     }
 
-    /// Required ids no installed mod has.
+    /// Lists required ids that no installed mod carries.
     pub fn missing_dependencies(&self) -> Vec<String> {
         (self.project.info.requires.iter())
             .filter(|id| !self.mods.iter().any(|m| m.info.id == **id))
@@ -71,9 +72,10 @@ impl Editor {
             .collect()
     }
 
-    /// Serves the dependencies' loose files and then the project's over the
-    /// install, as the game's mod loader does, so islands made here open
-    /// like shipped ones and can use models from the mods they require.
+    /// Mounts the dependencies' loose files over the install. It mounts
+    /// the project's files last. That matches the game's mod loader.
+    /// Islands made here then open like shipped ones. They can use models
+    /// from the mods they require.
     pub fn mount_project(&mut self) {
         let Some(install) = &self.install else {
             return;
@@ -106,9 +108,9 @@ impl Editor {
         }
     }
 
-    /// Models of the open island that nothing mounted has, grouped by the
-    /// installed mod that does. Models no installed mod has are left out;
-    /// the island shows them as missing anyway.
+    /// Groups the open island's unmounted models by the installed mod
+    /// that has them. A model no installed mod has stays out. The island
+    /// shows it as missing in any case.
     pub fn undeclared_models(&self) -> Vec<Undeclared> {
         let Some(island) = &self.island else {
             return Vec::new();
@@ -144,8 +146,8 @@ impl Editor {
         out
     }
 
-    /// Makes the project require mod `id`, writes the manifest and mounts
-    /// the mod, so its models load.
+    /// Makes the project require mod `id`. It writes the manifest and
+    /// mounts the mod, so its models can load.
     pub fn add_dependency(&mut self, id: &str) {
         if !self.project.info.requires.iter().any(|r| r == id) {
             self.project.info.requires.push(id.to_owned());
@@ -163,7 +165,8 @@ impl Editor {
         self.mount_project();
         self.undeclared = self.undeclared_models();
         match written {
-            // Models already drawn as missing load on the next open.
+            // Models drawn as missing stay missing in this open island.
+            // They load on the next open.
             Ok(_) if self.island.is_some() => self.message(
                 format!("{done}. Reopen the island to load the mod’s models"),
                 false,
@@ -178,14 +181,15 @@ impl Editor {
 }
 
 impl Editor {
-    /// The folder Install copies into; see `modinfo::install_root`.
+    /// Gives the folder Install copies into. See
+    /// `modinfo::install_root`.
     pub(crate) fn mods_root(&self) -> Option<PathBuf> {
         let install = self.install.as_ref()?;
         modinfo::install_root(self.module, install.dir())
     }
 
-    /// Opens the mods folder in the file manager, making it first: a fresh
-    /// install has none.
+    /// Opens the mods folder in the file manager. It makes the folder
+    /// first. A fresh install has none.
     pub(crate) fn reveal_mods_folder(&self, cx: &mut Context<Self>) {
         if let Some(dir) = self.mods_root() {
             let _ = std::fs::create_dir_all(&dir);
@@ -193,8 +197,8 @@ impl Editor {
         }
     }
 
-    /// Rescans when the window comes back into focus; says so only when
-    /// the installed mods changed.
+    /// Rescans the mods when the window regains focus. It reports the
+    /// scan only when the installed set changed.
     pub(crate) fn rescan_mods_on_return(&mut self, cx: &mut Context<Self>) {
         let ids = |mods: &[Installed]| mods.iter().map(|m| m.info.id.clone()).collect::<Vec<_>>();
         let before = ids(&self.mods);
@@ -206,9 +210,10 @@ impl Editor {
         }
     }
 
-    /// A secondary button: a real action, and links only jump to a tab.
-    /// Switching back to the editor rescans by itself; this is for a mod
-    /// copied in while the editor had focus.
+    /// Builds the Rescan button, in secondary style. It runs a real
+    /// action. Links only jump to a tab. A return to the editor rescans on
+    /// its own. This button covers a mod copied in while the editor kept
+    /// focus.
     fn rescan_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         action("Rescan now", Tone::Secondary).on_click(cx.listener(|this, _, _, cx| {
             this.scan_mods();
@@ -226,32 +231,32 @@ impl Editor {
         if self.install.is_none() {
             return empty_state("Indexing the install…").into_any_element();
         }
-        // Nothing installed and nothing to fix: one card in the Overview's
-        // column, so switching tabs does not move the content to the middle
-        // of the window.
+        // With nothing installed and nothing to fix, show one card in
+        // the Overview column. Tab switches then keep the content in
+        // place.
         if self.mods.is_empty()
             && self.undeclared.is_empty()
             && self.missing_dependencies().is_empty()
         {
-            // Unframed, a fixed step under the page's heading: centred in
-            // the page it floated far from its title and read as a second
-            // screen; in a card pinned top left it left the page blank.
+            // Keep the empty state unframed, a fixed step under the
+            // heading. Centred in the page, it floated far from its title.
+            // In a top-left card, it left the page blank.
             let body = div().w_full().pt(px(96.)).flex().justify_center().child(
                 widgets::empty_state_icon(
                     gpui_editor_kit::icon::Icon::FOLDER,
                     "No other installed mods found",
                 )
                 .bg(transparent_black())
-                // How to get one here; ticking is said over the list
-                // once there is one to tick.
-                // Two short lines, as the other empty states: one 650 px
-                // sentence was slow to read.
+                // Say how to add a mod here. The list explains ticking
+                // once a mod exists to tick. Keep the text to two short
+                // lines, as the other empty states do. One 650 px sentence
+                // read slowly.
                 .child(hint(
                     "Unzip each mod into its own folder in the mods folder:",
                 ))
                 .child(
-                    // The body font: monospace cells read as letter-spacing
-                    // ("modinfo . json") at this size.
+                    // Use the body font here. Monospace at this size reads
+                    // as letter-spacing: "modinfo . json".
                     hint("For example mods/MyMod/modinfo.json"),
                 )
                 .child(hint("The list refreshes by itself."))
@@ -259,13 +264,13 @@ impl Editor {
                     div().pt_2().flex().gap_2().child(
                         action("Open mods folder", Tone::Primary)
                             .on_click(cx.listener(|this, _, _, cx| this.reveal_mods_folder(cx))),
-                    ), // No Rescan here: the list refreshes when the
-                       // editor comes back, as the line above says; the
-                       // populated list keeps the button for a retry.
+                    ), // No Rescan button here. The list refreshes when
+                       // the editor regains focus. The line above says so.
+                       // The full list keeps its button for a retry.
                 )
-                // Where that folder is, without opening it, in the
-                // launcher's form ("Steam library › … › mods"); the full
-                // path on hover.
+                // Show the folder's place without opening it. Use the
+                // launcher's form: "Steam library › … › mods". Hover gives
+                // the full path.
                 .when_some(self.mods_root(), |d, dir| {
                     let full = dir.display().to_string();
                     let short = crate::project::short_path(&dir).replace('/', " › ");
@@ -287,9 +292,10 @@ impl Editor {
                 }),
             );
             let page = super::overview::page(window).child(
-                // The heading where the Overview's starts, so switching tabs
-                // does not move it; the card spans the column with its
-                // contents centred, as the Overview's banner spans it.
+                // Start the heading where the Overview's starts. Tab
+                // switches then keep it in place. The card spans the
+                // column and centres its contents. The Overview banner
+                // does the same.
                 super::overview::page_column(window)
                     .child(super::overview::page_header("Dependencies", "Mods this one depends on. The game loads them first; their models appear under Models."))
                     .child(body),
@@ -300,8 +306,8 @@ impl Editor {
                 .bg(theme::get().panel)
                 .into_any_element();
         }
-        // Where they all live, said once in the title when it is one place:
-        // "game’s mods folder" on every row was noise.
+        // When all mods live in one place, the title says it once. Per-row
+        // text such as "game’s mods folder" was noise.
         let one_source = self
             .mods
             .first()
@@ -312,7 +318,8 @@ impl Editor {
             .iter()
             .filter(|m| self.project.info.requires.contains(&m.info.id))
             .count();
-        // The cards' "Islands · 1" pattern, with how many are ticked.
+        // Follow the cards' "Islands · 1" title pattern. Add the ticked
+        // count.
         let title = format!(
             "Installed mods · {} · {} required",
             crate::project::count(self.mods.len()),
@@ -331,15 +338,16 @@ impl Editor {
                     )
                     .child(self.rescan_button(cx)),
             ))
-            // Nothing to tick: the empty line below says how to get mods.
-            // What loading first means is the page subtitle's; here only
-            // what ticking does, and how many are ticked.
+            // Skip this hint with no mods to tick. The empty line below
+            // says how to get mods. The page subtitle explains load order.
+            // This hint covers only ticking and the ticked count.
             .when(!self.mods.is_empty(), |d| {
                 d.child(hint(format!(
                     "{}Tick the ones this mod needs; players must install them too.",
                     one_source.map_or(String::new(), |s| {
                         let place = s.label();
-                        // "In the game’s mods folder." / "In Documents."
+                        // This gives "In the game’s mods folder." or "In
+                        // Documents."
                         format!(
                             "In {}{place}. ",
                             if place.starts_with("game") {
@@ -407,10 +415,10 @@ impl Editor {
             } else {
                 m.info.name.clone()
             };
-            // One line: the name, then id and version muted at the right.
-            // The id only where it differs from the name ("deep-probe"
-            // twice read as a stutter); the folder only when the mods
-            // come from more than one.
+            // Keep one line per mod: name first, then id and version
+            // muted at the right. Show the id only when it differs from
+            // the name. "deep-probe" twice read as a stutter. Show the
+            // folder only when mods come from more than one place.
             let mut facts: Vec<String> = Vec::new();
             if m.info.id != name {
                 facts.push(m.info.id.clone());
@@ -425,10 +433,10 @@ impl Editor {
                 facts.push("off in the loader".to_owned());
             }
             body = body.child(
-                // The whole row toggles, not only the box and its name.
-                // At most 760 px: across the full card the id and version
-                // sat 1,300 px from their name. No inset, so the boxes line
-                // up with the hint above.
+                // The whole row toggles. The box and name alone gave too
+                // small a target. Cap the row at 760 px. Across the full
+                // card, id and version sat 1,300 px from their name. Keep
+                // no inset, so the boxes line up with the hint above.
                 checkbox(name, required, facts.join(" · "))
                     .id(("installed-mod", n))
                     .max_w(px(760.))
@@ -443,9 +451,9 @@ impl Editor {
                     })),
             );
         }
-        // The Overview's column, so the three tabs line up.
-        // The Overview's column and the same page header as the empty
-        // state, so the heading stays put whether or not mods are there.
+        // Use the Overview column and the empty state's page header. The
+        // three tabs then line up. The heading stays put with or without
+        // mods.
         let page = super::overview::page(window).child(
             super::overview::page_column(window)
                 .child(super::overview::page_header(
@@ -462,7 +470,7 @@ impl Editor {
     }
 }
 
-/// Normalized paths under a mod's `data/`, sorted.
+/// Lists normalized paths under a mod's `data/`. The list is sorted.
 fn data_files(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack = vec![dir.join("data")];

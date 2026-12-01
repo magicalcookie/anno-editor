@@ -1,19 +1,16 @@
 // Compiled Phoenix UI assets (`data/ui/studio/generated/<guid>`, magic
-// `PHXxx`): byte-exact span decode, re-encode, and the few edits the UI editor
-// offers.
-//
-// The file is a schema-driven object stream. The 16-byte header, the class
-// table and the heap section decode fully. The body is objects
-// (`02 <id form> <class crc> <prop count> <presence mask>`) followed by their
-// property values in class order. The per-class property lists come from the
-// exes' runtime registries (formats/data/<game>/classes.tsv, read by
-// phx/tables.rs), picked per class by the schema hash in the file's class
-// table. Assets that use a class or version the tables lack fall back to a
-// scan that claims strings, references and colors and keeps the rest opaque.
-//
-// Widget trees, components, geometry and image lookup live in phx/widget.rs.
-// Evaluating a screen's layout and bindings is the shell's (src/ui/layout.rs,
-// src/ui/evaluate.rs).
+// `PHXxx`). Byte-exact span decode and re-encode, plus the few edits the
+// UI editor offers.
+// The file is a schema-driven object stream. Header (16 bytes), class
+// table and heap section decode in full. The body holds objects
+// (`02 <id form> <class crc> <prop count> <presence mask>`), then their
+// values in class order. Property lists come from the exes' registries
+// (formats/data/<game>/classes.tsv, phx/tables.rs). The class table's
+// schema hash picks the version per class. If a class or version is
+// missing, a fallback scan claims strings, references and colors and
+// keeps the rest opaque.
+// Widget trees and geometry live in phx/widget.rs. Layout and binding
+// evaluation live in the shell (src/ui/layout.rs, src/ui/evaluate.rs).
 
 pub mod animation;
 pub mod binding;
@@ -1747,19 +1744,18 @@ impl Asset {
         self.spans[2].range.end
     }
 
-    /// Applies structural splices to the body (objects added, removed or
-    /// moved; array counts changed) and re-derives what depends on it: the
-    /// class table's heap instance counts and the heap section. `classes`
-    /// adds class table entries (with their base chains) for objects of
-    /// classes this file did not use before.
+    /// Applies body splices (objects added, removed or moved; array counts
+    /// changed). It then re-derives the class table heap counts and the
+    /// heap section. `classes` adds class table entries, with base chains,
+    /// for classes this file did not use before.
     ///
-    /// The heap section is a function of the body, checked against all
-    /// 4,682 installed assets: in file order, `0x40 1 <class index>` per heap
-    /// object and `<element type code> n` per non-empty array (`0x42` pointer
-    /// arrays, `0x08` u32 arrays), plus after a binding's target array one
-    /// `0x51 n` run each for its source and target index arrays. The per-kind
-    /// sums keep the file's order (descending kind in all but one shipped
-    /// file); new kinds go last.
+    /// The heap section follows from the body. This checks against all
+    /// 4,682 installed assets. In file order: `0x40 1 <class index>` per
+    /// heap object, `<element type code> n` per non-empty array (`0x42`
+    /// pointer arrays, `0x08` u32 arrays). After a binding target array,
+    /// one `0x51 n` run each for source and target index arrays. Per-kind
+    /// sums keep file order (descending kind in all but one shipped file).
+    /// New kinds go last.
     // TODO(alex): new class table entries are appended; the serializer adds
     // them in first-use order. Not known whether the runtime cares.
     fn rebuild(&self, splices: &[Splice], classes: &[u32]) -> Result<Asset> {

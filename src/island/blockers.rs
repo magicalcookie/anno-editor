@@ -1,10 +1,9 @@
-// Build blockers: invisible cubes that keep players from building over
-// decoration. Shipped islands keep rocks off buildable land instead (97% of
-// rock objects and props stand in the base area), and where designers left
-// set pieces on buildable land they covered them with CampaignBuildBlocker
-// (101128): axis-aligned 1–16 m cubes whose `.ifo` BuildBlocker is the
-// cube's square. The editor does the same for rocks and decoration placed
-// on buildable land.
+// Build blockers: invisible cubes that stop building over decoration.
+// Shipped islands mostly keep rocks off buildable land (97% of rock
+// objects and props stand in the base area). Set pieces on buildable land
+// get CampaignBuildBlocker (101128) cubes instead: axis-aligned, 1–16 m,
+// with the cube's square as the `.ifo` BuildBlocker. The editor does the
+// same for rocks and decoration placed on buildable land.
 use super::{IslandEditor, Item, harbour};
 use anno_formats::{a7m::grids::Kind, model::Model, vfs::Install};
 use gpui_editor_kit::math::{self, Mat4};
@@ -23,9 +22,9 @@ const MAX_SIDE: f32 = 64.;
 /// hundred.
 const MAX_BLOCKERS: usize = 4000;
 
-/// Whether a model blocks building. Props only when solid (rock, cliff,
-/// stone, ruin): buildings clear vegetation in game. Decoration objects
-/// unless they are plants, decals or effects.
+/// Whether a model blocks building. A prop blocks only when solid
+/// (rock, cliff, stone, ruin), because buildings clear vegetation in
+/// game. A decoration object blocks unless it is a plant, decal or effect.
 pub fn blocks(model: &str, decoration: bool) -> bool {
     let m = model.to_ascii_lowercase().replace('\\', "/");
     const SOFT: [&str; 11] = [
@@ -256,8 +255,8 @@ mod tests {
 
     #[test]
     fn footprints_cover_with_aligned_cubes() {
-        // A 4 x 2 m box turned 90° at (10.5, 20.5) stands 2 m along x, 4 m
-        // along z.
+        // A 4 x 2 m box turned 90° at (10, 20) stands 2 m along x and
+        // 4 m along z.
         let mut cells = HashSet::new();
         footprint(
             [0.; 3],

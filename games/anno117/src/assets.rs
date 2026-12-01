@@ -1,5 +1,5 @@
-// Anno 117's asset database: where `assets.xml` and its texts live, and
-// the element paths it spells each field by.
+// Anno 117's asset database paths. This file says where `assets.xml` and
+// its texts live, and which element path spells each field.
 
 use anno_formats::assets::{Field, Schema};
 
@@ -67,8 +67,8 @@ pub static SCHEMA: Schema = Schema {
         ("Values/RandomIsland/IslandRegion", Field::IslandRegion),
         ("Values/RandomIsland/IslandType", Field::IslandKind),
     ],
-    // The `WorkArea` template's own `SlotType`. 117 work areas lay no path
-    // models, so nothing reads it yet.
+    // The `WorkArea` template's own `SlotType`.
+    // 117 work areas lay no path models. Nothing reads this yet.
     default_work_area_slot: "WorkArea",
     // The preview's sample data reads these whole (`ui`).
     kept: &["MinimapScene", "GameSpeedFeature", "Season"],
@@ -135,9 +135,9 @@ mod tests {
         assert!(install.file(&tower.cfgs[0]).is_some());
     }
 
-    // Installs carry only the languages a player picked; every texts file
-    // one has must be a language the schema lists, so a mod's texts patch
-    // reaches it.
+    // Installs carry only the languages a player picked.
+    // Every texts file in an install must be a language the schema lists.
+    // Then a mod's texts patch reaches it.
     #[test]
     fn installed_texts_are_listed_languages() {
         let Some(dir) = anno_formats::vfs::install_dir("ANNO117_DIR") else {

@@ -1,12 +1,11 @@
-// Spike part 2 input: one shipped island edited the way the editor will edit
-// it, written outside the install for the in-game proof. The sculpt goes through the
-// codec's own edits (`isd::terrain`) and the two paint strokes through the
-// editor's brush (core's `Layers`), saved as the editor saves them: gameplay
-// heights are recomputed from the terrain by the shipped rule, `Flags` bit 0
-// flips only when its predicate does, paint follows the plan's brush rule
-// (one stroke inserts a layer), and everything else is written back as
-// loaded. Probes
-// test what rests on the engine alone: the buildable band's edges, a new
+// Spike part 2 input for the in-game proof. Edits one shipped island as
+// the editor will, and writes it outside the install. The sculpt uses the codec's
+// edits (`isd::terrain`). The two paint strokes use the editor's brush
+// (core's `Layers`). It saves as the editor saves. Gameplay heights come
+// from the terrain by the shipped rule. `Flags` bit 0 flips only when
+// its predicate does. Paint follows the plan's brush rule (one stroke
+// inserts a layer). Everything else writes back as loaded. Probes test
+// what rests on the engine alone: the buildable band's edges, a new
 // build-blocker polygon, and a path-blocker strip.
 //
 //   ANNO2070_DIR=... cargo run --release -p anno2070 --example proof -- <out dir>

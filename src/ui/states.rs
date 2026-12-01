@@ -1,21 +1,21 @@
-// Runtime states of a UI template, shown one at a time. Templates author
-// mutually exclusive groups on top of each other (the quest tracker's
-// "no quests" / tracked / untracked lists all at one spot) and let game
-// code pick one, and they carry helpers the game positions or never draws
-// (blockers, scroll bars, focus frames). The canvas shows one state per
-// spot and hides the helpers unless asked.
+// Runtime states of a UI template. The canvas shows one state at a time.
+// Templates stack mutually exclusive groups at one spot. The quest tracker
+// puts its "no quests", tracked and untracked lists there. Game code picks
+// one at run time. Templates also carry helpers the game positions or
+// never draws: blockers, scroll bars, focus frames. The canvas hides those
+// helpers unless asked.
 use super::canvas::{Kind, Node};
 use std::collections::HashMap;
 
-/// Siblings whose boxes start within this many design pixels of each
-/// other are alternatives for the same spot.
+/// Siblings count as alternatives for one spot when their boxes start
+/// within this many design pixels of each other.
 const SAME_SPOT: f32 = 2.;
 
-/// Name prefixes of widgets the game places or toggles itself. Matching by
-/// name is a heuristic; these names are consistent across the shipped
-/// templates (`Blocker` input catchers, `ScrollBar_DS`, `Focus_DS` gamepad
-/// frames, `InfoTipWidget` hover anchors, `fake_mask` placeholders,
-/// `BadgeIconState_*` notification badges).
+/// Name prefixes of widgets the game places or toggles itself. Matching
+/// by name is a heuristic. These names stay consistent across the shipped
+/// templates: `Blocker` input catchers, `ScrollBar_DS`, `Focus_DS` gamepad
+/// frames, `InfoTipWidget` hover anchors, `fake_mask` placeholders and
+/// `BadgeIconState_*` notification badges.
 const HELPERS: [&str; 7] = [
     "Blocker",
     "ScrollBar",
@@ -34,7 +34,7 @@ pub struct StateGroup {
     pub members: Vec<usize>,
 }
 
-/// The parent of every node, from the pre-order depth list.
+/// Works out each node's parent from the pre-order depth list.
 pub fn parents(nodes: &[Node]) -> Vec<Option<usize>> {
     let mut stack: Vec<usize> = Vec::new();
     nodes
@@ -51,9 +51,10 @@ pub fn parents(nodes: &[Node]) -> Vec<Option<usize>> {
         .collect()
 }
 
-/// Groups that share a spot under one parent (the design view's guess;
-/// with bindings on, the bindings pick states). Only visible containers with
-/// content count: a background image under a group is not an alternative.
+/// Finds groups that share a spot under one parent. This is the design
+/// view's guess. With bindings on, the bindings pick states instead. Only
+/// visible containers with content count. A background image under a group
+/// is not an alternative.
 pub fn groups(nodes: &[Node]) -> Vec<StateGroup> {
     let parents = parents(nodes);
     let has_children = |i: usize| nodes.get(i + 1).is_some_and(|n| n.depth > nodes[i].depth);
@@ -99,8 +100,9 @@ pub fn is_helper(node: &Node) -> bool {
         })
 }
 
-/// Hides every state but the chosen one (default: the first) at each spot,
-/// and runtime helpers unless `helpers`. Hiding a node hides its subtree.
+/// Hides every state but the chosen one at each spot. The first state is
+/// the default. It also hides runtime helpers unless `helpers` is set.
+/// Hiding a node hides its whole subtree.
 pub fn apply(
     nodes: &mut [Node],
     groups: &[StateGroup],
@@ -141,7 +143,8 @@ pub fn apply(
     }
 }
 
-/// The group a node is a state of, and whether it is the shown one.
+/// Returns the group a node belongs to as a state. It also says whether
+/// that node is the shown one.
 pub fn state_of(
     groups: &[StateGroup],
     chosen: &HashMap<usize, usize>,

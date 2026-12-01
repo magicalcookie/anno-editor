@@ -1,7 +1,7 @@
-// What a game's projects need: how its mods are packaged and installed, and
-// how Test in game puts a project's islands on a map: the test-map plan and
-// the template copy 117 and 1800 share. Each game's `Maps::plan` picks its
-// templates and fills its slots, with `map::assign`.
+// What a game's projects need: how its mods are packaged and installed,
+// and how Test in game puts a project's islands on a map. That covers the
+// test-map plan and the template copy 117 and 1800 share. Each game's
+// `Maps::plan` picks its templates and fills its slots, with `map::assign`.
 
 use crate::game::{A7mRules, SizeClass};
 use crate::map::{Candidate, Fill, assign};
@@ -17,7 +17,7 @@ pub struct Packaging {
     /// user's Documents folder for the game. Not the editor's own project
     /// folder (`<config>/mods`), which only shares the name.
     pub mods_folder: &'static str,
-    /// `modinfo.json` `Difficulty` values, the default first; empty for a
+    /// `modinfo.json` `Difficulty` values, the default first. Empty for a
     /// loader whose manifest has none. The 117 loader refuses a mod without
     /// one.
     pub difficulties: &'static [&'static str],

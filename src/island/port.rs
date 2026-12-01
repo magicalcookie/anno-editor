@@ -1,8 +1,8 @@
 // Brings models into the mod from outside: props of another game (1800
 // prps into a 117 mod, 117 cfgs into an 1800 mod, 2070 cfgs into either)
-// and model files from disk (a cfg with its meshes and textures, or a bare
-// mesh). Also lists the models a project carries and which files each one
-// needs.
+// and model files from disk (a cfg with its meshes and textures, or a
+// bare mesh). It also lists the models a project carries and which files
+// each one needs.
 //
 // Another game's prop goes through the neutral model (core::neutral): the
 // source game's module reads it, the target game's writes it, so a game
@@ -31,8 +31,8 @@ fn folder(from: &dyn Module, root: &str) -> String {
     format!("{root}/{EDITOR}{}/", from.profile().short_name)
 }
 
-/// The project root ported models go under in `to`; none for a game
-/// without projects, which can't take any.
+/// The project root ported models go under in `to`. None for a game
+/// without projects, which cannot take any.
 fn root(to: &dyn Module) -> Option<&'static str> {
     to.project_roots().first().copied()
 }
@@ -150,10 +150,18 @@ type Files = Vec<(String, Vec<u8>)>;
 /// game without projects.
 pub fn material_set_path(from: &dyn Module, to: &dyn Module, name: &str) -> Option<String> {
     Some(format!(
-        "{}material_sets/{}.xml",
+        "{}material_sets/{}{}",
         folder(from, root(to)?),
-        name.to_ascii_lowercase()
+        name.to_ascii_lowercase(),
+        to.profile().new_xml_ext
     ))
+}
+
+/// `path`, an XML file new to a mod of `to`, under the extension `to`'s
+/// mod loader serves it by (`Profile::new_xml_ext`).
+fn new_xml(to: &dyn Module, path: &str) -> String {
+    let stem = path.strip_suffix(".xml").unwrap_or(path);
+    format!("{stem}{}", to.profile().new_xml_ext)
 }
 
 /// The texture tags of a ground material xml (both games).
@@ -166,10 +174,9 @@ const MATERIAL_TEXTURES: [&str; 4] = [
 
 /// A ground material of the other game (`file` is its xml) for `to`'s
 /// sets: the xml and its textures under the ported folder of `to`'s first
-/// project root, xml first. Both
-/// games use the same four maps (diffuse with height in alpha, height, spec,
-/// normal) and BC7 textures. We write the xml in the short-closed form 1800's
-/// own materials use.
+/// project root, xml first. Both games use the same four maps (diffuse
+/// with height in alpha, height, spec, normal) and BC7 textures. We write
+/// the xml in the short-closed form 1800's own materials use.
 pub fn port_material(
     from_module: &dyn Module,
     to: &dyn Module,
@@ -200,7 +207,7 @@ pub fn port_material(
         out.push_str(&format!("<{name}>{}</>\n", moved(&source)));
     }
     out.push_str("</>\n");
-    let path = moved(file);
+    let path = new_xml(to, &moved(file));
     files.insert(0, (path.clone(), out.into_bytes()));
     Ok((path, files))
 }
@@ -1022,7 +1029,8 @@ mod tests {
     }
 
     // Needs 117. A ground material's xml and textures move under the ported
-    // folder, and the xml names the moved textures.
+    // folder, the xml under the extension 117's mod loader serves as it is
+    // (`Profile::new_xml_ext`), and it names the moved textures.
     #[test]
     fn a_ground_material_ports_with_its_textures() {
         let Some(dir) = anno_formats::vfs::install_dir("ANNO117_DIR") else {
@@ -1035,7 +1043,7 @@ mod tests {
         let (path, files) = port_material(module_of(&from), &anno117::MODULE, &from, file).unwrap();
         assert_eq!(
             path,
-            "data/editor/anno117/base/graphics/library/environment/materials/beach_01/beach_01.xml"
+            "data/editor/anno117/base/graphics/library/environment/materials/beach_01/beach_01.xml.txt"
         );
         let xml = String::from_utf8(files[0].1.clone()).unwrap();
         let diffuse = tag(&xml, "DiffuseFileName").unwrap();
@@ -1497,7 +1505,7 @@ mod tests {
     }
 
     // Needs both games. 1800's ground-quad decal prps become 117 box
-    // decals that load from the mod with their texture; its mesh decals
+    // decals that load from the mod with their texture. Its mesh decals
     // (ice floes) are turned away. An effect cfg an 1800 island places
     // becomes 117's own effect, placed as it ships.
     #[test]

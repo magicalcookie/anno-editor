@@ -1,6 +1,7 @@
-// Every shipped island's grids, terrain heights, object positions and
-// blocker polygons as flat files, plus each world's island list. The spike
-// worked out the path-blocker layers from these (spike-2070-fields.md).
+// Dumps every shipped island's grids, terrain heights, object positions,
+// and blocker polygons as flat files. Also dumps each world's island
+// list. The spike worked out the path-blocker layers from these dumps
+// (spike-2070-fields.md).
 //
 //   ANNO2070_DIR=... cargo run --release -p anno2070 --example grids -- <out dir>
 
@@ -160,7 +161,8 @@ fn main() {
         std::fs::write(d.join("terrain.f32"), tb).unwrap();
         meta += &format!("\t{side}\t{fine}");
 
-        // Objects: kind, GUID, x, y, z in metres.
+        // Objects: kind, GUID, then `m_Position` as stored (x, z, height)
+        // in metres.
         let mut objects =
             std::io::BufWriter::new(std::fs::File::create(d.join("objects.tsv")).unwrap());
         if let Some(objs) = doc.child(gop, "Objects") {

@@ -7,11 +7,11 @@ use anno_core::ambient::Sea;
 use anno_formats::xml::tag;
 
 /// A preset's `<Water>`. The ocean simulator copies the wave fields over
-/// its large-wave settings every frame (0x141d17726): `WaveAmplitude` is
-/// the Phillips spectrum's amplitude, `WaveSize` its wind speed, despite
-/// the name, `WindDamping` how much waves running against the wind keep,
-/// `WaveSeed` the modulus of its random numbers, and `WaveChoppiness` how
-/// far crests lean sideways.
+/// its large-wave settings every frame (0x141d17726). `WaveAmplitude` is
+/// the Phillips spectrum's amplitude. `WaveSize` is its wind speed, despite
+/// the name. `WindDamping` sets how much waves running against the wind
+/// keep. `WaveSeed` is the modulus of its random numbers.
+/// `WaveChoppiness` sets how far crests lean sideways.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Water {
     pub amplitude: f32,
@@ -39,7 +39,7 @@ impl Water {
         wind_speed: 900.,
         damping: 0.3,
         seed: 13,
-        // The engine sets no depths or colors; moderate_01's.
+        // The engine sets no depths or colours. These are moderate_01's.
         view_depth: 12.,
         light_depth: 10.,
         absorption: 3.5,

@@ -380,12 +380,11 @@ impl Graph {
     /// where its widget column (the last before the written view models)
     /// starts.
     /// Columns by longest path from the sources (two-way bindings' back
-    /// edges ignored); a source sits just left of what first reads it and
-    /// what only is set (a widget, a written field, a clip) in the last
-    /// column. Each
-    /// column is ordered by where its neighbours sit, a few sweeps each
-    /// way, then each node is moved as near as the order allows to the
-    /// height of the pins it is wired to, so wires run level.
+    /// edges ignored). A source sits just left of what first reads it.
+    /// What only is set (a widget, a written field, a clip) sits in the
+    /// last column. Each column is ordered by where its neighbours sit, a
+    /// few sweeps each way. Then each node moves as near as the order
+    /// allows to the height of the pins it is wired to, so wires run level.
     fn layout_band(&mut self, band: &[usize]) -> ([f32; 2], f32) {
         let m = band.len();
         let local: HashMap<usize, usize> = band.iter().enumerate().map(|(i, &v)| (v, i)).collect();
@@ -927,8 +926,9 @@ impl GraphView {
 
     /// Puts the nodes of `graph`, built for `view`, where they show: where
     /// they were held for an edit in this view, then where they were
-    /// dragged; in a held view a node neither kept (one an edit just added)
-    /// beside what it feeds; the rest where the layout put them.
+    /// dragged. In a held view, a node kept neither way (one an edit just
+    /// added) goes beside what it feeds. The rest stay where the layout
+    /// put them.
     pub(super) fn place(&mut self, view: ViewKey, graph: &mut Graph, layout: &[[f32; 2]]) {
         let places = self.held.iter().find(|(v, _)| *v == view).map(|(_, p)| p);
         // Nodes held or dragged: where the screen shows them.
@@ -1150,9 +1150,10 @@ impl GraphView {
         self.fitted = Some(key);
     }
 
-    /// Zoom and pan so `size` fills the pane, no larger than `MAX_FIT_ZOOM` and, but
-    /// for an overview, no smaller than readable. A graph too big for that
-    /// starts at its top left; drag to see the rest.
+    /// Zooms and pans so `size` fills the pane. The zoom stays at or below
+    /// `MAX_FIT_ZOOM`, and at or above a readable level unless this fit is
+    /// an overview. A graph too big for that starts at its top left. Drag
+    /// to see the rest.
     pub(super) fn fit(&mut self, origin: [f32; 2], size: [f32; 2]) {
         let least = if std::mem::take(&mut self.overview) {
             MIN_ZOOM

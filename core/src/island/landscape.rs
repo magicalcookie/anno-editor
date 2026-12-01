@@ -1,8 +1,9 @@
-// Owns the rules that read an island's landscape (heights, island ground,
-// tree props) into its gameplay grids: tree cells and forest chunks, the
-// ambience environment and the herd area. Rules were fitted on the shipped
-// islands. Tree cells and herds only exist in the construction area
-// (`AreaIDs` key `CONSTRUCTION`) on shipped islands.
+// Rules that derive gameplay grids from an island's landscape. Input is
+// heights, island ground, and tree props. Output is tree cells and forest
+// chunks, the ambience environment, and the herd area.
+// The rules were fitted on shipped islands. On those islands, tree cells
+// and herds exist only in the construction area (`AreaIDs` key
+// `CONSTRUCTION`).
 
 use crate::harbour::CONSTRUCTION;
 use anno_formats::a7m::grids::{Grids, Kind, Layer};
@@ -18,8 +19,8 @@ pub fn is_harvestable_tree(exclusions: &[&str], cfg: &str) -> bool {
     cfg.contains("/vegetation/trees/") && !exclusions.iter().any(|d| cfg.contains(d))
 }
 
-/// The `EnvironmentGRid` values the environment rule writes, the game's
-/// own. 1800 has fewer kinds: several rules share one.
+/// `EnvironmentGRid` values the environment rule writes. These are the
+/// game's own values. 1800 has fewer kinds, so several rules share one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Environments {
     pub coast_rock: u32,
@@ -33,8 +34,9 @@ pub struct Environments {
     pub sea_close: u32,
 }
 
-/// What the grid rules read: the ground heights, where the harvestable trees
-/// stand, and whether the material set has marsh ground (celtic sets).
+/// Input for the grid rules.
+/// It holds ground heights, harvestable tree positions, and whether the
+/// material set has marsh ground (celtic sets).
 pub struct Landscape<'a> {
     /// Metres, `width × depth` samples `spacing` apart from the island origin,
     /// row-major in the grid frame (`x` east, rows down island `z`).
@@ -69,10 +71,11 @@ impl Landscape<'_> {
         dx.hypot(dz).atan().to_degrees()
     }
 
-    /// Rewrites `Trees` and `ForestChunks`: a cell is a tree cell when a
-    /// harvestable tree stands in it on construction ground. Shipped trees
-    /// on base-area cliffs and shores are decoration (0 of 378k construction
-    /// trees lack their cell; 97 % of base-area trees do).
+    /// Rewrites `Trees` and `ForestChunks`.
+    /// A cell is a tree cell when a harvestable tree stands in it on
+    /// construction ground. Shipped trees on base-area cliffs and shores
+    /// are decoration. 0 of 378k construction trees lack their cell. 97 %
+    /// of base-area trees do.
     pub fn derive_trees(&self, grids: &mut Grids) {
         let areas = grids.layer(Kind::AreaIds).cloned();
         let Some(trees) = grids.layer_mut(Kind::Trees) else {
@@ -241,9 +244,10 @@ const MARSH_SLOPE: f32 = 5.;
 /// on small ones (about 200 cells per chunk).
 const MAX_CHUNKS: usize = 10;
 const CELLS_PER_CHUNK: usize = 200;
-/// Chunks are dealt out in tiles of this many metres: shipped chunks are
-/// 80–90 % one id per 16 m tile but spread over the whole island, so random
-/// chunk removal thins the forest evenly instead of clearing one corner.
+/// Tile size in metres for dealing out chunks.
+/// Shipped chunks are 80 to 90 % one id per 16 m tile. They still spread
+/// over the whole island. Random chunk removal therefore thins the forest
+/// evenly instead of clearing one corner.
 const CHUNK_TILE: usize = 16;
 
 /// Renumbers `ForestChunks` from `Trees`: tree cells get a chunk id, every

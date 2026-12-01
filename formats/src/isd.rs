@@ -1,16 +1,16 @@
-// Anno 2070's serialized documents, the container of `.isd` islands and
-// `.www` worlds: parsed into a flat node list and written back byte for
-// byte from that list alone, so the writer is tested against every shipped
-// file and not against a copy of it.
+// Anno 2070's serialized documents. They hold `.isd` islands and `.www`
+// worlds. The parser makes a flat node list. The writer writes byte for
+// byte from that list alone. Tests can then check the writer against every
+// shipped file, not against a copy of it.
 //
 // The format, as every shipped `.isd` and `.www` has it (2026-11-18 census):
-// a sequence of `<Name>` elements, each holding text, nested elements, or a
-// binary value `CDATA[<u32 length><bytes>]`. Every close tag, and nothing
-// else, is followed by CRLF; there are no attributes, declarations,
-// comments or self-closing tags. Most close as `</Name>`, but the terrain
-// chunk map closes its tags with a bare `</>` (and `Width` and `Height`
-// close both ways), so each node keeps how it closed. Anything else fails
-// the parse instead of being normalised away.
+// a sequence of `<Name>` elements. Each holds text, nested elements, or a
+// binary value `CDATA[<u32 length><bytes>]`. CRLF follows every close tag
+// and nothing else. There are no attributes, declarations, comments or
+// self-closing tags. Most tags close as `</Name>`. The terrain chunk map
+// closes its tags with a bare `</>`. `Width` and `Height` close both ways.
+// Each node therefore keeps how it closed. Anything else fails the parse.
+// The parser does not normalise it away.
 
 pub mod grids;
 pub mod objects;
@@ -362,9 +362,9 @@ impl Doc {
     }
 
     /// Copies the subtrees of `srcs` in as `parent`'s last children, in
-    /// order, in one pass over the nodes, where copying them one by one
-    /// walks them all once per copy; returns the copies. Each `src` must
-    /// stand before `parent`'s end. Ids from that end on move.
+    /// order. It walks the nodes once. Copying one by one would walk them
+    /// once per copy. It returns the copies. Each `src` must stand before
+    /// `parent`'s end. Ids from that end on move.
     pub fn append_copies(&mut self, parent: NodeId, srcs: &[NodeId]) -> Result<Vec<NodeId>> {
         let at = self.insertion_point(parent, None)?;
         let mut copies = Vec::new();
@@ -482,10 +482,11 @@ impl Doc {
         }
     }
 
-    /// Removes the subtrees of `ids` in one pass over the nodes, where
-    /// [`remove`](Self::remove) walks them all once per subtree: a save
-    /// that drops thousands of records stays linear. A node inside another
-    /// one's subtree goes with it. Ids after the first removed node move.
+    /// Removes the subtrees of `ids` in one pass over the nodes.
+    /// [`remove`](Self::remove) walks them all once per subtree. A save
+    /// that drops thousands of records stays linear this way. A node inside
+    /// another one's subtree goes with it. Ids after the first removed node
+    /// move.
     pub fn remove_all(&mut self, ids: &[NodeId]) {
         let mut spans: Vec<(u32, u32)> = (ids.iter())
             .map(|id| (id.0, self.nodes[id.0 as usize].end))

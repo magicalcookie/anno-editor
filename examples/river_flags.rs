@@ -1,5 +1,5 @@
-// Every shipped island's River records by RenderFlags: which set
-// IWF_REVERSE (8) or IWF_LAVA (4).
+// Lists every shipped island's River records by RenderFlags. Shows which
+// set IWF_REVERSE (8) or IWF_LAVA (4).
 // cargo run --release --example river_flags -- <install>
 use anno_core::game::Module;
 use anno_formats::{a7m::objects::Areas, adf::Adf, rda::Archive, vfs::Install};
@@ -43,7 +43,7 @@ fn main() -> anyhow::Result<()> {
                 .and_then(|(_, v)| v.first())
                 .map(|f| f.to_bits());
             *by_flags.entry(flags).or_default() += 1;
-            // Lava, reversed or 0x20 records: where each runs and what it holds.
+            // Lava, reversed, or 0x20: print where it runs and what it holds.
             if flags.is_some_and(|f| f & (4 | 8 | 0x20) != 0) {
                 let pts = o.path.as_ref().unwrap();
                 let (a, b) = (pts[0].p, pts[pts.len() - 1].p);

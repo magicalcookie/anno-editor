@@ -1,17 +1,20 @@
-// Owns placement editing: where a widget sits in its parent, the inspector's
-// Layout block that edits it, and the canvas overlay that draws it. The
-// game's rule, for a point p in the widget's own pixels:
+// Placement editing. This file owns where a widget sits in its parent,
+// the inspector Layout block that edits it, and the canvas overlay that
+// draws it.
+//
+// The game rule for a point p in the widget's own pixels is:
 //
 //   parent pixels = anchor(AnchorPoint, parent Size) + Position
 //                   + R(RotationAngle) · Scale ⊙ (p − PivotPoint)
 //
-// So Position is the arrow from the parent's anchor point to the widget's
-// pivot, the pivot is a point in the widget's unscaled pixels, and scale and
-// rotation happen about it. Anchor points exist only where the parent has a
-// Size (screens: 1920×1080, containers: their template's ReferenceSize);
-// in a plain group every anchor is the group's origin. The overlay draws the
-// parent's Size box with its nine anchor points, the pivot, and the
-// Position arrow between them.
+// Position is the arrow from the parent anchor point to the widget pivot.
+// The pivot is a point in the widget's unscaled pixels. Scale and
+// rotation happen about the pivot.
+// Anchor points exist only where the parent has a Size. Screens use
+// 1920×1080. Containers use their template's ReferenceSize. In a plain
+// group, every anchor is the group origin.
+// The overlay draws the parent Size box, its nine anchor points, the
+// pivot, and the Position arrow between them.
 use super::layout::anchor_offset;
 use super::{
     UiEditor,
@@ -75,8 +78,9 @@ impl Frame {
     }
 }
 
-/// Sets AnchorPoint. With `keep`, Position changes by the opposite of the
-/// anchor's move, so the widget stays where it is.
+/// Sets AnchorPoint.
+/// With `keep`, Position moves opposite to the anchor move. The widget
+/// then stays where it is.
 pub fn anchor_edits(f: &Frame, anchor: u32, keep: bool) -> Result<Vec<Edit>> {
     let Some((span, ty)) = f.anchor_span else {
         bail!("AnchorPoint is not stored for this widget");
@@ -1133,11 +1137,13 @@ mod tests {
         assert!(ui.key_down(&key("right")));
         assert_ne!(at(&ui), before, "the canvas's again");
 
-        // A click that takes the keys leaves no field typing. The binder's
-        // search stops taking keys and keeps its text (round 4: F after a
-        // graph click landed in it); a half-typed layout value is applied,
-        // as a canvas click always did; graph and timeline never both hold
-        // the keys (round 4: the graph kept a timeline click's keys).
+        // A click that takes the keys leaves no field typing.
+        // The binder search stops taking keys. It keeps its text. Round 4
+        // failed here. F after a graph click landed in the search field.
+        // A half-typed layout value applies first. A canvas click always
+        // did that.
+        // Graph and timeline never both hold the keys. Round 4 also failed
+        // here. The graph kept the keys from a timeline click.
         ui.open_binder();
         let b = ui.binder.as_mut().unwrap();
         b.search = "Bg".into();

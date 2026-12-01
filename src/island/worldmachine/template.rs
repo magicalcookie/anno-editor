@@ -1,50 +1,50 @@
-// World Machine project templates: writes `.tmd` worlds that build an
-// Anno-style island and export what the World Machine link imports (a
-// 16-bit "Height" PNG and an RGBA "Splatmap" PNG, both on every build).
+// World Machine project templates. This file writes `.tmd` worlds that build
+// an Anno-style island. Each build exports a 16-bit Height PNG, five Splatmap
+// PNGs, and a Colormap PNG for the link.
 //
-// A `.tmd` ("TMDFile2") is a tree of records: "WM", a name length byte, the
-// name, a u64 payload size and the payload, which is either data or more
-// records behind a short prefix (a count, a type tag). Nothing documents
-// the devices, so every device here is a copy of one World Machine saved
-// (`devices.tmd`: one of each; `default.tmd`: WM's New Project, for the
-// outputs and the Texture Weightmap; `empty.tmd`: an empty world), with its
-// name, position, id and parameters patched in place. Parameter values keep
-// their size, so only curves change a record's length.
+// A `.tmd` ("TMDFile2") file is a tree of records. Each record holds "WM", a
+// name-length byte, the name, a u64 payload size, and the payload. The payload
+// holds data, or more records behind a short prefix such as a count or type
+// tag. No device docs exist. Each device here copies a World Machine save.
+// Sources are `devices.tmd` (one of each), `default.tmd` (WM's New Project),
+// and `empty.tmd` (an empty world). Code patches name, position, id, and
+// parameters in place. Parameter writes keep their byte size. Only curves
+// change a record's length.
 use anyhow::{Context as _, Result, bail, ensure};
 use std::ops::Range;
 
 const DEVICES: &[u8] = include_bytes!("devices.tmd");
 const DEFAULT: &[u8] = include_bytes!("default.tmd");
 const EMPTY: &[u8] = include_bytes!("empty.tmd");
-/// One of every device the templates use, saved by World Machine through
-/// its console (`--cli`: `add <type>`, `save <path>`).
+/// One of each device the templates use. World Machine saved it through its
+/// console (`--cli`: `add <type>`, `save <path>`).
 const PROTOS: &[u8] = include_bytes!("protos.tmd");
-/// The same, later: adds Chooser, Clamp and current Blur.
+/// A later set. It adds Chooser, Clamp, and the current Blur.
 const PROTOS2: &[u8] = include_bytes!("protos2.tmd");
-/// And the colour devices: Channel Combiner, Constant, Colorizer.
+/// The colour devices: Channel Combiner, Constant, and Colorizer.
 const PROTOS3: &[u8] = include_bytes!("protos3.tmd");
 const MAGIC: &[u8] = b"TMDFile2";
 
-/// Heightfield value of sea level in every template, and the metres between
-/// 0 and 1: the link settings that turn a template's export into Anno
-/// heights (shelf at -3 m, plateaus 8-15 m, peaks 40-60 m).
+/// Sea level as a heightfield value, and metres from 0 to 1. The link uses
+/// both to turn an export into Anno heights. The shelf sits near -3 m.
+/// Plateaus sit at 8-15 m. Peaks reach 40-60 m.
 pub const SEA: f32 = 0.2;
 pub const RANGE: f32 = 100.;
-/// Scene width in metres: a Large Anno island. The importer resamples to
-/// the island's own size, so smaller islands use the same world.
+/// Scene width in metres. It matches a Large Anno island. The importer
+/// resamples to each island's size, so small islands use the same world.
 pub const SCENE: f32 = 384.;
-/// WM's internal length unit: world coordinates, generator sizes and the
-/// render extents are stored in multiples of 8 km.
+/// WM's internal length unit. World coordinates, generator sizes, and render
+/// extents use multiples of 8 km.
 const UNIT: f32 = 8000.;
-/// Centre of the scene in internal units (4 km), where WM's generators
-/// such as the radial gradient centre themselves.
+/// Scene centre in internal units (4 km). WM generators such as the radial
+/// gradient centre there.
 const CENTRE: f32 = 0.5;
 
-/// The templates' splatmap channels by role: five RGBA images of four,
-/// each image a theme, the same in every template so a channel always
-/// means one thing. 1-16 are ground channels sharing one weightmap; 17-20
-/// overlay patches (see `world`). Each game names the palette materials a
-/// role paints (`GroundNames::channels`).
+/// Splatmap channels by role. Five RGBA images hold four channels each. One
+/// image forms one theme. All templates share this layout, so a channel keeps
+/// one meaning. Channels 1-16 are ground and share one weightmap. Channels
+/// 17-20 are overlay patches. See `world`. Each game names the palette
+/// materials for a role in `GroundNames::channels`.
 pub const CHANNELS: [&str; 20] = [
     // 1 rock
     "cliff",
@@ -73,10 +73,10 @@ pub const CHANNELS: [&str; 20] = [
     "bare earth",
 ];
 
-/// The theme of each splatmap image, in order.
+/// Theme names for the splatmap images, in order.
 pub const IMAGES: [&str; 5] = ["rock", "shore", "water", "ground", "overlay"];
 
-/// The five splatmap outputs, named so they sort in channel order.
+/// Names of the five splatmap outputs. They sort in channel order.
 const SPLATMAPS: [&str; 5] = [
     "Splatmap 1",
     "Splatmap 2",
@@ -85,9 +85,9 @@ const SPLATMAPS: [&str; 5] = [
     "Splatmap 5",
 ];
 
-/// The palette material for each channel: the first file name (without
-/// its folder and region prefix) that starts with one of the game's names
-/// for the channel's role.
+/// Picks the palette material for each channel. The pick is the first file
+/// whose base name starts with a game name for that channel's role. Folder
+/// and region prefixes do not count.
 pub fn channel_materials(
     names: &anno_core::game::GroundNames,
     materials: &[(u8, String)],
@@ -101,15 +101,15 @@ pub fn channel_materials(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Template {
-    /// Wide buildable plateaus behind a cliff coast, as in Anno's concept
-    /// art: the default.
+    /// Wide buildable plateaus behind a cliff coast. This is the default.
+    /// It follows Anno's concept art.
     Plateau,
-    /// The same plateau with deep, sheltered inlets for harbours.
+    /// The plateau with deep, sheltered inlets for harbours.
     Bay,
     /// A plateau rising to a central mountain.
     Mountain,
-    /// Tiered plateaus: inland cliffs step up to higher ground, as on the
-    /// rims of Anno's concept island.
+    /// Tiered plateaus. Inland cliffs step up to high ground, as on the rims
+    /// of Anno's concept island.
     Highlands,
 }
 
@@ -133,7 +133,7 @@ impl Template {
 
 // --- records -----------------------------------------------------------------
 
-/// A record: its name, where its u64 size sits, and its payload.
+/// One record's name, size-field offset, and payload range.
 #[derive(Clone, Debug)]
 struct Rec {
     name: String,
@@ -141,7 +141,7 @@ struct Rec {
     body: Range<usize>,
 }
 
-/// The records in `b[range]`, after a prefix of up to 16 bytes.
+/// Lists records in `b[range]`. It skips a prefix of up to 16 bytes.
 fn records(b: &[u8], range: Range<usize>) -> Vec<Rec> {
     let Some(mut i) = (range.start..(range.start + 16).min(range.end))
         .find(|&k| b.get(k..k + 2) == Some(b"WM".as_slice()))
@@ -169,7 +169,7 @@ fn records(b: &[u8], range: Range<usize>) -> Vec<Rec> {
     out
 }
 
-/// The chain of records from `root` down `names`.
+/// Follows record names from `root`. Returns the chain it walks.
 fn path(b: &[u8], root: Range<usize>, names: &[&str]) -> Option<Vec<Rec>> {
     let mut chain = Vec::new();
     let mut at = root;
@@ -181,8 +181,8 @@ fn path(b: &[u8], root: Range<usize>, names: &[&str]) -> Option<Vec<Rec>> {
     Some(chain)
 }
 
-/// Replaces the payload of the last record of `chain` and fixes the sizes
-/// of every record on the way down.
+/// Replaces the last record's payload in `chain`. It then fixes each size
+/// field on the path.
 fn splice(b: &mut Vec<u8>, chain: &[Rec], payload: &[u8]) {
     let last = chain.last().expect("a path");
     let delta = payload.len() as i64 - last.body.len() as i64;
@@ -202,8 +202,8 @@ fn record(name: &str, payload: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Fritsch-Carlson slopes: a cubic through the points that never
-/// overshoots, as WM's "Monotone Cubic" curves.
+/// Fritsch-Carlson slopes for a cubic through the points. The cubic does not
+/// overshoot. WM calls this curve form "Monotone Cubic".
 fn monotone_slopes(p: &[[f64; 2]]) -> Vec<f64> {
     let n = p.len();
     if n < 2 {
@@ -238,7 +238,7 @@ fn monotone_slopes(p: &[[f64; 2]]) -> Vec<f64> {
     m
 }
 
-/// The curve through `p` with slopes `m` at `x`.
+/// Evaluates the curve through `p` with slopes `m` at `x`.
 fn hermite(p: &[[f64; 2]], m: &[f64], x: f64) -> f64 {
     let Some(i) = p.windows(2).position(|w| x <= w[1][0]) else {
         return p.last().map_or(x, |q| q[1]);
@@ -255,7 +255,7 @@ fn hermite(p: &[[f64; 2]], m: &[f64], x: f64) -> f64 {
 
 // --- devices -----------------------------------------------------------------
 
-/// One `Device2` record, whole.
+/// One whole `Device2` record, header and payload.
 #[derive(Clone)]
 struct Device(Vec<u8>);
 
@@ -276,7 +276,7 @@ impl Device {
         path(&self.0, self.root(), &full)
     }
 
-    /// The parameter `id`'s record chain, from the device root.
+    /// Finds parameter `id`. Returns its record chain from the device root.
     fn param(&self, id: &str) -> Result<Vec<Rec>> {
         let chain = self
             .inner(&["params", "ParmGroup", "parms"])
@@ -298,7 +298,8 @@ impl Device {
         bail!("{} has no parameter {id:?}", self.kind())
     }
 
-    /// Overwrites `param/val/<inner…>` with bytes of the same size.
+    /// Writes bytes at `param/val/<inner…>`. The new bytes must match the old
+    /// size. Record lengths then stay fixed.
     fn put(&mut self, param: &str, inner: &[&str], bytes: &[u8]) -> Result<()> {
         let chain = self.param(param)?;
         let mut names = vec!["val"];
@@ -327,8 +328,8 @@ impl Device {
         Ok(self)
     }
 
-    /// Bools are one byte in some devices and four in others; keep the
-    /// size the saved record has.
+    /// Writes a bool at the saved size. Some devices store one byte. Others
+    /// store four.
     fn flag(&mut self, param: &str, on: bool) -> Result<&mut Self> {
         let chain = self.param(param)?;
         let tail = path(
@@ -352,7 +353,7 @@ impl Device {
         Ok(self)
     }
 
-    /// Picks an enum entry by its label, as World Machine shows it.
+    /// Picks an enum entry by the label World Machine shows.
     fn choose(&mut self, param: &str, label: &str) -> Result<&mut Self> {
         let chain = self.param(param)?;
         let items = path(
@@ -369,14 +370,14 @@ impl Device {
         Ok(self)
     }
 
-    /// Sets a Curves device's curve: (input, output) points, 0..1, x
-    /// increasing. The device keeps the curve twice: the `curvedata`
-    /// parameter and `Contents/HeightCurve`, the copy it evaluates (with a
-    /// 512-entry table, `oldcurve`, kept for old versions).
+    /// Sets a Curves device curve from (input, output) points. Points stay in
+    /// 0..1 with rising x. The device stores the curve twice. One copy sits in
+    /// `curvedata`. The other sits in `Contents/HeightCurve` and drives the
+    /// math. A 512-entry `oldcurve` table serves old versions.
     fn curve(&mut self, points: &[[f64; 2]]) -> Result<&mut Self> {
         let slopes = monotone_slopes(points);
-        // Each point: x, y and the curve's slope there as f64, then four
-        // flag bytes and four bytes WM leaves uninitialised.
+        // Each point stores x, y, and slope as f64. Four flag bytes follow.
+        // Four more bytes stay as WM left them.
         let mut list = Vec::new();
         for (&[x, y], &m) in points.iter().zip(&slopes) {
             let mut p = Vec::with_capacity(32);
@@ -399,7 +400,7 @@ impl Device {
             ],
         ];
         for (k, root) in roots.iter().enumerate() {
-            // The parameter copy sits under its P4FULL; find it by id.
+            // The parameter copy sits under its P4FULL record. Find it by id.
             let base = if k == 0 {
                 path(&self.0, self.root(), root)
             } else {
@@ -451,14 +452,15 @@ impl Device {
         Ok(self)
     }
 
-    /// Canvas position, display name (it names the output file) and id.
+    /// Sets canvas position, display name, and id. The name also names the
+    /// output file.
     fn place(&mut self, at: [i32; 2], name: &str, id: u32) -> Result<()> {
         let basic = self.inner(&["basic"]).context("device without basic")?;
         let body = basic.last().unwrap().body.clone();
         ensure!(body.len() >= 32, "basic is {} bytes", body.len());
         let mut v = at[0].to_le_bytes().to_vec();
         v.extend(at[1].to_le_bytes());
-        // 24 bytes of name; unnamed devices keep stale memory there.
+        // The name field holds 24 bytes. Unnamed devices can hold stale bytes.
         let mut label = [0u8; 24];
         let n = name.len().min(23);
         label[..n].copy_from_slice(&name.as_bytes()[..n]);
@@ -471,7 +473,7 @@ impl Device {
     }
 }
 
-/// Every device of a saved world.
+/// Lists each device in a saved world.
 fn devices_of(world: &[u8]) -> Vec<Device> {
     let Some(chain) = path(world, MAGIC.len()..world.len(), &["DEVICEWORLD", "Devices"]) else {
         return Vec::new();
@@ -484,8 +486,9 @@ fn devices_of(world: &[u8]) -> Vec<Device> {
         .collect()
 }
 
-/// A saved device of `kind`, preferring WM's New Project (configured
-/// outputs and weightmap) over the one-of-each sample.
+/// Finds a saved device of `kind`. A named match in WM's New Project wins
+/// first. It holds set-up outputs and the weightmap. Other kinds come from
+/// the proto sets, then New Project, then `devices.tmd`.
 fn prototype(kind: &str, named: Option<&str>) -> Result<Device> {
     let default = devices_of(DEFAULT);
     let named_match = named.and_then(|n| {
@@ -507,7 +510,7 @@ fn prototype(kind: &str, named: Option<&str>) -> Result<Device> {
         .with_context(|| format!("no saved {kind} device"))
 }
 
-/// A device graph to write as a world.
+/// A device graph ready to write as a world.
 struct Graph {
     devices: Vec<Device>,
     /// (from, output port, to, input port)
@@ -517,7 +520,7 @@ struct Graph {
 impl Graph {
     fn add(&mut self, kind: &str, name: &str, at: [i32; 2]) -> Result<usize> {
         let mut d = prototype(kind, Some(name))?;
-        // Ids only need to be unique within the world.
+        // Ids need to stay unique in this world only.
         d.place(at, name, 0x200 + self.devices.len() as u32)?;
         self.devices.push(d);
         Ok(self.devices.len() - 1)
@@ -531,14 +534,13 @@ impl Graph {
         self.links.push((from, out, to, input));
     }
 
-    /// The empty world with these devices, wires and water level.
+    /// Writes the empty world with these devices, wires, and water level.
     fn write(&self, sea: f32) -> Result<Vec<u8>> {
         let mut b = EMPTY.to_vec();
-        // Scale: the scene is one island wide and the working elevation
-        // range is RANGE metres, so slopes, erosion and the export's 0..1
-        // heights are Anno's. WorldCommonData holds the highest elevation
-        // (in units) after a u32 version; both render extent copies hold
-        // (x0, y0, x1, y1).
+        // Set the scale first. The scene spans one island. The work range
+        // spans RANGE metres. Slopes, erosion, and 0..1 export heights then
+        // match Anno units. WorldCommonData stores top height in WM units
+        // after a u32 version. Both render extent copies store (x0, y0, x1, y1).
         let root = MAGIC.len()..b.len();
         let common = path(&b, root.clone(), &["DEVICEWORLD", "WorldCommonData"])
             .context("no WorldCommonData")?;
@@ -569,8 +571,8 @@ impl Graph {
             payload.extend(&d.0);
         }
         splice(&mut b, &chain, &payload);
-        // Each wire: 01, source index u16, output port, 01, target index
-        // u16, input port, 00; the list ends with 00.
+        // One wire is 01, source index u16, output port, 01, target index
+        // u16, input port, then 00. A final 00 ends the list.
         let mut links = Vec::new();
         for &(from, out, to, input) in &self.links {
             links.push(1);
@@ -584,8 +586,8 @@ impl Graph {
         let root = MAGIC.len()..b.len();
         let chain = path(&b, root, &["DEVICEWORLD", "Links"]).context("no Links")?;
         splice(&mut b, &chain, &links);
-        // Water level guide: a mode byte, then the level. Shown in the 3D
-        // view, so the sea in WM sits where the island's sea will.
+        // The water guide stores a mode byte, then the level. The 3D view
+        // shows it. WM's sea then sits at the island's sea level.
         for names in [
             &["DEVICEWORLD", "Waterlevel"][..],
             &["projectauxdata", "guideWater"][..],
@@ -604,13 +606,13 @@ impl Graph {
 
 // --- templates ---------------------------------------------------------------
 
-/// Metres as WM's internal unit, for generator sizes and erosion scale.
+/// Converts metres to WM's internal unit. Generator sizes and erosion use it.
 fn m(metres: f32) -> f32 {
     metres / UNIT
 }
 
-/// A world for `template`. `seed` varies the noise, so the same template
-/// gives a new island each time.
+/// Builds a world for `template`. `seed` shifts the noise. The same template
+/// then yields a new island per seed.
 pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
     use Template::*;
     let mut g = Graph {
@@ -621,12 +623,12 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
     let row = |r: i32| -300 + r * 90;
     let seed = |k: u32| (seed.wrapping_mul(2_654_435_761).wrapping_add(k * 7919) % 60_000) as i32;
 
-    // Outline: a radial falloff, warped by a large noise so the coast gets
-    // lobes, bays and peninsulas instead of a circle, then roughened by a
-    // smaller one.
+    // Build the outline from a radial falloff. Large noise warps it. The warp
+    // gives lobes, bays, and peninsulas in place of a circle. Small noise
+    // then roughens the coast.
     let falloff = g.add("CGRD", "Island falloff", [col(0), row(0)])?;
-    // Cone: an even slope out to the edge. Spherical steepens there and
-    // squeezes the coast profile into a cliff.
+    // Cone gives an even slope to the edge. Spherical steepens at the edge.
+    // It would squeeze the coast profile into a cliff.
     g.get(falloff).choose("type", "Cone")?.float(
         "width",
         m(match template {
@@ -641,8 +643,8 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
         .int("Seed", seed(1))?
         .choose("Style", "Basic")?;
     let warp = g.add("WARP", "Warp outline", [col(1), row(0)])?;
-    // Strength is in world units: 0.08 bends a 300 m island into lobes
-    // and a bay; 0.7 shatters it into fjords.
+    // Strength uses world units. At 0.08 a 300 m island gains lobes and a
+    // bay. At 0.7 it breaks into fjords.
     g.get(warp).float(
         "Strength",
         match template {
@@ -665,8 +667,8 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
         .float("Strength", if template == Highlands { 0.75 } else { 0.25 })?;
     g.link(warp, 0, shape, 0);
     g.link(coast, 0, shape, 1);
-    // The warp can push land to the scene's edge; a wider, unwarped
-    // falloff keeps a ring of open sea for ships around every island.
+    // The warp can push land to the scene edge. A wider plain falloff holds
+    // a ring of open sea for ships around the island.
     let border = g.add("CGRD", "Sea border", [col(1), row(2)])?;
     g.get(border)
         .choose("type", "Spherical")?
@@ -679,11 +681,11 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
     g.link(border, 0, bounded, 1);
     let shape = bounded;
 
-    // Two coast profiles over the same shape: gentle (beach, then grass
-    // rising over ~40 m to the plateau, so the interior is reachable from
-    // every gentle shore) and cliff (a step straight up from a narrow
-    // beach). A noise picks cliffs for some stretches only. Heights are
-    // SEA + metres / RANGE; the shelf sits at -3 m.
+    // Two coast profiles share one shape. The gentle profile runs from beach
+    // to grass. It rises over ~40 m to the plateau. Each gentle shore can then
+    // reach the interior. The cliff profile steps up from a narrow beach.
+    // Noise picks cliff stretches. Heights use SEA + metres / RANGE. The
+    // shelf sits at -3 m.
     let h = |metres: f64| (SEA as f64) + metres / RANGE as f64;
     let sea_floor = [[0.0, h(-18.)], [0.3, h(-12.)], [0.4, h(-3.5)]];
     let gentle = [
@@ -715,7 +717,7 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
         .float("Scale", m(130.))?
         .int("Seed", seed(6))?
         .choose("Style", "Basic")?;
-    // The share of cliff coast: noise above the threshold is cliff.
+    // Noise past this level marks cliff coast. The level sets its share.
     let cliff_from = match template {
         Highlands => 0.5,
         Plateau | Mountain => 0.58,
@@ -734,7 +736,7 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
     g.link(steep, 0, coastline, 1);
     g.link(cliffs, 0, coastline, 2);
 
-    // Rolling detail and low hills, small enough for buildable ground.
+    // Add rolling detail and low hills. Keep both low. Ground must stay buildable.
     let detail = g.add("APRL", "Ground detail", [col(4), row(1)])?;
     g.get(detail)
         .float("Scale", m(45.))?
@@ -758,9 +760,9 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
     g.link(rough, 0, rolled, 0);
     g.link(hills, 0, rolled, 1);
 
-    // A mountain range: ridged noise where a large noise is high, kept
-    // inland by the outline's interior, so it reads as a range on one side
-    // rather than a cone in the middle.
+    // Build a mountain range from ridged noise. Large noise picks its site.
+    // An inland mask keeps it off the coast. It reads as a range on one side,
+    // not as a centre cone.
     let range_noise = g.add("APRL", "Range placement", [col(4), row(4)])?;
     g.get(range_noise)
         .float("Scale", m(230.))?
@@ -809,9 +811,9 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
     g.link(rolled, 0, raised, 0);
     g.link(range, 0, raised, 1);
 
-    // Erosion carves gullies and valleys; its flow mask marks where water
-    // gathers, and the strongest flow is cut in as river channels (~2 m)
-    // that run down to the sea. Weathering then softens the cuts.
+    // Erosion carves gullies and valleys. Its flow mask marks wet paths. The
+    // code cuts the strongest flow in as river channels near 2 m deep. The
+    // channels run to the sea. Weathering then softens the cuts.
     let erosion = g.add("ERD2", "Erosion", [col(8), row(0)])?;
     g.get(erosion)
         .float("Amount", 60.)?
@@ -820,13 +822,12 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
     let channels = g.add("CURV", "River channels", [col(8), row(2)])?;
     g.get(channels)
         .curve(&[[0.0, 0.0], [0.45, 0.0], [0.8, 1.0], [1.0, 1.0]])?;
-    // Erosion's outputs count from 0: 1 is the flow mask.
+    // Erosion outputs count from 0. Output 1 is the flow mask.
     g.link(erosion, 1, channels, 0);
     let soften = g.add("BLUR", "Soften channels", [col(9), row(2)])?;
-    // Scale-independent blur measures its radius against the whole world
-    // and smears a 2 m channel into nothing; off, the radius is local.
-    // Only the strongest flow is cut (the curve above): every trickle cut
-    // sharp shatters the island into fjords.
+    // Scale-independent blur reads radius against the whole world. It smears
+    // a 2 m channel away. With it off, radius stays local. The curve above
+    // cuts strong flow only. Sharp cuts on each trickle would form fjords.
     g.get(soften)
         .float("Blur radius", 2.)?
         .flag("Scale-independant", false)?;
@@ -838,7 +839,7 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
     g.link(erosion, 0, carved, 0);
     g.link(soften, 0, carved, 1);
     let weather = g.add("EWTH", "Weathering", [col(10), row(0)])?;
-    // Less talus than WM's default: at island scale it reads as speckle.
+    // Use less talus than WM's default. At island scale it reads as speckle.
     g.get(weather).float("Talus Production", 0.25)?;
     g.link(carved, 0, weather, 0);
     let terrain = weather;
@@ -849,13 +850,12 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
         .flag("exportAlways", true)?;
     g.link(terrain, 0, height, 0);
 
-    // Colormap for the ground tint. The importer takes tint relative to the
-    // image's mean, so only the variation matters: each channel is a flat
-    // base plus or minus three masks. Wet ground (erosion's flow, blurred
-    // into a band along valleys and gullies) turns greener and darker, dry
-    // slopes warmer and lighter, and a large noise breaks up flat plains.
-    // Flow values are small away from the main channels: lift them so
-    // every gully and stream counts, then spread them into a band.
+    // Build the colormap for ground tint. The importer reads tint against the
+    // image mean. Tone shifts matter, not the flat base. Each channel starts
+    // flat. Three masks add or subtract from it. Wet ground comes from flow,
+    // blurred along valleys and gullies. It turns greener and darker. Dry
+    // slopes turn warmer and lighter. Large noise breaks flat plains. Flow
+    // runs low away from main channels. Lift it first, then blur it wide.
     let flow = g.add("CURV", "Wet ground", [col(8), row(7)])?;
     g.get(flow)
         .curve(&[[0.0, 0.0], [0.04, 0.5], [0.15, 0.9], [1.0, 1.0]])?;
@@ -865,8 +865,8 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
         .float("Blur radius", 2.)?
         .flag("Scale-independant", false)?;
     g.link(flow, 0, wet_band, 0);
-    // Slope selection has hard edges at island scale; blurred, dry ground
-    // fades in over a few metres.
+    // Slope picks have hard edges at island scale. A blur fades dry ground in
+    // over a few metres.
     let steep = g.add("SSEL", "Dry slopes", [col(8), row(8)])?;
     g.get(steep)
         .range("range", 15., 45.)?
@@ -877,8 +877,8 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
         .float("Blur radius", 1.5)?
         .flag("Scale-independant", false)?;
     g.link(steep, 0, dry_band, 0);
-    // Only land: the shelf's drop-off is steep and the flow runs on under
-    // water, which would put the tint's variation in the sea.
+    // Keep tint on land. The shelf drops fast and flow runs under water.
+    // Both would move tint shifts into the sea.
     let land = g.add("HSEL", "Land", [col(8), row(9)])?;
     g.get(land)
         .range("range", SEA + 0.003, 1.)?
@@ -900,7 +900,7 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
         .float("Scale", m(140.))?
         .int("Seed", seed(8))?
         .choose("Style", "Smooth Billowy")?;
-    // (wet, dry, patches) weights per channel; negative subtracts.
+    // Weights run as (wet, dry, patches) per channel. A negative weight subtracts.
     let channels = [
         ("Tint red", [-0.1f32, 0.1, 0.05]),
         ("Tint green", [0.06, 0.03, 0.05]),
@@ -909,7 +909,7 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
     let combine = g.add("PRCC", "Tint channels", [col(12), row(8)])?;
     for (c, (name, weights)) in channels.into_iter().enumerate() {
         let base = g.add("CHGT", name, [col(10), row(7 + c as i32)])?;
-        // Mid-range, so a few percent either way stays inside 0..1.
+        // Start mid-range. A few percent each way then stays in 0..1.
         g.get(base).float("Height", 0.5)?;
         let mut at = base;
         for (k, (source, w)) in [wet, dry, patches].into_iter().zip(weights).enumerate() {
@@ -933,11 +933,10 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
         .flag("Output File on every Build", true)?;
     g.link(combine, 0, colormap, 0);
 
-    // Splatmaps: 20 channels in five RGBA images, as retail islands use
-    // about 20 ground materials. Each channel is a mask; the weightmap
-    // favours earlier inputs where masks overlap, so specific features
-    // come first and the base grass last takes what is left. Which palette
-    // material each channel gets is `CHANNELS`.
+    // Build splatmaps as 20 channels in five RGBA images. Retail islands use
+    // near 20 ground materials. Each channel starts as a mask. The weightmap
+    // uses equal priority. Masks compete by strength. `CHANNELS` maps each
+    // channel to a palette role.
     let h = |metres: f32| SEA + metres / RANGE;
     let mut masks: Vec<usize> = Vec::new();
     let mut row_at = 12;
@@ -975,13 +974,13 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
      -> Result<usize> {
         let m = next(g, "HSEL", name)?;
         g.get(m)
-            // Height ranges outside 0..1 take World Machine down mid-build.
+            // A height range outside 0..1 crashes World Machine mid-build.
             .range("range", h(lo).clamp(0., 1.), h(hi).clamp(0., 1.))?
             .float("Falloff", falloff)?;
         g.link(terrain, 0, m, 0);
         Ok(m)
     };
-    // Soft patches of noise above `from`, for meadows and variety.
+    // Makes soft noise patches past `from`. Meadows use them for variety.
     let patch = |g: &mut Graph,
                  next: &mut dyn FnMut(&mut Graph, &str, &str) -> Result<usize>,
                  name: &str,
@@ -1000,7 +999,7 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
         g.link(n, 0, c, 0);
         Ok(c)
     };
-    // Gentle land: flat sea floor is gentle too, and must stay sea.
+    // Flat sea floor counts as gentle slope. Mask it out. It must stay sea.
     let gentle_any = slope(&mut g, &mut next, "Gentle", 0., 14., 0.3)?;
     let gentle = times(&mut g, gentle_any, land, "Gentle land")?;
     let high = band(&mut g, &mut next, "Highland", 22., 100., 0.1)?;
@@ -1011,13 +1010,11 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
         g.link(b, 0, u, 1);
         Ok(u)
     };
-    // The channels follow `CHANNELS`, whose roles come from where retail
-    // islands put each material.
+    // Channels follow `CHANNELS`. Retail islands set where each role lands.
 
-    // Image 1, rock. Cliffs on steep land, the sharpest faces apart; rock
-    // on the rocky shore, where retail puts it (mostly at or under the
-    // waterline, not inland); gravel where erosion drops scree and on the
-    // middling slopes.
+    // Image 1 holds rock. Cliffs sit on steep land. Sharp faces split off.
+    // Coastal rock hugs the shore. Retail puts it at or under the waterline,
+    // not inland. Gravel marks scree fall and mid slopes.
     let cliff = slope(&mut g, &mut next, "Cliff", 35., 90., 0.12)?;
     masks.push(times(&mut g, cliff, land, "Cliff on land")?);
     let sharp = slope(&mut g, &mut next, "Sharp cliff", 48., 90., 0.1)?;
@@ -1033,16 +1030,16 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
     let gravel = screen(&mut g, scree, mid, "Scree or slope")?;
     masks.push(times(&mut g, gravel, land, "Gravel")?);
 
-    // Image 2, shore, from the sea up: seagrass in the shallows, beach
-    // sand from the shelf to the beach (one material covers both in
-    // retail), a wet band at the waterline, dry sand just above.
+    // Image 2 holds shore bands from sea upward. Seagrass sits in shallows.
+    // Beach sand runs from shelf to beach. Retail uses one material for both.
+    // A wet band marks the waterline. Dry sand sits just above it.
     masks.push(band(&mut g, &mut next, "Seagrass", -6., -1.2, 0.02)?);
     masks.push(band(&mut g, &mut next, "Beach and shelf", -15., 0.8, 0.01)?);
     masks.push(band(&mut g, &mut next, "Waterline", -0.4, 0.4, 0.01)?);
     masks.push(band(&mut g, &mut next, "Shore sand", 0.6, 3., 0.02)?);
 
-    // Image 3, water: pebbles in the carved channels, mud on the banks, a
-    // wider damp shore along rivers, and pebble coves along the beach.
+    // Image 3 holds water edges. Pebbles line carved channels. Mud marks the
+    // banks. A wide damp shore follows rivers. Pebble coves dot the beach.
     masks.push(times(&mut g, soften, land, "River bed")?);
     let banks = next(&mut g, "CURV", "Wet banks")?;
     g.get(banks)
@@ -1065,8 +1062,8 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
     let beachy = band(&mut g, &mut next, "Cove band", -0.6, 1.5, 0.02)?;
     masks.push(times(&mut g, coves, beachy, "Pebble beach")?);
 
-    // Image 4, ground: dirt on worn ridges, dry grass on slopes, lush
-    // grass where water collects, and base grass for the rest.
+    // Image 4 holds ground cover. Dirt marks worn ridges. Dry grass marks
+    // slopes. Lush grass marks wet ground. Base grass fills the rest.
     let wear = next(&mut g, "CURV", "Worn ground")?;
     g.get(wear)
         .curve(&[[0.0, 0.0], [0.5, 0.0], [0.85, 1.0], [1.0, 1.0]])?;
@@ -1079,9 +1076,9 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
         .curve(&[[0.0, 0.0], [0.5, 0.0], [0.85, 1.0], [1.0, 1.0]])?;
     g.link(wet, 0, damp, 0);
     masks.push(times(&mut g, damp, gentle, "Lush grass")?);
-    // Base grass fills whatever the other channels leave: their union
-    // (Screen: 1 - (1 - a)(1 - b)), inverted, on land. Faint traces do not
-    // count: grass is full up to a union of 0.25 and gone by 0.6.
+    // Base grass fills land the other channels leave. Screen forms their
+    // union as 1 - (1 - a)(1 - b). Invert it. Faint traces do not count.
+    // Grass stays full to a union of 0.25 and drops by 0.6.
     let mut union = masks[0];
     for &mask in &masks[1..] {
         union = screen(&mut g, union, mask, "Union")?;
@@ -1092,8 +1089,8 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
     g.link(union, 0, rest, 0);
     masks.push(times(&mut g, rest, land, "Grass on land")?);
 
-    // Image 5, overlay patches over the ground: dry upland grass, flower
-    // meadows, marsh on flat ground just above the sea, bare earth.
+    // Image 5 holds overlay patches. They add upland grass, flower meadows,
+    // marsh on low flat ground, and bare earth.
     let mut overlays: Vec<usize> = Vec::new();
     overlays.push(times(&mut g, high, gentle, "Upland grass")?);
     let flowers = patch(&mut g, &mut next, "Flower meadow", 70., 1, 0.62)?;
@@ -1105,18 +1102,17 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
     overlays.push(times(&mut g, earth, land, "Earth")?);
     debug_assert_eq!(masks.len() + overlays.len(), CHANNELS.len());
 
-    // World Machine Basic crashes building a weightmap of more than 16
-    // inputs, so the ground's 16 channels share one (they sum to one
-    // everywhere) and the four overlay patches a second. Its fifth input,
-    // a constant, wins where no patch is, so overlays are zero there and
-    // reach about 75 % in a patch; the link adds channel weights, so
-    // overlays blend over the ground.
+    // World Machine Basic crashes on a weightmap with more than 16 inputs.
+    // Ground gets one map with 16 channels. They sum to one at each point.
+    // Overlays get a second map. Its fifth input is a constant. It wins where
+    // no patch sits. Overlays then read zero there and near 75 % in a patch.
+    // The link adds weights, so overlays blend over ground.
     let weights = g.add("NORM", "Weights", [col(12), row(16)])?;
     g.get(weights)
         .int("Number of Inputs", masks.len() as i32)?
         .choose("outputType", "Weight map (packed)")?
-        // Masks compete by strength. Favouring top inputs decays later
-        // inputs so steeply over 16 that the last never win anywhere.
+        // Masks compete by strength. A top-first rule decays later inputs so
+        // fast across 16 slots that the last ones never win.
         .choose("Priority Behavior", "Equal priority")?
         .float("Exclusion", 0.3)?;
     for (port, mask) in masks.iter().enumerate() {
@@ -1132,8 +1128,8 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
     for (port, mask) in overlays.iter().chain([&none]).enumerate() {
         g.link(*mask, 0, overlay, port as u8);
     }
-    // One image per four channels; names sort in channel order. The
-    // overlay weightmap's second image (only "none") is not exported.
+    // Export one image per four channels. Names sort in channel order. Skip
+    // the overlay map's second image. It holds the "none" channel only.
     for (k, name) in SPLATMAPS.iter().enumerate() {
         let out = g.add("PRBO", name, [col(13), row(14 + k as i32)])?;
         g.get(out)
@@ -1153,7 +1149,7 @@ pub fn world(template: Template, seed: u32) -> Result<Vec<u8>> {
 mod tests {
     use super::{MAGIC, Template, devices_of, path, records, world};
 
-    /// Parameter value bytes of `kind`'s `param` in a written world.
+    /// Reads parameter `param` bytes from the device named `name` in a world.
     fn value(b: &[u8], name: &str, param: &str, inner: &[&str]) -> Vec<u8> {
         let d = devices_of(b)
             .into_iter()
@@ -1188,7 +1184,8 @@ mod tests {
             &palette,
         );
         assert_eq!(c.len(), 5);
-        // Rock: cliff twice (no sharp cliff in this palette), rock, no gravel.
+        // Rock group: cliff fills the sharp slot too. This palette has no
+        // sharp cliff and no gravel.
         assert_eq!(c[0], [Some(2), Some(2), Some(9), None]);
         assert_eq!(c[1][1], Some(7), "beach & shelf");
         assert_eq!(c[2][0], Some(21), "river bed");
@@ -1236,7 +1233,7 @@ mod tests {
         for t in Template::ALL {
             let b = world(t, 7).unwrap();
             assert!(b.starts_with(MAGIC));
-            // The record tree spans the whole file, sizes and all.
+            // The record tree spans the full file. Size fields agree.
             let top = records(&b, MAGIC.len()..b.len());
             assert_eq!(top[0].name, "DEVICEWORLD");
             let devices = devices_of(&b);
@@ -1245,7 +1242,7 @@ mod tests {
             for k in ["CGRD", "APRL", "CURV", "ERD2", "OUTP", "NORM", "PRBO"] {
                 assert!(kinds.iter().any(|x| x == k), "{t:?} lacks {k}");
             }
-            // Wires decode back to valid device indices, ending in 00.
+            // Wires decode to valid device indices. The list ends in 00.
             let links = path(&b, MAGIC.len()..b.len(), &["DEVICEWORLD", "Links"]).unwrap();
             let l = &b[links.last().unwrap().body.clone()];
             assert_eq!(l.len() % 9, 1);
@@ -1258,14 +1255,14 @@ mod tests {
                 assert!(w[0] == 1 && w[4] == 1 && w[8] == 0);
                 assert!(from < devices.len() && to < devices.len());
             }
-            // Names reach the file names the link looks for.
+            // Output names match the file names the link searches for.
             assert_eq!(
                 value(&b, "Splatmap", "Output File on every Build", &["bool"])[0],
                 1
             );
             assert_eq!(value(&b, "Height", "exportAlways", &["bool"])[0], 1);
-            // A colormap for the link's ground tint, written on every build,
-            // from three channels.
+            // The colormap feeds ground tint. It writes on each build and
+            // takes three input channels.
             assert_eq!(
                 value(&b, "Colormap", "Output File on every Build", &["bool"])[0],
                 1
@@ -1276,7 +1273,7 @@ mod tests {
                 value(&b, "Weights", "Number of Inputs", &["int"]),
                 16i32.to_le_bytes()
             );
-            // The plateau curve holds the profile, starting in deep water.
+            // The plateau curve carries the full profile. It starts in deep water.
             let n = value(
                 &b,
                 "Gentle coast",
@@ -1285,7 +1282,7 @@ mod tests {
             );
             assert!(u32::from_le_bytes(n.try_into().unwrap()) >= 9);
         }
-        // Seeds give different worlds.
+        // A new seed gives a new world.
         assert_ne!(
             world(Template::Plateau, 1).unwrap(),
             world(Template::Plateau, 2).unwrap()
@@ -1295,7 +1292,7 @@ mod tests {
 
 #[cfg(test)]
 mod write_out {
-    // Iteration aid: writes every template to $WM_TEMPLATES_OUT.
+    // Aids hand checks. It writes each template to $WM_TEMPLATES_OUT.
     #[test]
     #[ignore]
     fn write_templates() {

@@ -1,8 +1,8 @@
-// Owns what 117's volumetric clouds are made of: the engine's noise
-// volumes and cloud type profiles (data/base/graphics/engine/clouds), an
-// ambient preset's weather map and cloud settings, and the shade the
-// weather map casts on the sun (GetCloudShadowWeathermap). The pass marches
-// what the view sees of them with clouds.wgsl.
+// What 117's volumetric clouds are made of. Owns the engine's noise
+// volumes and cloud type profiles (data/base/graphics/engine/clouds).
+// Also owns a preset's weather map and cloud settings, and the shade the
+// map casts on the sun (GetCloudShadowWeathermap). The pass marches what
+// the view sees, with clouds.wgsl.
 // Engine addresses here are Anno117.exe build 24988830 (Steam).
 use anno_formats::vfs::Install;
 use anyhow::{Context, Result, bail, ensure};
@@ -251,22 +251,22 @@ const LAYER_LOWER: f32 = 190.;
 const LAYER_THICKNESS: f32 = 180.;
 
 impl Clouds {
-    /// `map` with the clouds over it as csAddReflectedClouds puts them in
-    /// the cube the game lights and reflects with: seen from the ground,
-    /// the weather map drifted by `scroll` (`Drift::weather`), the sky
-    /// behind dimmed by what they cover and their light added. `toward` is
-    /// the light (sun or moon) and `light` its light on the ground over π
-    /// (`Baked::light`).
+    /// Returns `map` with clouds over it, as csAddReflectedClouds puts
+    /// them in the cube the game lights and reflects with. The view is
+    /// from the ground. The weather map drifts by `scroll`
+    /// (`Drift::weather`). Clouds dim the sky behind them and add their
+    /// light. `toward` points at the light (sun or moon). `light` is its
+    /// light on the ground over π (`Baked::light`).
     ///
-    /// The game marches each texel through the noise volumes; this takes
-    /// each texel's stretch of the weather map at once: its coverage gives
-    /// the share the clouds cover by the rule the cloud shadow uses
-    /// (LinearStep(0, 0.5, coverage)), lit by CloudInscattering's phase
-    /// octaves at a representative 0.6 of the light getting through to
-    /// them, plus a quarter of the sky's mean radiance. Clouds fade out
-    /// over the lowest 0.1 of the sky, where the air in front of them
-    /// (which this leaves out) swallows them. Estimates throughout; the
-    /// view's own clouds are marched in full (clouds.wgsl).
+    /// The game marches each texel through the noise volumes. This code
+    /// takes each texel's stretch of weather map at once. Coverage gives
+    /// the covered share by the cloud shadow rule:
+    /// LinearStep(0, 0.5, coverage). CloudInscattering's phase octaves
+    /// light it at a representative 0.6 of the light that gets through.
+    /// It adds a quarter of the sky's mean radiance. Clouds fade over the
+    /// lowest 0.1 of the sky. In the game the air in front swallows them
+    /// there. This code leaves that air out. These are estimates. The
+    /// view's own clouds march in full (clouds.wgsl).
     pub fn reflect(
         &self,
         map: &SkyMap,
@@ -632,16 +632,17 @@ pub const MAP_DIVISOR: u32 = 4;
 /// The uniform as clouds.wgsl's `Cloud`.
 pub type Uniform = [[f32; 4]; 19];
 
-/// The cloud shade (fs_cloud_shade): texels a side, and the least and most
-/// world units its square spans. It follows where the view looks, sized to
-/// some three times the eye's distance from there, in powers of two (4
-/// units a texel far out, down to half a unit up close; the clouds'
-/// erosion noise repeats every 106 units over 32 texels). The game marches the same per shadow
-/// cascade texel, out to its shadow distance, and takes the weather map
-/// beyond: here `Clouds::shadows` beyond the square. 0.67 ms a draw at
-/// 1024² on an RTX 4080 SUPER (gpu_bench), drawn again only as the clouds
-/// drift half a texel or the view leaves its square; a drift's redraw is
-/// spread over SHADE_SLICES frames.
+/// Cloud shade size (fs_cloud_shade): texels a side, and the least and
+/// most world units its square spans. The square follows where the view
+/// looks. Its size is about three times the eye's distance from there,
+/// in powers of two. That gives 4 units a texel far out and half a unit
+/// up close. The erosion noise repeats every 106 units over 32 texels.
+/// The game marches the same sum per shadow cascade texel, out to its
+/// shadow distance. Past that it uses the weather map. Here
+/// `Clouds::shadows` covers ground past the square. A draw takes 0.67 ms
+/// at 1024² on an RTX 4080 SUPER (gpu_bench). It redraws only when clouds
+/// drift half a texel or the view leaves the square. A drift redraw
+/// spreads over SHADE_SLICES frames.
 const SHADE_TEXELS: u32 = 1024;
 /// Frames a drift's redraw takes, a band of rows each, into the target not
 /// shown, instead of a 0.67 ms spike: at four a band over continental_overview's

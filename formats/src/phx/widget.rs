@@ -1,13 +1,12 @@
-// Widget views over a typed asset: the widget tree, per-widget properties,
-// layout geometry, and what an ImageAsset / ImageAtlasAsset points at.
-//
-// Tree model (all 733 shipped assets): widgets never contain widgets.
-// The root ContainerWidgetTemplate is a GroupTemplate whose `WidgetInstances`
-// array holds the top-level widgets; nested `Groups` hold further
-// GroupTemplates (`02 02 <id>`). A GroupInstance widget references one of
-// those by id (each GroupTemplate is referenced exactly once), and that
-// group's widgets are its children. ContainerWidgetInstance children live in
-// the referenced template asset (`Template`), not in this file.
+// Widget views over a typed asset: tree, per-widget properties, layout
+// geometry, and what ImageAsset / ImageAtlasAsset point at.
+// Tree model, from all 733 shipped assets: widgets never hold widgets.
+// The root ContainerWidgetTemplate is a GroupTemplate. Its
+// `WidgetInstances` array holds the top-level widgets. Nested `Groups`
+// hold more GroupTemplates (`02 02 <id>`). A GroupInstance points at one
+// group by id. Each group is pointed at once. Its widgets are the
+// children. ContainerWidgetInstance children live in the template asset
+// (`Template`), not in this file.
 
 use std::collections::HashMap;
 
@@ -386,11 +385,11 @@ impl Asset {
         }
     }
 
-    /// The widget tree; index 0 is the root template. Empty for assets that
-    /// are not widget templates or were not fully typed. Read again when
-    /// the asset's palettes change ([`Asset::use_palettes`], or one more
-    /// registered: ColorType values resolve through them); layout asks for
-    /// it per template and per container instance.
+    /// The widget tree. Index 0 is the root template. Empty if the asset
+    /// is not a widget template or was not fully typed. Read it again when
+    /// palettes change ([`Asset::use_palettes`], or one more registers).
+    /// ColorType values resolve through palettes, so old reads go stale.
+    /// Layout asks per template and per container instance.
     pub fn widgets(&self) -> std::sync::Arc<[Widget]> {
         let key = self.palette_key();
         let mut cached = self.widgets.read.lock().expect("widget cache");

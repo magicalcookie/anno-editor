@@ -52,6 +52,11 @@ fn instance_descriptor(backends: wgpu::Backends) -> wgpu::InstanceDescriptor {
     wgpu::InstanceDescriptor {
         backends,
         flags: flags.with_env(),
+        // `WGPU_DX12_COMPILER` and the other backends' variables too: on
+        // DX12 the default falls back to FXC without DXC at hand, and FXC
+        // fails the ground and impostor shaders (dynamically indexed
+        // local arrays in loops it then can't unroll).
+        backend_options: wgpu::BackendOptions::default().with_env(),
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     }
 }

@@ -1,5 +1,5 @@
-// The Model workspace's timeline pane in GPUI's test platform, on the 117 install
-// (see `tests::open`).
+// The Model workspace's timeline pane, in GPUI's test platform on the
+// 117 install (see `tests::open`).
 
 use super::picker::Want;
 use super::playback::Source;

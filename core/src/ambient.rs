@@ -1,6 +1,6 @@
 // Owns what an ambient preset makes of an island's light that every game
 // shares: where the sun and the moon stand, the sky baked for a moment
-// (`Baked`), the eye adaptation over it, the `Sky` each game's presets
+// (`Baked`), the tone curve over it, the `Sky` each game's presets
 // are read into by its own crate, the `SkyPass` a game draws its sky
 // and haze with, and the glow models give off at an hour.
 use gpui_editor_kit::gpu::{Curve, Pass, SkyMap};
@@ -100,8 +100,8 @@ pub trait Sky: Send + Sync + std::fmt::Debug {
     /// The sky, its light and the sun's disc at `hours`.
     fn bake(&self, hours: f32) -> Baked;
     /// Whether the bake also moves with the renderer's clock
-    /// (`gpu::clock`): clouds drifting across it, so it is baked again as
-    /// the clock runs.
+    /// (`gpu::clock`): clouds drifting across it. The renderer bakes it
+    /// again as the clock runs.
     fn drifts(&self) -> bool {
         false
     }

@@ -195,9 +195,9 @@ impl GraphView {
         self.moving = None;
     }
 
-    /// Whether the box between pane points `a` and `b` (a node, or a wire's
+    /// Whether the box between the two pane points (a node, or a wire's
     /// ends: a curve stays between its ends' columns and rows) is on the
-    /// pane, give or take a margin. Only those become elements: at the
+    /// pane, give or take a margin. Only those become elements. At the
     /// readable zoom a 381-binding template is mostly off-pane, and
     /// building its nodes was nearly all of a pan's redraw (4 ms, now
     /// 0.2 ms). Before the pane's first layout its size is not known, and

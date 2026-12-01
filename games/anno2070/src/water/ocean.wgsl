@@ -308,7 +308,9 @@ struct Step {
     // (cWaterDynamicWave2.z).
     dynamic: vec4<f32>,
     // The texels the square moved since the last step (cWaterDynamicWave1.xy,
-    // in texels); z 1 starts from still water.
+    // in texels); z 1 starts from still water. For the choppy pass, xy the
+    // texels the latest step moved it and w how far the clock has run
+    // from the step before it to the latest, in steps (`eased`).
     scroll: vec4<f32>,
     // The water info map's corner X and Z, 1 / its size; z 0 without one.
     info: vec4<f32>,
@@ -330,6 +332,8 @@ struct Step {
 @group(2) @binding(13) var d_vertex_out: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(14) var d_pixel_out: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(15) var d_clamp: sampler;
+@group(2) @binding(16) var d_state_before: texture_2d<f32>;
+@group(2) @binding(17) var d_foam_before: texture_2d<f32>;
 
 // GetWaveOffset: the great and medium waves' heights at `xz` (the map's
 // coordinates) moved by `offset`. GetWave is the same with the great
@@ -453,9 +457,20 @@ fn dynamic_info(world: vec2<f32>) -> vec4<f32> {
     textureStore(d_foam_out, id.xy, vec4<f32>(foam, 0.0, 0.0, 0.0));
 }
 
-fn stepped(p: vec2<i32>) -> f32 {
+// Texel `p` of `latest`, eased in from `before` by prep.scroll.w: the
+// coast waves step at 30 Hz (water.rs STEP_RATE), the screen faster. The
+// earlier step holds `p` where the square stood then, prep.scroll.xy on;
+// texels it never covered show the latest alone, as does a held clock (w 1).
+fn eased(latest: texture_2d<f32>, before: texture_2d<f32>, p: vec2<i32>) -> vec4<f32> {
     let q = clamp(p, vec2<i32>(0), vec2<i32>(DYNAMIC_TEXELS - 1));
-    return textureLoad(d_state, q, 0).r;
+    let now = textureLoad(latest, q, 0);
+    let o = q + vec2<i32>(prep.scroll.xy);
+    if prep.scroll.w >= 1.0 || any(o < vec2<i32>(0)) || any(o >= vec2<i32>(DYNAMIC_TEXELS)) { return now; }
+    return mix(textureLoad(before, o, 0), now, prep.scroll.w);
+}
+
+fn stepped(p: vec2<i32>) -> f32 {
+    return eased(d_state, d_state_before, p).r;
 }
 
 // ps_ChoppyWaves: the coast waves' choppy offset from their slope, strongest
@@ -466,7 +481,7 @@ fn stepped(p: vec2<i32>) -> f32 {
     if any(id.xy >= vec2<u32>(u32(DYNAMIC_TEXELS))) { return; }
     let p = vec2<i32>(id.xy);
     // RTS 1.1/512: a texel and a tenth; the nearest texel here.
-    let s00 = textureLoad(d_state, p, 0);
+    let s00 = eased(d_state, d_state_before, p);
     let p10 = stepped(p + vec2<i32>(1, 0));
     let p01 = stepped(p + vec2<i32>(0, 1));
     let p11 = stepped(p + vec2<i32>(1, 1));
@@ -480,6 +495,6 @@ fn stepped(p: vec2<i32>) -> f32 {
     var chop = (vec2<f32>(p10, p01) - r) + (vec2<f32>(p11) - r) * 0.707 - (vec2<f32>(n10, n01) - r) - (vec2<f32>(n11) - r) * 0.707;
     chop *= choppiness * (0.46 + info.b * 0.17);
     textureStore(d_vertex_out, id.xy, vec4<f32>(s00.r, s00.g, chop));
-    let foam = textureLoad(d_foam, p, 0).r;
+    let foam = eased(d_foam, d_foam_before, p).r;
     textureStore(d_pixel_out, id.xy, vec4<f32>(s00.r, foam, s00.zw - chop));
 }

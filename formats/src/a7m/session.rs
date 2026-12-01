@@ -6,8 +6,8 @@
 // Shipped islands store `GlobalAmbientName` (UTF-16), `PlayableArea`
 // (4 × i32: x0, y0, x1, y1 in metres) and `VegetationPropSetName` (8-bit,
 // no terminator); two extra-large islands add `NorthAmbientName` or
-// `SouthAmbientName`, a few celtic ones `EditorSessionGUID`. Fields this
-// type does not edit are left as stored.
+// `SouthAmbientName`, a few celtic ones `EditorSessionGUID`. This type
+// leaves fields it does not edit as stored.
 
 use anyhow::{Context, Result};
 

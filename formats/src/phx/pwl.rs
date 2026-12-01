@@ -1,9 +1,8 @@
-// Owns what the game's Phoenix sources (`data/ui/pwl`, shipped beside the
-// compiled UI) say and the compiled assets do not: enum entry names (the
-// compiled EnumAssets keep only ids, so `1505389363` is Orientation's
-// Horizontal only here), and the widget types (Button, Slider, List…),
-// components and effects with their descriptions and properties.
-// One `Sources` per install, read where its screens are, as palettes are.
+// Phoenix sources (`data/ui/pwl`) that ship beside the compiled UI.
+// They hold what compiled assets drop: enum entry names and widget types,
+// components and effects with descriptions. Compiled EnumAssets keep only
+// ids, so `1505389363` reads as Orientation's Horizontal only here.
+// One `Sources` per install, like palettes.
 use super::Guid;
 use crate::vfs::Install;
 
@@ -32,9 +31,9 @@ pub struct EnumInfo {
     pub entries: Vec<EnumEntry>,
 }
 
-/// A widget type (what a template's root behaves as: a Button takes the
-/// focus and the player's presses), a component (AlphaTween) or an effect,
-/// as its source describes it.
+/// A widget type, component or effect, as its source describes it.
+/// The widget type is what a template root acts as. A Button takes
+/// focus and presses. AlphaTween is a component.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TemplateInfo {
     guid: Guid,
@@ -127,10 +126,10 @@ fn parse_template_source(bytes: &[u8]) -> Option<TemplateInfo> {
     })
 }
 
-/// One install's Phoenix sources: its enums and its widget types,
-/// components and effects. 117 ships them and 1800 does not, so they
-/// belong to the install that read them, as palettes do (one table for the
-/// process went empty under a 117 screen whenever an 1800 one loaded).
+/// One install's Phoenix sources: enums, widget types, components, effects.
+/// 117 ships them. 1800 does not. So sources belong to one install, like
+/// palettes. A process-wide table went empty under a 117 screen when an
+/// 1800 screen loaded.
 #[derive(Debug, Default)]
 pub struct Sources {
     enums: Vec<EnumInfo>,
@@ -186,9 +185,9 @@ impl Sources {
         Some(e.entries.iter().find(|x| x.id == id)?.name.as_str())
     }
 
-    /// The name of `id` without knowing its enum: only for the hashed ids
-    /// (LayoutAlignment, Orientation, EaseType, DataViewIdentifier entries
-    /// are crc-sized) that one enum alone has. Small ids (AlignmentX's 0
+    /// Name of `id` with no enum known. Only hashed ids work here.
+    /// LayoutAlignment, Orientation, EaseType and DataViewIdentifier use
+    /// crc-sized ids that one enum alone has. Small ids (AlignmentX 0
     /// to 3) mean nothing without their enum.
     pub fn unique_entry_name(&self, id: u32) -> Option<&str> {
         // Hashed ids are crc-sized; listed ids stay far below this.
@@ -322,9 +321,9 @@ mod tests {
                 .is_some_and(|d| d.contains("starting the interpolation"))
         );
 
-        // 1800 ships none: why the sources are an install's (one table
-        // for the process went empty when an 1800 screen loaded, and a 117
-        // screen's buttons stopped grouping as buttons).
+        // 1800 ships none. That is why sources belong to one install.
+        // A process-wide table went empty when an 1800 screen loaded.
+        // Then a 117 screen's buttons stopped grouping as buttons.
         if let Some(dir) = crate::vfs::install_dir("ANNO1800_DIR") {
             let none = Sources::load(
                 &Install::open(dir, crate::vfs::Install::DATA_FIRST).unwrap(),

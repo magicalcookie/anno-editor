@@ -1,8 +1,8 @@
-// Counts the `<Clothes>` entries of every shipped cfg of 117 and 1800: their
-// fields and values, the files they name, and where they sit. With
-// CLOTH_DUMP=<dir>, also copies each such cfg and the files its cloth names
-// there, for reading by hand. The numbers in docs/cloth-format.md come from
-// here.
+// Counts the `<Clothes>` entries in every shipped cfg of 117 and 1800.
+// It counts their fields and values, the files they name, and where they
+// sit. With CLOTH_DUMP=<dir>, it also copies each such cfg there, plus
+// the files its cloth names. That copy suits reading by hand. The numbers
+// in docs/cloth-format.md come from here.
 //
 //   ANNO117_DIR=… ANNO1800_DIR=… cargo run --release -p anno-formats --example cloth_survey
 
@@ -111,7 +111,7 @@ fn all(doc: &Doc, id: Id, name: &str) -> Vec<Id> {
     out
 }
 
-// Leaf paths below one cloth entry, with value counts; list items share
+// Counts leaf values below one cloth entry, by path. List items share
 // their parent's path.
 fn walk(
     doc: &Doc,

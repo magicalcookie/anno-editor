@@ -1,8 +1,9 @@
-// Owns the Model workspace's inspector: the selected entry's placement,
-// joint, effect, animations and fields, the model's summary and adding
-// entries, the picked joint's pose, and typing into all of them. Shared
-// with the other panes: angles as the inspector shows them, and its
-// section and hint styles.
+// Owns the Model workspace's inspector. It shows the selected entry's
+// placement, joint, effect, animations and fields. With nothing selected
+// it shows the model's summary and the controls that add entries. It also
+// shows the picked joint's pose. Typing into all of these runs here. Other
+// panes share two things from this file: angles in the inspector's form,
+// and its section and hint styles.
 
 use super::{
     Field, LISTS, ModelEditor,
@@ -22,8 +23,8 @@ use gpui_editor_kit::{
     widgets::{self, Tone, Tooltip},
 };
 
-/// Degrees about X, Y and Z of a unit quaternion, turned Y, then X, then Z
-/// (yaw, pitch, roll for Y up).
+/// Gives a unit quaternion as degrees about X, Y and Z. The turns apply
+/// Y first, then X, then Z. With Y up, that reads as yaw, pitch and roll.
 pub fn euler(q: [f32; 4]) -> [f32; 3] {
     let [x, y, z, w] = q;
     let m13 = 2. * (x * z + w * y);
@@ -42,7 +43,7 @@ pub fn euler(q: [f32; 4]) -> [f32; 3] {
     [ax, ay, az].map(f32::to_degrees)
 }
 
-/// [`euler`] back to a quaternion.
+/// Turns [`euler`]'s degrees back into a quaternion.
 pub fn quaternion(degrees: [f32; 3]) -> [f32; 4] {
     let [x, y, z] = degrees.map(|d| d.to_radians() / 2.);
     let (s1, c1) = x.sin_cos();
@@ -56,7 +57,8 @@ pub fn quaternion(degrees: [f32; 3]) -> [f32; 4] {
     ]
 }
 
-/// A placement with one field changed as the inspector names it.
+/// Gives a placement with one field changed. The field uses the
+/// inspector's names.
 fn with_field(t: Transform, field: Field, v: f32) -> Transform {
     let mut t = t;
     match field {
@@ -81,11 +83,13 @@ fn field_value(t: &Transform, field: Field) -> f32 {
     }
 }
 
-/// A plain round sprite every game here ships, for new effects.
+/// A plain round sprite. Every game here ships it, so new effects can
+/// start from it.
 const NEW_EFFECT_TEXTURE: &str =
     "data/base/graphics/library/effects/shared/maps/circle_shape_03_diff.psd";
 
-/// The particle file a particle entry plays: an `.rdp`, or 2070's `.efc`.
+/// Gives the particle file a particle entry plays, when it ends in
+/// `ext`. The file is an `.rdp`, or 2070's `.efc`.
 fn particle_file(m: &ModelEditor, entry: Id, ext: &str) -> Option<String> {
     (m.model.particles.iter())
         .find(|p| p.element == entry)
@@ -93,21 +97,22 @@ fn particle_file(m: &ModelEditor, entry: Id, ext: &str) -> Option<String> {
         .filter(|f| f.ends_with(ext))
 }
 
-/// The baked effect a particle entry plays.
+/// Gives the baked effect file a particle entry plays.
 fn effect_path(m: &ModelEditor, entry: Id) -> Option<String> {
     particle_file(m, entry, ".rdp")
 }
 
-/// The 2070 emitter file a particle entry plays.
+/// Gives the 2070 emitter file a particle entry plays.
 fn efc_path(m: &ModelEditor, entry: Id) -> Option<String> {
     particle_file(m, entry, ".efc")
 }
 
-/// [`Field::Effect`] numbers from here on are [`Knob::ALL`]'s.
+/// [`Field::Effect`] numbers from here on index [`Knob::ALL`].
 const KNOBS: u8 = 32;
 
-/// Sets the effect's number `k` (see [`Field::Effect`]): 0 the frame
-/// time, 1 to 4 a material's boost, [`KNOBS`] on the emitter's.
+/// Sets effect number `k` (see [`Field::Effect`]). Numbers from
+/// [`KNOBS`] set the emitter's knobs. Of the rest, 0 sets the frame time.
+/// Any other number sets material `k - 1`'s boost.
 fn effect_number(m: &mut ModelEditor, entry: Id, k: u8, v: f32) -> anyhow::Result<()> {
     if let Some(&knob) = Knob::ALL.get(k.wrapping_sub(KNOBS) as usize) {
         return edit_emitter(m, entry, |e| knob.set(e, v));
@@ -122,9 +127,10 @@ fn effect_number(m: &mut ModelEditor, entry: Id, k: u8, v: f32) -> anyhow::Resul
     }
 }
 
-/// Changes the selected entry's emitter, one undo step: an effect made in
-/// the editor bakes again, a 2070 `.efc` writes the inspector's emitter of
-/// it into its file. 2070 takes no launch or flipbook, so those are dropped.
+/// Changes the selected entry's emitter. The change is one undo step. An
+/// editor-made effect bakes again. A 2070 `.efc` takes the inspector's
+/// emitter into its file. 2070 holds no launch or flipbook, so this drops
+/// both there.
 fn edit_emitter(
     m: &mut ModelEditor,
     entry: Id,
@@ -151,7 +157,8 @@ fn edit_emitter(
     m.set_efc_effect(&path, k, &e.effect)
 }
 
-/// A number field's action for the effect's number `k`, now at `value`.
+/// Builds a number field's action for effect number `k`. The field now
+/// holds `value`.
 fn effect_number_action(
     k: u8,
     value: f32,
@@ -194,15 +201,17 @@ pub(super) fn hint(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// What the inspector shows a field being typed into, when it is.
+/// Gives the text a field shows while the user types into it. It gives
+/// None at other times.
 fn typing(m: &ModelEditor, f: Field) -> Option<String> {
     (m.typing.as_ref())
         .filter(|e| e.field == f)
         .map(|e| e.display())
 }
 
-/// Whether an effect is the game's, which edits change everywhere it
-/// plays, and Make a copy for this model.
+/// Renders the copy row for an effect. An effect from outside the cfg's
+/// folder warns first: edits to it change it at every place the game uses
+/// it. The row then offers Make a copy for this model.
 fn copy_rows(m: &ModelEditor, entry: Id, path: &str, cx: &mut Context<Editor>) -> Div {
     let dir = m.path.rsplit_once('/').map_or("", |(d, _)| d);
     let mut out = div().flex().flex_col().gap_1();
@@ -226,7 +235,7 @@ fn copy_rows(m: &ModelEditor, entry: Id, path: &str, cx: &mut Context<Editor>) -
     )
 }
 
-/// What an effect kind draws, as the inspector says it.
+/// Says what an effect kind draws, in the inspector's words.
 fn kind_text(kind: u32) -> String {
     match kind {
         efc::PARTICLE => "Particles: an emitter of sprites".into(),
@@ -239,8 +248,9 @@ fn kind_text(kind: u32) -> String {
     }
 }
 
-/// An emitter's switches, texture and numbers. `authored` is an effect
-/// made for 117 or 1800, which also has a launch and a flipbook.
+/// Renders an emitter's switches, texture and numbers. `authored` marks
+/// an effect made for 117 or 1800. Such an effect also has a launch and a
+/// flipbook.
 fn emitter_rows(m: &ModelEditor, e: &Emitter, authored: bool, cx: &mut Context<Editor>) -> Div {
     let fx = &e.effect;
     let mut out = (div().flex().flex_col().gap_1())
@@ -528,10 +538,10 @@ impl Editor {
         self.model_scroll(body)
     }
 
-    /// The inspector with nothing selected, as the Island one heads an
-    /// island: the model's name, where it is filed, whose it is, its
-    /// file and counts folded under File & stats, problems, and adding
-    /// entries.
+    /// Renders the inspector with nothing selected. The Island inspector
+    /// heads an island the same way. It shows the model's name, where it
+    /// files, and whose it is. Its file and counts fold under File &
+    /// stats. Problems and the add controls follow.
     fn model_summary(&self, body: Div, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let m = self.model.as_ref().expect("checked by the caller");
         let name = crate::island::pretty(
@@ -568,8 +578,9 @@ impl Editor {
             .filter(|(_, _, n)| *n > 0)
             .map(|&(one, many, n)| crate::project::plural(n, one, many))
             .collect();
-        // Folded, with what it holds on its heading, as the Island
-        // inspector folds an island's file and numbers.
+        // Fold the block. Its heading still says what it holds. The
+        // Island inspector folds an island's file and numbers the same
+        // way.
         let (heading, open) = widgets::collapsible("model-file", "File & stats", false, window, cx);
         body = body.child(crate::island::fold_summary(heading, open, said.join(" · ")));
         if open {
@@ -596,9 +607,10 @@ impl Editor {
             }
         }
         body = body.child(section("Add"));
-        // 2070's effects are `.efc` emitter files, which add as its own;
-        // its lights are not read and its meshes and decals are written
-        // another way, so those stay 117's and 1800's. A prp is one mesh.
+        // 2070's effects are `.efc` emitter files. They add as entries of
+        // their own kind. This code does not read 2070's lights. It writes
+        // 2070 meshes and decals another way. So those adds stay with 117
+        // and 1800. A prp is one mesh, so it takes no mesh or decal add.
         let baked = m.doc.prefix().is_empty();
         let cfg = baked && m.doc.child(Id::ROOT, "Prop").is_none();
         let picks = [
@@ -690,8 +702,9 @@ impl Editor {
         self.model_scroll(body)
     }
 
-    /// The selected sound clip: what it plays, Looped, and the joint it
-    /// plays at, which the joint picked in the hierarchy can replace.
+    /// Renders the selected sound clip. It shows what the clip plays, its
+    /// Looped flag, and the joint it plays at. The joint picked in the
+    /// hierarchy can replace that joint.
     fn sound_section(&mut self, entry: Id, cx: &mut Context<Self>) -> Option<Div> {
         let m = self.model.as_ref()?;
         let s = m.sound_clip(entry)?;
@@ -776,9 +789,9 @@ impl Editor {
         Some(out.child(row))
     }
 
-    /// The selected particle entry's effect: what it is, whole-run changes,
-    /// each material's drawing, and for an effect made this session its
-    /// emitter.
+    /// Renders the selected particle entry's effect. It says what the
+    /// effect is. It offers whole-run changes and each material's drawing
+    /// controls. An effect made in the editor shows its emitter instead.
     fn effect_section(&mut self, entry: Id, cx: &mut Context<Self>) -> Option<Div> {
         let m = self.model.as_mut()?;
         let path = effect_path(m, entry)?;
@@ -796,7 +809,8 @@ impl Editor {
             if rdp.looped { "looped" } else { "once" },
             if edited { " · edited" } else { "" },
         )));
-        // Made in the editor: its emitter, baked again on each change.
+        // An editor-made effect shows its emitter here. Each change bakes
+        // it again.
         if let Some(e) = emitter {
             return Some(out.child(emitter_rows(m, &e, true, cx)));
         }
@@ -837,8 +851,8 @@ impl Editor {
                 .child(change("Clearer", Change::Color([1., 1., 1., 0.8]), cx))
                 .child(change("Denser", Change::Color([1., 1., 1., 1.25]), cx)),
         );
-        // At most four materials get controls: shipped effects have one to
-        // three, and a field's id is its label.
+        // Give at most four materials controls. Shipped effects have one
+        // to three. A field's id is its label, so four labels cover them.
         const BOOST: [&str; 4] = ["Boost 1", "Boost 2", "Boost 3", "Boost 4"];
         for (k, mat) in rdp.materials.iter().enumerate().take(4) {
             out = out
@@ -895,8 +909,9 @@ impl Editor {
         Some(out)
     }
 
-    /// The selected entry's 2070 `.efc`: its emitters to pick from, and the
-    /// picked one's numbers, written into the file and played baked again.
+    /// Renders the selected entry's 2070 `.efc`. It lists the emitters to
+    /// pick from. It shows the picked emitter's numbers. Edits write into
+    /// the file and play baked again.
     fn efc_section(&mut self, entry: Id, cx: &mut Context<Self>) -> Option<Div> {
         let m = self.model.as_mut()?;
         let path = efc_path(m, entry)?;
@@ -953,9 +968,9 @@ impl Editor {
         self.model_edited(cx);
     }
 
-    /// A part's animations: play one, remove one, add an rdm by path. A
-    /// sequence names them by position, so removing one shifts the ids of
-    /// those after it.
+    /// Renders a part's animations. The user can play one, remove one, or
+    /// add an rdm by path. A sequence names animations by position. So a
+    /// removal shifts the ids after it.
     fn animations_section(&mut self, entry: Id, cx: &mut Context<Self>) -> Option<Div> {
         let m = self.model.as_ref()?;
         let part = m.model.parts.iter().position(|p| p.element == entry)?;
@@ -1075,9 +1090,10 @@ impl Editor {
         Some(out)
     }
 
-    /// With a joint picked while its part plays: the joint's pose at the
-    /// playhead in its parent's space, keyed by typing or by the gizmo, and
-    /// keying, removing a key and copying the animation for this model.
+    /// Renders the pose controls for a picked joint whose part plays. It
+    /// shows the joint's pose at the playhead, in its parent's space.
+    /// Typing or the gizmo keys that pose. The section also removes a key
+    /// and copies the animation for this model.
     fn pose_section(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         let m = self.model.as_mut()?;
         let k = m.keying()?;
@@ -1242,7 +1258,8 @@ impl Editor {
             .into_any_element()
     }
 
-    /// Typing into the inspector: Enter applies, Esc drops.
+    /// Handles typing in the inspector. Enter applies the text. Esc drops
+    /// it.
     pub(crate) fn model_typing_key(
         &mut self,
         event: &KeyDownEvent,
@@ -1324,7 +1341,7 @@ impl Editor {
                 true
             }
             EditEvent::Changed => {
-                // The filter narrows the fields as it is typed.
+                // The field filter narrows the grid as the user types.
                 if t.field == Field::InspectorFilter {
                     m.field_filter = t.text.clone();
                 }

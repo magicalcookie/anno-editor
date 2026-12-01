@@ -1,5 +1,5 @@
 // Editing the island tint: the working map, painting, terrain bake, and
-// image import/export. Encoding, tiles and the save bake live in
+// image import/export. Encoding, tiles, and the save bake live in
 // `anno_formats::a7m::tint`.
 //
 // Images exchange the shader's decoded color c (0..1, 0.5 neutral), the
@@ -13,9 +13,9 @@ use anyhow::{Context as _, Result};
 use gpui_editor_kit::heightfield::{Brush, Heightfield};
 use std::path::Path;
 
-/// Level edited and previewed: 4 texels per metre. Finer shipped levels are
-/// regenerated from it on save, so an edited island loses detail below
-/// 25 cm; unedited islands keep their shipped tiles.
+/// Level edited and previewed: 4 texels per metre. Save regenerates finer
+/// shipped levels from it, so an edited island loses detail below 25 cm.
+/// Unedited islands keep their shipped tiles.
 pub const WORK_LEVEL: u32 = 3;
 /// Terrain vertex colors carry `multiplier / GAIN`; the renderer multiplies
 /// back, so tint can brighten. Shipped multipliers stay under ~2.
@@ -32,8 +32,8 @@ pub const PRESETS: [(&str, [f32; 3]); 7] = [
     ("Lush", [0.8, 1.15, 0.75]),
 ];
 
-/// The island's working tint level; missing tiles read as neutral, a
-/// missing folder (no tint shipped) as an all-neutral map.
+/// The island's working tint level. Missing tiles read as neutral. A
+/// missing folder (no tint shipped) reads as an all-neutral map.
 pub fn load(install: &Install, data_dir: &str, world: [u32; 2]) -> TintMap {
     TintMap::load(install, data_dir, WORK_LEVEL, world).unwrap_or_else(|e| {
         eprintln!("{data_dir}: tint unavailable, starting neutral: {e:#}");

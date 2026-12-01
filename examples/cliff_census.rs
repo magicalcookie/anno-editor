@@ -1,5 +1,6 @@
-// Counts the cliff and rock props (island::cliffs::is_rock's rule) shipped
-// islands of a province place, by cfg: what a region's CliffSet takes.
+// Counts cliff and rock props on a province's shipped islands, by cfg.
+// Uses island::cliffs::is_rock's rule. The count shows what a region's
+// CliffSet takes.
 // cargo run --release --example cliff_census -- <install> <path marker, e.g. /provinces/egypt/>
 use anno_core::game::Module;
 use anno_formats::{a7m::island::Island, rda::Archive, vfs::Install};

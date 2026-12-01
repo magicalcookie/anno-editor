@@ -1,12 +1,13 @@
 // The grids an island's `m_GOPManager/m_GRIDManager` holds beside its
-// terrain, and what a sculpt changes in them: gameplay heights follow the
-// terrain by the shipped rule, the submarine blocker is rebuilt around
-// what the sculpt moved, and the path blockers, which are authored, only
-// gain the cells a sculpt lifts past the height the caller names (2070's
-// buildable band, which the game reads from the gameplay heights at load,
-// so that rule is the game's: `Sculpt`). Also owns the two
-// authored inputs the editor draws: the path blockers and the
-// build-blocker polygons.
+// terrain. Also owns what a sculpt changes in them, and the two authored
+// inputs the editor draws: path blockers and build-blocker polygons.
+//
+// On a sculpt, gameplay heights follow the terrain by the shipped rule.
+// The submarine blocker rebuilds around what moved. Path blockers are
+// authored. They only gain cells a sculpt lifts past the height the
+// caller names in `Sculpt`. That height is 2070's buildable band. The
+// game reads the band from gameplay heights at load, so the rule is the
+// game's.
 // Engine addresses here are Anno5.exe build 11514956 (Steam).
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -285,15 +286,15 @@ pub(super) fn sculpted(
 }
 
 // The submarine blocker after a sculpt, or `None` if it keeps its bits.
-// The game rebuilds it only when its stored height and radius differ from
-// its own (0x140B9D780), and on all 380 shipped files they match, so the
-// stored grid is what plays. The rule: a cell is blocked when a cell whose
+// The game rebuilds it only when its stored height and radius differ
+// from its own (0x140B9D780). On all 380 shipped files they match, so the
+// stored grid is what plays. Rule: a cell blocks when a cell whose
 // corners average at or above `SubmarineLevelHeight` (-24 m) lies within
-// `SubmarineIslandBlockerRadius` (4 m) of it, as a square. It is exact on
-// 224 of 380 islands and off on 2.8% of blocked cells elsewhere; "at or
-// above" misses 3,042 fewer shipped bits than "above". So only the cells
-// within the radius of one whose side of the level changed are rebuilt,
-// and the rest carry.
+// `SubmarineIslandBlockerRadius` (4 m), as a square. The rule is exact
+// on 224 of 380 islands. Elsewhere it is off on 2.8% of blocked cells.
+// "At or above" misses 3,042 fewer shipped bits than "above". So this
+// rebuilds only cells within the radius of a cell that crossed the
+// level. The rest carry.
 fn submarine(
     doc: &Doc,
     layer: NodeId,

@@ -1,6 +1,5 @@
-// Owns the window: workspaces and their dock layouts, menus, the status bar,
-// keyboard routing, and the open install and mod project shared by every
-// workspace.
+// The main window. It holds workspaces and dock layouts, menus, the status
+// bar, and key routing. It also holds the open install and mod project.
 use crate::games::GameExt;
 use crate::{
     browser::Browser, island::IslandEditor, map::MapEditor, model::ModelEditor, project::Project,
@@ -18,7 +17,7 @@ use gpui_editor_kit::{
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc};
 
-/// Project islands and recent projects listed in the File menu; more
+/// Caps for project islands and recent projects in the File menu. More rows
 /// would push the menu off a laptop screen.
 const MENU_ISLANDS: usize = 8;
 const MENU_RECENT: usize = 6;
@@ -123,8 +122,8 @@ impl Workspace {
         }
     }
 
-    /// Names its saved layout file: stays put when a label changes, so a
-    /// renamed workspace keeps the layout users arranged.
+    /// Key for the saved layout file. It stays fixed when a label changes. A
+    /// renamed workspace then keeps the layout a user set up.
     fn key(self) -> &'static str {
         match self {
             Self::Project => "project",
@@ -139,8 +138,8 @@ impl Workspace {
     fn layout(self) -> Layout<Pane> {
         let browser = || Layout::tabs(vec![Pane::Browser], Pane::Browser);
         match self {
-            // One page at a time: the overview reads top to bottom, and the
-            // model grid wants the width.
+            // Show one page at a time. The overview reads top to bottom. The
+            // model grid needs the full width.
             Self::Project => Layout::tabs(
                 vec![
                     Pane::ProjectOverview,
@@ -149,10 +148,10 @@ impl Workspace {
                 ],
                 Pane::ProjectOverview,
             ),
-            // A wide sidebar, as file browsers are: at half the window the
-            // tree's short rows left most of it empty and the preview
-            // lost the width a texture wants. List's Folder column cuts
-            // names from the start to fit. The split drags.
+            // Use a wide sidebar, as file browsers do. At half-window width the
+            // tree rows left most space empty. The preview lost width a texture
+            // needs. The List Folder column trims names from the start. The
+            // split still drags.
             Self::Assets => Layout::split(
                 Axis::Horizontal,
                 0.35,
@@ -174,11 +173,11 @@ impl Workspace {
                 Layout::split(
                     Axis::Horizontal,
                     0.8,
-                    // The island gets most of the height; the Library two
-                    // whole rows of cards, so picking a model to place is not
-                    // a scroll through nine at a time (at 0.72 a second row
-                    // showed cut through its pictures, which read as a layout
-                    // bug; at 0.78 only one row showed). Its divider drags.
+                    // The island gets most of the height. The Library gets two
+                    // full card rows. A model pick then needs no scroll through
+                    // nine cards at a time. At 0.72 the second row cut through
+                    // its pictures. That read as a layout bug. At 0.78 one row
+                    // showed. The divider drags.
                     Layout::split(
                         Axis::Vertical,
                         0.615,
@@ -191,9 +190,9 @@ impl Workspace {
                     Layout::tabs(vec![Pane::IslandInspector], Pane::IslandInspector),
                 ),
             ),
-            // The slot list narrow on the left, the map the rest but the
-            // Inspector, whose island dropdown and Islands tab want the
-            // width of an island name and its size.
+            // Keep the slot list narrow on the left. The map takes the centre.
+            // The Inspector takes the right. Its island dropdown and Islands
+            // tab need room for an island name plus its size.
             Self::Map => Layout::split(
                 Axis::Horizontal,
                 0.17,
@@ -208,10 +207,9 @@ impl Workspace {
                     ),
                 ),
             ),
-            // The Models list and the hierarchy narrow on the left, as the
-            // Islands list and the island's hierarchy are; the inspector on
-            // the right wide enough for a material's field names, the
-            // timeline under the view.
+            // Models and hierarchy sit narrow on the left, as Islands does.
+            // The inspector sits wide on the right. Material field names need
+            // that width. The timeline sits under the view.
             Self::Model => Layout::split(
                 Axis::Horizontal,
                 0.18,
@@ -271,7 +269,7 @@ enum Menu {
     Project,
 }
 
-/// Where the editor goes once unsaved edits are saved or dropped.
+/// Next step after unsaved edits save or drop.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Leave {
     Game,
@@ -294,7 +292,7 @@ pub enum Leave {
     Quit,
 }
 
-/// One of the open documents, each workspace's own.
+/// One open document kind. Each workspace owns one kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Doc {
     Island,
@@ -304,8 +302,8 @@ pub enum Doc {
 }
 
 impl Leave {
-    /// The one document going there replaces; None when it leaves them
-    /// all: another game or project, or quitting.
+    /// Document this leave replaces. `None` means it leaves all documents.
+    /// A game switch, project switch, and quit take that path.
     pub fn replaces(&self) -> Option<Doc> {
         match self {
             Leave::NewIsland | Leave::Island(_) => Some(Doc::Island),
@@ -316,8 +314,8 @@ impl Leave {
         }
     }
 
-    /// The ask's title, what is about to happen ("Save them before …"),
-    /// and the save button's words.
+    /// Text for the unsaved-edits dialog. It gives the title, the action in
+    /// "Save them before …" form, and the save button label.
     pub(crate) fn words(&self) -> (&'static str, &'static str, &'static str) {
         match self {
             Leave::Game => ("Switch game?", "switching game", "Save and switch"),
@@ -354,7 +352,7 @@ impl Leave {
     }
 }
 
-/// The ask's buttons.
+/// Answer from the unsaved-edits dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
     Cancel,
@@ -362,17 +360,17 @@ pub enum Answer {
     Save,
 }
 
-/// What a save did, for whatever waits on it (Save and quit, Save and
-/// open).
+/// Result of a save, for code that waits on it. Save-and-quit and save-and-
+/// open read this value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Saved {
-    /// Every edited document is in the mod folder; a warning may say what
-    /// the game can't use yet.
+    /// Each edited document now sits in the mod folder. A warning may still
+    /// name a part the game cannot use yet.
     Written,
-    /// A shipped map waits for the answer to how it saves; the rest is
-    /// written.
+    /// One shipped map still waits for its save choice. All other documents
+    /// saved.
     Waiting,
-    /// Something wasn't written; the status bar says what.
+    /// A write failed. The status bar states the cause.
     Failed,
 }
 
@@ -393,15 +391,15 @@ pub struct Editor {
     pub undeclared: Vec<crate::project::Undeclared>,
     pub browser: Browser,
     pub island: Option<IslandEditor>,
-    /// The last frame each island view drew before the island closed for
-    /// another one, shown while that one loads and under it until its own
-    /// first frame: the empty state flashed between them otherwise.
+    /// Last frame from each island view before a switch. It stays on screen
+    /// as the next island loads. It also stays under that island until its
+    /// first frame lands. The empty state flashed in the gap before this.
     pub island_stills: [Option<gpui_editor_kit::gpu::Still>; 2],
     /// The map layout open in the Map workspace.
     pub map: Option<MapEditor>,
     /// The Map workspace's dialog, while one is open.
     pub map_dialog: Option<crate::map::panels::Dialog>,
-    /// The game's shipped layouts, listed once for Open and New map.
+    /// The game's shipped maps. Open and New map share this one list.
     pub shipped_maps: Option<Arc<Vec<anno_core::map::ShippedMap>>>,
     pub shipped_maps_loading: bool,
     pub ui: Option<UiEditor>,
@@ -415,15 +413,15 @@ pub struct Editor {
     pub model_picker: Option<crate::model::picker::Picker>,
     /// The sounds models' sequences play, across models.
     pub model_sound: crate::model::sound::Sound,
-    /// Models opened this session, newest first: Open model lists them
-    /// first and Back goes to the one before. Not kept across sessions.
+    /// Models opened in this session, newest first. Open model lists them
+    /// first. Back moves to the prior one. The list does not persist.
     pub model_recent: Vec<String>,
     /// The Model workspace's Models list.
     pub model_list: crate::model::list::List,
     /// The UI files pane: index of every compiled UI asset and its search.
     pub ui_find: crate::ui::files::Find,
-    /// The screen that last failed to open, named on the empty canvas
-    /// until another opens.
+    /// Last screen that failed to open. The empty canvas names it until a
+    /// new screen opens.
     pub ui_failed: Option<String>,
     /// The last copied widget; pastes into any open UI asset.
     pub ui_clipboard: Option<anno_formats::phx::WidgetCopy>,
@@ -433,18 +431,18 @@ pub struct Editor {
     pub(crate) docks: [Dock<Pane>; 6],
     /// Each pane's view, made on first render; see `PaneView`.
     pane_views: Vec<(Pane, Entity<PaneView>)>,
-    /// Read by every render, so notifying it redraws the window while
-    /// every pane stays cached; see `camera_moved`.
+    /// Frame tick source. Each render reads it. A notice here redraws the
+    /// window and keeps panes cached. See `camera_moved`.
     ticker: Entity<FrameTick>,
-    /// Everything but the viewport readouts, cached (see `Shell`); made at
-    /// the first render.
+    /// Cached window shell. It holds all but the viewport readouts. Code
+    /// builds it on first render. See `Shell`.
     shell: Option<Entity<Shell>>,
-    /// The window title as last set: setting it is an X11 request.
+    /// Last window title set. A title write costs an X11 request.
     title: String,
-    /// `ANNO_EDITOR_BENCH=SECONDS`: orbit the first view once the island
-    /// has loaded, print frame times every second, then quit.
-    /// `ANNO_EDITOR_UI_BENCH=SECONDS`: pan the UI canvas a pixel each frame
-    /// instead, once a UI file is open.
+    /// Bench state from `ANNO_EDITOR_BENCH=SECONDS`. It orbits the first view
+    /// after load, prints frame times each second, then quits. With
+    /// `ANNO_EDITOR_UI_BENCH=SECONDS`, it pans the UI canvas one pixel per
+    /// frame once a UI file opens.
     bench: Option<Bench>,
     /// When the viewport readouts last redrew during camera moves, and
     /// whether a redraw is scheduled (see `refresh_readouts`).
@@ -528,9 +526,9 @@ pub struct SwitchGame;
 impl EventEmitter<SwitchGame> for Editor {}
 
 impl Editor {
-    /// The editor for `game`, keeping its layouts, recent projects and
-    /// indexes in `config` (`platform::config_dir`; window tests pass a
-    /// folder of their own).
+    /// Builds the editor for this project. It stores layouts, recent projects,
+    /// and indexes in `config`. That path is `platform::config_dir`. Window
+    /// tests pass a folder of their own.
     pub fn new(
         project: Project,
         config: PathBuf,
@@ -546,7 +544,8 @@ impl Editor {
             let path = config.join(format!("layout-{}.json", w.key()));
             let (mut dock, error) = Dock::persistent(path, w.layout());
             errors.extend(error);
-            // A layout saved before panes were added would hide them for good.
+            // Reset old layouts that lack new panes. A saved layout from before
+            // a pane existed would hide that pane for good.
             let default = w.layout();
             if Pane::ALL
                 .iter()
@@ -648,16 +647,17 @@ impl Editor {
         }
         crate::project::remember(&config, &editor.project.folder());
         editor.open_install(install, open, cx);
-        // Coming back from the file manager is when a mod was dropped into
-        // the mods folder: rescan then, so no screen needs a Rescan button.
+        // Rescan mods when the window gains focus. A user often returns from
+        // a file manager after a drop into the mods folder. No screen then
+        // needs a Rescan button.
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.rescan_mods_on_return(cx);
             }
         })
         .detach();
-        // World Machine links re-import when their export changes; checking
-        // a folder's file times once a second costs nothing noticeable.
+        // Poll World Machine exports each second. A file-time check costs
+        // little. A changed export can then re-import at once.
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -669,10 +669,9 @@ impl Editor {
             }
         })
         .detach();
-        // The close button asks like Ctrl Q (round 12: it dropped a
-        // session's edits); a clean editor lets the window close, which
-        // quits. Once the editor is gone (back at the game picker) nothing
-        // is left to lose.
+        // The close button asks as Ctrl Q does. Round 12 dropped session
+        // edits on close. A clean editor lets the window close. That quits
+        // the app. With the editor gone at the game picker, no edits remain.
         let this = cx.entity().downgrade();
         window.on_window_should_close(cx, move |_, cx| {
             this.update(cx, |this, cx| {
@@ -706,10 +705,10 @@ impl Editor {
             || self.model_picker.is_some()
     }
 
-    /// Runs `then` once the pointer has rested on the row `key` for a
-    /// moment, unless it left first. Hover previews switch through this:
-    /// at once, a pointer crossing other rows on its way to the preview's
-    /// Open button swapped the preview, and Open took the wrong row.
+    /// Runs `then` after the pointer rests on row `key` for a short dwell.
+    /// It skips the run if the pointer leaves first. Hover previews use this
+    /// gate. A fast switch let the pointer cross rows on its way to Open.
+    /// The preview changed mid-trip. Open then took the wrong row.
     pub(crate) fn after_dwell(
         &mut self,
         key: String,
@@ -739,17 +738,16 @@ impl Editor {
         .detach();
     }
 
-    /// The status bar's message and whether it is an error. A message about
-    /// another workspace would read as this one's, so it shows only there.
+    /// Status bar text and its error flag. A message from a different workspace
+    /// would read as local news here. It shows in its own workspace only.
     pub(crate) fn status_line(&self) -> (String, bool) {
         if self.status_in != self.workspace {
             return (String::new(), false);
         }
-        // An "Opened …" note is news for a few seconds, then reads as a
-        // stale log line. An error is about the try that failed: it goes
-        // with the tool it was said under, and after a few seconds; left
-        // up, a Place complaint stood red under Select and under the New
-        // island dialog, reading as a fault that would not clear.
+        // An "Opened …" note is news for a few seconds. Then it reads as a
+        // stale log line. An error belongs to the failed try. It fades with
+        // its tool, and after a few seconds. Left up, a Place error stayed
+        // red under Select and the New island dialog. It read as a live fault.
         let opened = self.status.starts_with("Opened ");
         let stale = (opened && self.status_at.elapsed().as_secs() >= 6)
             || (self.error
@@ -781,8 +779,8 @@ impl Editor {
         }
     }
 
-    /// Indexes the install off the UI thread: every archive's header
-    /// tables, a few hundredths of a second warm, longer from a cold disk.
+    /// Starts install indexing off the UI thread. It reads each archive header
+    /// table. A warm run takes a few hundredths of a second. A cold disk takes longer.
     fn open_install(&mut self, dir: Option<PathBuf>, open: Option<String>, cx: &mut Context<Self>) {
         let game = self.game;
         let Some(dir) = dir.or_else(|| game.locate()) else {
@@ -892,7 +890,7 @@ impl Editor {
         .detach();
     }
 
-    /// Opens a virtual path in the workspace that edits it, or previews it.
+    /// Opens a virtual path in its editing workspace. It falls back to a preview.
     pub fn open_path(&mut self, path: &str, cx: &mut Context<Self>) {
         let lower = path.to_ascii_lowercase();
         // The file's kind names its editor; a game without that capability
@@ -1234,10 +1232,10 @@ impl Editor {
         );
     }
 
-    /// The islands and map layouts that can't leave the editor (level 5)
-    /// and why, as one line: the project's islands as their last save
-    /// found them, and the open island as it stands, since Install copies what was saved but a
-    /// dirty island is about to be. None when nothing blocks.
+    /// Names islands and map layouts blocked at level 5, in one line. Stored
+    /// islands use state from their last save. The open island uses live state.
+    /// Install copies saved files, but a dirty island will save in that state.
+    /// `None` means no blocker.
     pub(crate) fn broken_islands(&self) -> Option<String> {
         let open = (self.island.as_ref().zip(self.install.as_deref())).map(|(island, install)| {
             (island.path.clone(), island.validate(install, &self.project))
@@ -1260,9 +1258,9 @@ impl Editor {
         (!named.is_empty()).then(|| named.join(". "))
     }
 
-    /// Writes the project and copies it into the game off the UI thread:
-    /// a first install of an 1800 project copies gigabytes across drives.
-    /// `done` words the message once the copy has landed.
+    /// Writes the project and copies it into the game off the UI thread. A
+    /// first 1800 install can copy gigabytes across drives. `done` builds the
+    /// message shown when the copy lands.
     pub(crate) fn install_project(
         &mut self,
         done: impl FnOnce(&std::path::Path) -> String + 'static,
@@ -2465,13 +2463,13 @@ impl DockHost for Editor {
     }
 }
 
-/// One dock pane as its own view, so GPUI reuses its last layout and paint
-/// until it is notified. Each pane observes the editor (GPUI does not
-/// invalidate cached views for what they read), so notifying the editor
-/// redraws every pane; camera moves notify only the viewports
-/// (`Editor::notify_viewports`) and the UI canvas's hover, pan and zoom
-/// only it (`Editor::notify_pane`), and the rest of the window stays as
-/// drawn (the vendored GPUI keeps nested cached views, see its PATCH.md).
+/// One dock pane as its own view. GPUI can then reuse its last layout and
+/// paint until a notice lands. Each pane watches the editor. GPUI does not
+/// clear cached views when read state changes. An editor notice redraws each
+/// pane. Camera moves notice viewports only, through
+/// `Editor::notify_viewports`. UI canvas hover, pan, and zoom notice that
+/// pane only, through `Editor::notify_pane`. The rest of the window stays as
+/// drawn. Vendored GPUI keeps nested cached views. See its PATCH.md.
 pub struct PaneView {
     editor: WeakEntity<Editor>,
     pane: Pane,
@@ -2769,12 +2767,11 @@ impl Editor {
 }
 
 impl Editor {
-    /// A camera move or hover in island view `view`. The viewport canvases
-    /// draw as GPUI presents, so when the pane paints nothing that follows
-    /// the camera itself, presenting the last frame again is all it takes:
-    /// no element of the window is laid out or painted, which reusing the
-    /// cached panes still cost 1.1 ms a frame. Otherwise the viewports
-    /// paint again.
+    /// Handles a camera move or hover in island view `view`. Viewport canvases
+    /// draw as GPUI presents frames. If no pane content tracks the camera, a
+    /// re-present of the last frame is enough. No window element lays out or
+    /// paints. Cached pane reuse still cost 1.1 ms per frame on that path. In
+    /// other cases the viewports repaint.
     pub fn camera_moved(&mut self, view: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.island.as_ref().is_some_and(|i| i.sync_camera(view)) {
             window.request_present();
@@ -2784,13 +2781,13 @@ impl Editor {
         }
     }
 
-    /// One readout redraw later, and another after that while the viewport
-    /// is still presenting on its own. Notifies the ticker, which this root
-    /// reads, so the cached shell is not rebuilt.
+    /// Arms one readout redraw. It arms the next one while the viewport still
+    /// presents on its own. It notices the ticker this root reads. The cached
+    /// shell then stays built.
     ///
-    /// Every redraw is a frame of its own, presented whatever the
-    /// viewport's idle cap: at 10 a second they took a capped resting view
-    /// from 15 frames a second to 20. Under a cap they follow once a second.
+    /// Each redraw is a frame of its own. It presents past the viewport idle
+    /// cap. At 10 per second, redraws took a capped rest view from 15 frames
+    /// per second to 20. Under a cap, redraws run once per second.
     fn arm_readout(&mut self, cx: &mut Context<Self>) {
         if std::mem::replace(&mut self.readouts_due, true) {
             return;
@@ -2812,9 +2809,9 @@ impl Editor {
         .detach();
     }
 
-    /// Redraws the viewport readouts (cursor, frame times) at most every
-    /// 100 ms while the camera moves, and once more after it stops, so they
-    /// settle on the last values.
+    /// Redraws viewport readouts for cursor and frame times. It caps redraws
+    /// at one per 100 ms as the camera moves. One last redraw runs after the
+    /// move stops, so values settle.
     fn refresh_readouts(&mut self, cx: &mut Context<Self>) {
         const EVERY: std::time::Duration = std::time::Duration::from_millis(100);
         if self.readouts_at.is_none_or(|at| at.elapsed() >= EVERY) {
@@ -3007,11 +3004,11 @@ impl Editor {
     }
 }
 
-// The root renders every frame a camera tick draws, for the viewport
-// readouts (cursor, frame times); the rest of the window is a cached
-// `Shell`, so those frames lay out and paint only the readouts. Rebuilding
-// the menu bar, dock and status bar on every tick cost about 0.3 ms of build
-// and more of GPUI's layout.
+// The root renders on each camera tick for viewport readouts. Those hold the
+// cursor and frame times. The rest of the window sits in a cached `Shell`.
+// Tick frames then lay out and paint readouts only. A full rebuild of the menu
+// bar, dock, and status bar cost near 0.3 ms of build time per tick. GPUI
+// layout cost more on top.
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = gpui_editor_kit::profile::span("editor render");
@@ -3019,6 +3016,10 @@ impl Render for Editor {
         self.ticker.read(cx);
         if let Some(island) = &self.island {
             island.mark_frame();
+            // The foreground runs it once this frame's callback returns:
+            // laid out, painted, drawn and presented.
+            let done = island.frame_done();
+            cx.spawn(async move |_, _| done()).detach();
         }
         self.drain_messages();
         let dirty = self.unsaved();
@@ -3077,9 +3078,9 @@ impl Render for Editor {
     }
 }
 
-/// The window but the viewport readouts, as one cached view: reused while
-/// only the camera moves, drawn again whenever the editor notifies (it
-/// observes it, as `PaneView` does).
+/// The full window minus viewport readouts, as one cached view. It reuses
+/// while only the camera moves. It redraws when the editor sends a notice.
+/// The shell watches the editor, as `PaneView` does.
 pub struct Shell {
     editor: WeakEntity<Editor>,
 }
@@ -3093,10 +3094,10 @@ impl Render for Shell {
 }
 
 impl Editor {
-    /// Matches the island's bottom pane to the tool when it changes: the
-    /// Library for placing, Ground material for painting, and folded to
-    /// its tabs otherwise, so sculpting gets the viewport's full height. A
-    /// tab click unfolds it until the next tool change.
+    /// Matches the island bottom pane to the active tool. Place shows the
+    /// Library. Paint shows Ground material. Other tools fold the pane to its
+    /// tabs. Sculpting then gets full viewport height. A tab click unfolds the
+    /// pane until the next tool change.
     fn sync_island_dock(&mut self) {
         use crate::island::Tool;
         let Some(tool) = self.island.as_ref().map(|i| i.tool) else {
@@ -3131,8 +3132,8 @@ impl Editor {
         }
     }
 
-    /// The UI workspace's timeline and bindings fold while no screen is
-    /// open: nothing to animate or bind yet.
+    /// Folds UI timeline and bindings while no screen is open. There is no
+    /// screen to animate or bind yet.
     fn sync_ui_dock(&mut self) {
         let open = self.ui.is_some();
         // Only when a screen opens or closes, so a fold by hand stays.
@@ -3598,7 +3599,7 @@ impl Editor {
         root.into_any_element()
     }
 
-    /// An open document has edits not yet in the mod folder.
+    /// Reports if any open document holds edits outside the mod folder.
     pub fn unsaved(&self) -> bool {
         self.pending_save
             || self.island.as_ref().is_some_and(|i| i.dirty())
@@ -3607,8 +3608,8 @@ impl Editor {
             || self.model.as_ref().is_some_and(|m| m.dirty())
     }
 
-    /// The documents with edits not yet in the mod folder, by name: the
-    /// one `only` names, or all of them.
+    /// Names documents with edits outside the mod folder. `only` limits the
+    /// list to one document kind. `None` lists all of them.
     pub fn unsaved_names(&self, only: Option<Doc>) -> Vec<String> {
         let wants = |d: Doc| only.is_none_or(|o| o == d);
         let mut out = Vec::new();
@@ -3636,11 +3637,11 @@ impl Editor {
         out
     }
 
-    /// Opens, starts or closes a document, switches game or project, or
-    /// quits, asking first when edits would be lost: only the replaced
-    /// document's, or every one's when leaving them all. A half-typed value
-    /// counts as an edit: it is applied first, from the menu as from the
-    /// shortcut, and one its field refuses stops here.
+    /// Runs a leave action. It can open, start, or close a document. It can
+    /// switch game or project, or quit. It asks first when edits would drop.
+    /// The ask covers the replaced document, or all documents on a full leave.
+    /// A typed value counts as an edit. Code applies it first, from menu and
+    /// shortcut alike. A value the field rejects stops the leave.
     pub fn leave(&mut self, to: Leave, cx: &mut Context<Self>) {
         if let Err(e) = self.end_typing() {
             return self.message(e, true);
@@ -3661,7 +3662,8 @@ impl Editor {
         }
     }
 
-    /// `to` opens the document already open: shows it, edits and all.
+    /// Reports if `to` names the open document. In that case the editor shows
+    /// it as-is, with its edits.
     fn show_open(&mut self, to: &Leave) -> bool {
         let workspace = match to {
             Leave::Island(p) if self.island.as_ref().is_some_and(|i| i.path == *p) => {
@@ -3678,10 +3680,10 @@ impl Editor {
         true
     }
 
-    /// Goes where `to` says, the edits saved or not to be kept.
-    /// `discarded`: the modder chose Discard, so a load finishing
-    /// replaces the edited document; otherwise one edited while it loaded
-    /// asks again.
+    /// Runs the move named by `to`, with edits saved or set to drop.
+    /// `discarded` means the user picked Discard. A load that ends then
+    /// replaces the edited document. Without that flag, an edit made as the
+    /// load ran asks again.
     pub(crate) fn go(&mut self, to: Leave, discarded: bool, cx: &mut Context<Self>) {
         match to {
             Leave::Game => cx.emit(SwitchGame),
@@ -3697,9 +3699,9 @@ impl Editor {
         }
     }
 
-    /// The ask's answer. Discard leaves the document in place until what
-    /// replaces it is there: a cancelled wizard or a failed load keeps it,
-    /// edits and all.
+    /// Handles the answer to the unsaved-edits dialog. Discard keeps the old
+    /// document in place until its replacement lands. A cancelled wizard or a
+    /// failed load keeps it, edits and all.
     pub fn answer_leave(&mut self, answer: Answer, cx: &mut Context<Self>) {
         let Some(to) = self.leaving.take() else {
             return;
@@ -3711,8 +3713,8 @@ impl Editor {
         }
     }
 
-    /// Save, then go once everything is written: at once, or after the
-    /// shipped-map question is answered. A failed save goes nowhere.
+    /// Saves, then runs `to` after the write lands. A shipped-map choice can
+    /// delay that move. A failed save cancels the move.
     pub(crate) fn save_then(&mut self, to: Leave, cx: &mut Context<Self>) {
         match self.save() {
             Saved::Written => self.go(to, false, cx),
@@ -3726,16 +3728,15 @@ impl Editor {
     }
 }
 
-/// A centered hint for panes with nothing to show yet.
+/// Builds a centred empty-state hint for a pane with no content yet.
 // TODO(alex): fold into `widgets::empty_state(..).into_any_element()` at the
 // call sites; src/ui has uncommitted work from another session right now.
 pub fn empty_pane(text: impl Into<SharedString>) -> AnyElement {
     widgets::empty_state(text).into_any_element()
 }
 
-/// A side pane with nothing to show yet: one quiet line at its top
-/// saying what it will hold, while the main pane carries the big empty
-/// state and its buttons.
+/// Builds an empty side-pane note. One quiet line at the top states what the
+/// pane will hold. The main pane keeps the large empty state and its buttons.
 pub fn pane_note(text: &'static str) -> AnyElement {
     // Top-left, where the pane's content will appear, as the UI
     // Inspector's own note sits: centred in a tall side column one quiet
@@ -3748,10 +3749,10 @@ pub fn pane_note(text: &'static str) -> AnyElement {
         .into_any_element()
 }
 
-/// The platform's text input, forwarded to the field being typed into.
-/// Committed text goes through `route_key` as a key with that text and no
-/// name, so each field reacts to it as to typing (a search filters); what
-/// an IME is still composing is shown in the field, underlined.
+/// Platform text input for the active field. Committed text runs through
+/// `route_key` as a key that carries text and no key name. Each field then
+/// reacts as it does to typing. A search field filters, for one. Text an IME
+/// still composes shows in the field with an underline.
 impl EntityInputHandler for Editor {
     fn text_for_range(
         &mut self,

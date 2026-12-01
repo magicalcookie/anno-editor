@@ -235,11 +235,11 @@ impl Ocean {
 /// OceanParams' vec4s.
 const PARAMS: usize = 12;
 
-/// How the sea, rivers and lakes trace reflections of the island (the
-/// game's SSR pass, FidelityFX SSSR, traced in its own resolution and
-/// denoised; the kit's is a march per pixel). TODO: the game's reach and
-/// thickness are not traced to data; a ray reaching across a large island
-/// at a tenth of the cost of the rest of the water.
+/// How the sea, rivers and lakes trace reflections of the island. The
+/// game uses its SSR pass (FidelityFX SSSR), traced in its own resolution
+/// and denoised. The kit's is a march per pixel. TODO: the game's reach
+/// and thickness are not traced to data. A ray reaches across a large
+/// island at a tenth of the cost of the rest of the water.
 const REFLECTIONS: gpu::Ssr = gpu::Ssr {
     steps: 40,
     reach: 250.,
@@ -324,7 +324,6 @@ pub(crate) struct Surface {
     pipeline: wgpu::RenderPipeline,
     clamp: wgpu::Sampler,
     wrap: wgpu::Sampler,
-    params: wgpu::Buffer,
     /// 1x1 stand-ins for a missing coast or foam map.
     blank: wgpu::TextureView,
     simulation: Option<Simulation>,
@@ -334,6 +333,11 @@ pub(crate) struct Surface {
     foam: Option<(usize, Arc<StreamedTexture>)>,
     noise: Option<(usize, Arc<StreamedTexture>)>,
     physical: Physical,
+    /// By `Prepare::view`: made on a view's first prepare, let go when it
+    /// goes undrawn (`Pass::forget_view`). View indices are panes', a
+    /// handful at most (the island editor's perspective and Top), each
+    /// 26 MB of physical waves.
+    views: Vec<Option<ViewSea>>,
     /// Rivers and lakes, drawn after the sea with its bindings.
     inland: inland::Pass,
     duckweed: Option<[(usize, Arc<StreamedTexture>); 2]>,
@@ -444,12 +448,6 @@ impl Surface {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let params = d.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("ocean surface"),
-            size: PARAMS as u64 * 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let blank = d
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("ocean blank"),
@@ -473,7 +471,6 @@ impl Surface {
             pipeline,
             clamp,
             wrap,
-            params,
             blank,
             simulation: None,
             coast: None,
@@ -481,16 +478,18 @@ impl Surface {
             foam: None,
             noise: None,
             physical,
+            views: Vec::new(),
             inland,
             duckweed: None,
             inland_ready: false,
         }
     }
 
-    /// Readies `ocean` for this frame: its maps uploaded (the foam a slice
-    /// per frame), the waves stepped to `time`, the uniforms written.
-    /// False while the foam is still uploading, so the sea does not flash
-    /// in without it.
+    /// Gets `ocean` ready for the frame of view `pane` (`Prepare::view`).
+    /// Its maps upload (the foam a slice per frame), the waves step to
+    /// `time`, the view's physical waves step around `focus` and its
+    /// uniforms are written. False while the foam is still uploading, so
+    /// the sea does not flash in without it.
     pub fn prepare(
         &mut self,
         gpu: &Gpu,
@@ -498,6 +497,7 @@ impl Surface {
         ocean: &Ocean,
         // Rivers and lakes, with what they draw with.
         inland: Option<InlandShown<'_>>,
+        pane: usize,
         focus: [f32; 2],
         time: f32,
         // A window's frame, whose texture uploads keep to the time budget.
@@ -546,8 +546,14 @@ impl Surface {
                 return false;
             }
         }
+        // The FFT waves follow the clock alone: shared, and stepped again
+        // only for another time or view (`Simulation::step`).
         let simulation = self.simulation.get_or_insert_with(|| Simulation::new(gpu));
-        simulation.step(gpu, encoder, ocean, time);
+        simulation.step(gpu, encoder, ocean, time, pane);
+        if self.views.len() <= pane {
+            self.views.resize_with(pane + 1, || None);
+        }
+        let seen = self.views[pane].get_or_insert_with(|| ViewSea::new(gpu));
         let mut uniforms = ocean.uniforms(time);
         uniforms[7][3] = if self.foam.is_some() { 1. } else { 0. };
         if !detail.reflections {
@@ -564,7 +570,7 @@ impl Surface {
             .as_ref()
             .map_or([&self.blank; 2], |m| [&m.1[0], &m.1[1]]);
         let shared = Shared {
-            params: &self.params,
+            params: &seen.params,
             waves: &simulation.displacement,
             slopes: &simulation.gradients,
             coast,
@@ -574,36 +580,60 @@ impl Surface {
             clamp: &self.clamp,
             wrap: &self.wrap,
         };
-        self.physical
-            .step(gpu, encoder, &shared, noise.is_some(), focus, time);
-        uniforms[8] = self.physical.area();
+        self.physical.step(
+            &mut seen.square,
+            gpu,
+            encoder,
+            &shared,
+            noise.is_some(),
+            focus,
+            time,
+        );
+        uniforms[8] = seen.square.area();
         gpu.queue
-            .write_buffer(&self.params, 0, bytemuck::cast_slice(&uniforms));
+            .write_buffer(&seen.params, 0, bytemuck::cast_slice(&uniforms));
         self.inland_ready = inland.is_some();
         if let Some(shown) = inland {
-            self.inland.prepare(gpu, encoder, &shown, time);
+            self.inland.prepare(gpu, encoder, &shown, time, pane);
         }
         true
     }
 
-    /// Draws the sea, then rivers and lakes, into `pass`, whose group 0 is
-    /// the frame with the opaque depth copy; `scene` is the opaque pass's
-    /// linear color.
-    pub fn draw(&self, gpu: &Gpu, pass: &mut wgpu::RenderPass<'_>, scene: &wgpu::TextureView) {
-        let Some(simulation) = &self.simulation else {
+    /// Lets go of what view `pane` drew with; it starts afresh if it draws
+    /// again.
+    pub fn forget(&mut self, pane: usize) {
+        if let Some(v) = self.views.get_mut(pane) {
+            *v = None;
+        }
+    }
+
+    /// Draws the sea, then rivers and lakes, into `pass` for view `pane`,
+    /// whose group 0 is the frame with the opaque depth copy; `scene` is
+    /// the opaque pass's linear color.
+    pub fn draw(
+        &self,
+        gpu: &Gpu,
+        pass: &mut wgpu::RenderPass<'_>,
+        scene: &wgpu::TextureView,
+        pane: usize,
+    ) {
+        let (Some(simulation), Some(seen)) = (
+            &self.simulation,
+            self.views.get(pane).and_then(Option::as_ref),
+        ) else {
             return;
         };
         let coast = self.coast.as_ref().map_or(&self.blank, |c| &c.1);
         let foam = self.foam.as_ref().map(|f| f.1.view());
         let foam = foam.as_ref().unwrap_or(&self.blank);
-        let physical = self.physical.current().unwrap_or(&self.blank);
+        let physical = seen.square.current().unwrap_or(&self.blank);
         let [info, flow] = self
             .maps
             .as_ref()
             .map_or([&self.blank; 2], |m| [&m.1[0], &m.1[1]]);
         let entries = || {
             vec![
-                entry(0, self.params.as_entire_binding()),
+                entry(0, seen.params.as_entire_binding()),
                 entry(1, view(&simulation.displacement)),
                 entry(2, view(&simulation.gradients)),
                 entry(3, view(scene)),
@@ -707,12 +737,42 @@ const PHYSICAL_STEPS: u32 = 4;
 /// A step's uniforms sit this far apart (wgpu's uniform offset alignment).
 const STEP_STRIDE: u64 = 256;
 
-/// The physical waves (cs_physical): two squares of (h, h last, crest foam,
-/// wave foam), each step reading one and writing the other, centred on the
-/// camera's focus and scrolled as it moves.
+/// What one view draws the sea with: its uniforms, whose `physical` names
+/// its own square, and that square. Views prepare in turn and their queued
+/// writes all land before the submission's commands run, so shared ones
+/// held the last view's focus for every view, and each view scrolled the
+/// one square to its own focus, wiping the other's waves every frame.
+struct ViewSea {
+    params: wgpu::Buffer,
+    square: Square,
+}
+
+impl ViewSea {
+    fn new(gpu: &Gpu) -> Self {
+        let d = &gpu.device;
+        Self {
+            params: d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("ocean surface"),
+                size: PARAMS as u64 * 16,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            square: Square::new(gpu),
+        }
+    }
+}
+
+/// The physical waves' pipeline (cs_physical), which steps a view's
+/// [`Square`].
 struct Physical {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::ComputePipeline,
+}
+
+/// One view's physical waves: two squares of (h, h last, crest foam, wave
+/// foam), each step reading one and writing the other, centred on the
+/// view's focus and scrolled as it moves.
+struct Square {
     steps: wgpu::Buffer,
     /// Allocated with the first step: 26 MB.
     states: Option<[wgpu::TextureView; 2]>,
@@ -776,40 +836,16 @@ impl Physical {
                 cache: None,
             })
         });
-        let steps = d.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("physical waves steps"),
-            size: STEP_STRIDE * u64::from(PHYSICAL_STEPS),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        Self {
-            layout,
-            pipeline,
-            steps,
-            states: None,
-            current: 0,
-            origin: None,
-            time: None,
-        }
+        Self { layout, pipeline }
     }
 
-    /// The state the ocean draws: the last one written.
-    fn current(&self) -> Option<&wgpu::TextureView> {
-        self.states.as_ref().map(|s| &s[self.current])
-    }
-
-    /// OceanParams' `physical`: the square's corner, 1 / its side, and
-    /// 1 / its texels a side; zero before the first step.
-    fn area(&self) -> [f32; 4] {
-        let side = PHYSICAL_N as f32 * PHYSICAL_TEXEL;
-        self.origin
-            .map_or([0.; 4], |o| [o[0], o[1], 1. / side, 1. / PHYSICAL_N as f32])
-    }
-
-    /// Steps the waves at [`PHYSICAL_RATE`] up to `time`, the square moved
-    /// to `focus` (snapped to whole texels, plus the game's half unit).
+    /// Steps `square`'s waves at [`PHYSICAL_RATE`] up to `time`, the square
+    /// moved to `focus` (snapped to whole texels, plus the game's half
+    /// unit).
+    #[allow(clippy::too_many_arguments)]
     fn step(
-        &mut self,
+        &self,
+        square: &mut Square,
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
         shared: &Shared<'_>,
@@ -821,28 +857,30 @@ impl Physical {
         let origin =
             focus.map(|c| ((c - side * 0.5) / PHYSICAL_TEXEL).floor() * PHYSICAL_TEXEL + 0.5);
         // A clock that went back (a reset preview) starts the sea afresh.
-        if self.time.is_some_and(|t| time < t) {
-            self.time = None;
-            self.origin = None;
+        if square.time.is_some_and(|t| time < t) {
+            square.time = None;
+            square.origin = None;
         }
-        let due = self.time.map_or(1, |t| ((time - t) * PHYSICAL_RATE) as u32);
-        let moved = self.origin != Some(origin);
+        let due = square
+            .time
+            .map_or(1, |t| ((time - t) * PHYSICAL_RATE) as u32);
+        let moved = square.origin != Some(origin);
         let count = due.max(u32::from(moved)).min(PHYSICAL_STEPS);
         if count == 0 {
             return;
         }
-        let states = self
+        let states = square
             .states
             .get_or_insert_with(|| [0, 1].map(|_| state(gpu)));
         let mut slots = Vec::with_capacity((STEP_STRIDE as usize / 4) * count as usize);
         for i in 0..count {
             // Only the first step scrolls; a new square drops the old.
-            let offset = match (i, self.origin) {
+            let offset = match (i, square.origin) {
                 (0, Some(prev)) => [0, 1].map(|a| ((origin[a] - prev[a]) / PHYSICAL_TEXEL).round()),
                 (0, None) => [-9999.; 2],
                 _ => [0.; 2],
             };
-            let at = self
+            let at = square
                 .time
                 .map_or(time, |t| t + (i + 1) as f32 / PHYSICAL_RATE)
                 .min(time);
@@ -860,7 +898,7 @@ impl Physical {
             slots.extend_from_slice(&slot);
         }
         gpu.queue
-            .write_buffer(&self.steps, 0, bytemuck::cast_slice(&slots));
+            .write_buffer(&square.steps, 0, bytemuck::cast_slice(&slots));
         let group = |read: usize| {
             gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("physical waves"),
@@ -877,7 +915,7 @@ impl Physical {
                     entry(
                         15,
                         wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &self.steps,
+                            buffer: &square.steps,
                             offset: 0,
                             size: wgpu::BufferSize::new(32),
                         }),
@@ -898,18 +936,48 @@ impl Physical {
         for i in 0..count {
             pass.set_bind_group(
                 1,
-                &groups[self.current],
+                &groups[square.current],
                 &[(u64::from(i) * STEP_STRIDE) as u32],
             );
             pass.dispatch_workgroups(groups_a_side, groups_a_side, 1);
-            self.current = 1 - self.current;
+            square.current = 1 - square.current;
         }
         // Behind by more than a frame's steps: catch up to the clock.
-        self.time = Some(match self.time {
+        square.time = Some(match square.time {
             Some(t) if due <= PHYSICAL_STEPS => t + due as f32 / PHYSICAL_RATE,
             _ => time,
         });
-        self.origin = Some(origin);
+        square.origin = Some(origin);
+    }
+}
+
+impl Square {
+    fn new(gpu: &Gpu) -> Self {
+        Self {
+            steps: gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("physical waves steps"),
+                size: STEP_STRIDE * u64::from(PHYSICAL_STEPS),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            states: None,
+            current: 0,
+            origin: None,
+            time: None,
+        }
+    }
+
+    /// The state the ocean draws: the last one written.
+    fn current(&self) -> Option<&wgpu::TextureView> {
+        self.states.as_ref().map(|s| &s[self.current])
+    }
+
+    /// OceanParams' `physical`: the square's corner, 1 / its side, and
+    /// 1 / its texels a side; zero before the first step.
+    fn area(&self) -> [f32; 4] {
+        let side = PHYSICAL_N as f32 * PHYSICAL_TEXEL;
+        self.origin
+            .map_or([0.; 4], |o| [o[0], o[1], 1. / side, 1. / PHYSICAL_N as f32])
     }
 }
 
@@ -1065,8 +1133,8 @@ pub(crate) struct Simulation {
     pub displacement: wgpu::TextureView,
     pub gradients: wgpu::TextureView,
     key: Option<SpectrumKey>,
-    /// The wave time last stepped to.
-    time: Option<f32>,
+    /// The wave time last stepped to, and the view it was for.
+    time: Option<(f32, usize)>,
 }
 
 impl Simulation {
@@ -1261,6 +1329,11 @@ impl Simulation {
         encoder: &mut wgpu::CommandEncoder,
         ocean: &Ocean,
         time: f32,
+        // Which view steps: views draw at clocks of their own (a reduced
+        // one holds its), and record and submit on threads of their own.
+        // A view whose commands go first may draw what another stepped
+        // after, so only the view that stepped last skips its step.
+        view: usize,
     ) {
         let key = ocean.spectrum_key();
         if self.key != Some(key) {
@@ -1282,10 +1355,10 @@ impl Simulation {
             self.key = Some(key);
             self.time = None;
         }
-        if self.time == Some(time) {
+        if self.time == Some((time, view)) {
             return;
         }
-        self.time = Some(time);
+        self.time = Some((time, view));
         let mut uniforms = [0f32; 16];
         uniforms[0] = time;
         for (i, (waves, _)) in ocean.slices().enumerate() {
@@ -1294,8 +1367,13 @@ impl Simulation {
         for (i, band) in BANDS.iter().enumerate() {
             uniforms[12 + i] = band.0;
         }
-        gpu.queue
-            .write_buffer(&self.step, 0, bytemuck::cast_slice(&uniforms));
+        gpui_editor_kit::gpu::write_in(
+            &gpu.device,
+            encoder,
+            &self.step,
+            0,
+            bytemuck::cast_slice(&uniforms),
+        );
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("ocean"),
             timestamp_writes: None,
@@ -1451,7 +1529,7 @@ pub(crate) mod tests {
         let ocean = roman();
         let mut sim = Simulation::new(gpu);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        sim.step(gpu, &mut encoder, &ocean, 3.5);
+        sim.step(gpu, &mut encoder, &ocean, 3.5, 0);
         gpu.queue.submit([encoder.finish()]);
         let got = sim.read_displacement(gpu);
         let (h0, omega) = ocean.spectrum();
@@ -1551,11 +1629,12 @@ pub(crate) mod tests {
         );
         let blank = state(gpu);
         let mut sim = Simulation::new(gpu);
-        let mut physical = Physical::new(gpu, &shader);
+        let physical = Physical::new(gpu, &shader);
+        let mut square = Square::new(gpu);
         for k in 0..=180 {
             let time = k as f32 / 15.;
             let mut encoder = d.create_command_encoder(&Default::default());
-            sim.step(gpu, &mut encoder, &ocean, time);
+            sim.step(gpu, &mut encoder, &ocean, time, 0);
             let shared = Shared {
                 params: &params,
                 waves: &sim.displacement,
@@ -1567,11 +1646,19 @@ pub(crate) mod tests {
                 clamp: &clamp,
                 wrap: &wrap,
             };
-            physical.step(gpu, &mut encoder, &shared, false, [0.; 2], time);
+            physical.step(
+                &mut square,
+                gpu,
+                &mut encoder,
+                &shared,
+                false,
+                [0.; 2],
+                time,
+            );
             gpu.queue.submit([encoder.finish()]);
         }
-        let state = read_state(gpu, physical.current().unwrap());
-        let origin = physical.origin.unwrap();
+        let state = read_state(gpu, square.current().unwrap());
+        let origin = square.origin.unwrap();
         let n = PHYSICAL_N as usize;
         let band = |from: f32, to: f32| {
             let column = |x: f32| ((x - origin[0]) / PHYSICAL_TEXEL) as usize;

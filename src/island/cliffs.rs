@@ -1,6 +1,6 @@
-// Auto cliffs: dresses steep ground with the region's cliff pieces and big
-// rocks. Placement follows the 117 cliff census and a matching survey of
-// 1800's model families.
+// Auto cliffs. It dresses steep ground with the region's cliff pieces and
+// big rocks. Placement follows the 117 cliff census and a matching survey
+// of 1800's model families.
 use super::doc;
 use anno_core::game::{CliffClass, CliffSet, IslandRules};
 use anno_formats::{model::Model, vfs::Install};
@@ -181,11 +181,11 @@ pub fn width(shape: &Shape, scale: f32) -> f32 {
 
 /// Plans pieces along every face steeper than [`STEEP`].
 ///
-/// Shipped placement, as measured: walls turn local −Z downhill (≈90 %
-/// within ±45°) and lean back into the slope by about a third of it; big
-/// rocks are oriented loosely. Origins sit ~18 % of the model height under
-/// the ground at the origin. Pieces overlap into one face; spacing is tuned
-/// so a face ends up with the retail share under rock.
+/// Shipped placement sets the rules. Walls turn local −Z downhill (≈90 %
+/// within ±45°). They lean back into the slope by about a third of it. Big
+/// rocks point loosely. Origins sit ~18 % of the model height under the
+/// ground at the origin. Pieces overlap into one face. Spacing aims for
+/// the retail share of the face under rock.
 pub fn plan(
     field: &Heightfield,
     kit: &Kit,
@@ -264,10 +264,11 @@ pub fn plan(
             z + (xaxis[2] * c[0] + zaxis[2] * c[2]) * scale,
         ];
         let w = width(shape, scale);
-        // Retail neighbours stand 0.4 (walls) and 0.6 (rocks) widths
-        // apart, but that counts loose pebbles and ragged faces. On a clean
-        // sculpted face these gaps give the retail coverage (~58 % of
-        // steep ground on the unit test's 45° face; shipped 33–80 %).
+        // Retail neighbours stand 0.4 widths apart for walls and 0.6 for
+        // rocks. Those counts include loose pebbles and ragged faces. On a
+        // clean sculpted face these wider gaps give the retail coverage.
+        // The unit test's 45° face reaches ~58 %. Shipped faces reach
+        // 33–80 %.
         let gap = if wall { 1.1 } else { 1.3 } * kit.spacing / density;
         let reach = ((w.max(widest) * gap) / BUCKET).ceil() as i32 + 1;
         let (bx, bz) = key(centre);

@@ -1,9 +1,8 @@
-// Owns the models the viewports draw as GPU placements: the piece table
-// built from the loaded models, and the placement rows, one per placed piece,
-// with the item each belongs to so picks and drags map back. Rows are
-// rebuilt from the document on structural edits; a drag rewrites only its
-// items' rows. The renderer culls and picks detail levels on the GPU, and
-// bends the pieces the game bends to the terrain (gpu::adapting).
+// GPU placements for the viewports: the piece table from the loaded
+// models, and one row per placed piece with the item it belongs to, so
+// picks and drags map back. Structural edits rebuild the rows from the
+// document. A drag rewrites only its items' rows. The renderer culls and
+// picks detail levels on the GPU (gpu::adapting).
 use super::{Item, models};
 use gpui_editor_kit::{
     gpu::{Piece, Renderer, adapting},
@@ -205,7 +204,7 @@ impl Placements {
         self.transform.clear();
     }
 
-    /// Whether `cfg` is loaded and has pieces to place.
+    /// Whether `cfg` is loaded. A loaded model can hold no pieces.
     #[cfg(test)]
     pub fn has(&self, cfg: &str) -> bool {
         self.models.contains_key(cfg)

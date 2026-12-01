@@ -2,8 +2,8 @@ use super::*;
 use crate::rdp::Frame;
 use crate::vfs::{FileId, Install};
 
-// One particle emitter as the game writes them, cut down: a 2 s life, a
-// 1 s looped emission every 50 ms, rising 2 m over the life.
+// One particle emitter, cut down from a shipped file. Life 2 s.
+// It emits on a 1 s loop every 50 ms and rises 2 m over the life.
 const SMOKE: &str = "<Effect0><Texture0>data/graphics/effects/particles/maps/smoke.png</Texture0>\r
 <Texture1></Texture1>\r
 <Name>Smoke</Name>\r
@@ -54,19 +54,19 @@ fn smoke() -> Effect {
     Efc::parse(SMOKE.as_bytes()).unwrap().effects().remove(0)
 }
 
-// Effects baked from `e` at `seconds`: how many particles are alive.
+// Particles alive in `rdp` at `seconds`.
 fn alive(rdp: &Rdp, seconds: f32) -> usize {
     let mut frame = Frame::default();
     rdp.frame(seconds, &mut frame);
     frame.len()
 }
 
-// Every shipped `.efc`, shadowed copies included, parses and writes back
-// byte for byte; the winning copies hold what an independent regex count
-// over the same files found (formats/examples survey, 2026-11-22): 304
-// files, 711 effects by kind, 11,829 curves, 9,927 knots by `Size` (21
-// numbered in hex past 9), LifeTimes summing to 1,302,010 ms and knot X
-// values to 4008.339. Every drawn effect bakes within the `.rdp` bounds.
+// Every shipped `.efc` parses and writes back byte for byte. Shadowed
+// copies count too. The winning copies match an independent regex count
+// (formats/examples survey, 2026-11-22): 304 files, 711 effects by kind,
+// 11,829 curves, 9,927 knots by `Size` (21 in hex past 9), LifeTimes sum
+// to 1,302,010 ms and knot X values to 4008.339.
+// Every drawn effect bakes within the `.rdp` bounds.
 #[test]
 fn shipped_efc_read_write_and_bake() {
     let Some(dir) = crate::vfs::install_dir("ANNO2070_DIR") else {
@@ -120,8 +120,8 @@ fn shipped_efc_read_write_and_bake() {
     assert!((xsum - 4008.339).abs() < 0.01, "knot X sum {xsum}");
 }
 
-// The scalars and curves read as the file holds them: knots at 0..1 of
-// the range, `def` without knots, Size knots in order.
+// Scalars and curves read as the file holds them. Knots sit at 0..1 of
+// the range. A curve with no knots reads as `def`. Size knots stay in order.
 #[test]
 fn an_effect_reads_its_fields_and_curves() {
     let e = smoke();
@@ -141,9 +141,9 @@ fn an_effect_reads_its_fields_and_curves() {
     );
 }
 
-// The loader's quirks: knot numbers past 9 are hex, a knot field the file
-// leaves out reads `(min + def) / range`, and Size counts, not the knots
-// written.
+// Loader quirks. Knot numbers past 9 are hex. A knot field the file
+// leaves out reads `(min + def) / range`. Size sets the count, not the
+// knots written.
 #[test]
 fn curves_read_as_the_game_loader_reads_them() {
     let mut xml = String::from("<Effect0><EffectType>1</EffectType>\r\n");
@@ -172,8 +172,8 @@ fn curves_read_as_the_game_loader_reads_them() {
     assert!(Efc::parse(b"<Config></Config>").is_err());
 }
 
-// An edit writes only what changed, in the game's spelling, and reads back;
-// a curve's knots are rewritten after its Size with hex numbers.
+// An edit writes only what changed. It uses the game's spelling and
+// reads back. A curve's knots rewrite after its Size, in hex past 9.
 #[test]
 fn an_edited_effect_writes_back_what_changed() {
     let mut efc = Efc::parse(SMOKE.as_bytes()).unwrap();
@@ -201,8 +201,8 @@ fn an_edited_effect_writes_back_what_changed() {
     assert!(text.contains("<Texture1></Texture1>\r\n<Name>Smoke</Name>"));
 }
 
-// Setting a curve's start or end keeps the knots between, widening the
-// range so they keep their values; the spread factor runs 1 - 2v..1.
+// Set a curve edge and the knots between keep their values. The range
+// widens to hold them. The spread factor runs 1 - 2v..1.
 #[test]
 fn curve_edges_edit_and_spread_bounds() {
     let mut c = Curve::constant(0., 1., 0.);
@@ -236,9 +236,9 @@ fn curve_edges_edit_and_spread_bounds() {
     assert_eq!(colour.values_at(0.5), [0.5, 0.25, 0.5, 1.]);
 }
 
-// A looped emitter every 50 ms with a 2 s life keeps about 40 alive; the
-// rise curve puts a particle halfway up at half its life; the same seed
-// bakes the same run, and the run writes as an `.rdp`.
+// A looped emitter every 50 ms with a 2 s life keeps about 40 alive.
+// The rise curve puts a particle halfway up at half its life.
+// The same seed bakes the same run. The run writes as an `.rdp`.
 #[test]
 fn a_looped_emitter_bakes_its_rate_and_path() {
     let e = smoke();
@@ -262,9 +262,9 @@ fn a_looped_emitter_bakes_its_rate_and_path() {
     assert_eq!(read.starts.len(), 40);
 }
 
-// Once, the emitter's first particle comes one interval in and its last is
-// the one whose interval began within the duration: 1000 / 50 + 1. They
-// are gone a life after the last.
+// One-shot case. The first particle comes one interval in. The last
+// starts within the duration: 1000 / 50 + 1 in all.
+// All are gone one life after the last.
 #[test]
 fn a_one_shot_emitter_stops_after_its_duration() {
     let mut e = smoke();
@@ -276,8 +276,8 @@ fn a_one_shot_emitter_stops_after_its_duration() {
     assert_eq!(alive(&rdp, rdp.duration() + 0.1), 0);
 }
 
-// A billboard is one sprite a cycle; a model effect draws nothing here; a
-// launch throws particles up and gravity brings them back.
+// A billboard is one sprite a cycle. A model effect draws nothing here.
+// A launch throws particles up. Gravity brings them back.
 #[test]
 fn billboards_meshes_and_launches_bake_as_they_should() {
     let mut e = smoke();

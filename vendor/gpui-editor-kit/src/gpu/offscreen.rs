@@ -182,14 +182,28 @@ impl Offscreen {
         self.aim_in(renderer, 0, camera, extent);
     }
 
-    /// `aim` for viewport `slot`.
-    pub(crate) fn aim_in(&self, renderer: &Renderer, slot: usize, camera: Camera, extent: Extent) {
+    /// `aim` for viewport `slot`: another pane on the same renderer, made
+    /// by `Renderer::viewport`.
+    pub fn aim_in(&self, renderer: &Renderer, slot: usize, camera: Camera, extent: Extent) {
+        self.aim_at(renderer, slot, camera, extent, super::Quality::Full);
+    }
+
+    /// `aim_in` at `quality`, as `Viewport::set_quality` sets a pane's.
+    pub fn aim_at(
+        &self,
+        renderer: &Renderer,
+        slot: usize,
+        camera: Camera,
+        extent: Extent,
+        quality: super::Quality,
+    ) {
         renderer.aim(
             slot,
             super::View {
                 camera,
                 extent,
                 bounds: self.bounds(),
+                quality,
             },
         );
     }
@@ -201,10 +215,127 @@ impl Offscreen {
         self.frame_in(renderer, 0)
     }
 
+    /// `frame`, with `others` (viewport slots, aimed with `aim_in`) drawn
+    /// after it into the same submission, as a window draws its panes; the
+    /// image is slot 0's. For passes that keep state per view.
+    pub fn frame_beside(&mut self, renderer: &Renderer, others: &[usize]) -> Result<Vec<u8>> {
+        let _busy = busy().context("Exiting: no more offscreen frames")?;
+        let mut encoder = self.draw(renderer, 0);
+        self.copy_out(&mut encoder);
+        for &slot in others {
+            // Into the same target, after slot 0's image was copied out.
+            let scaled = self.bounds().scale(self.scale);
+            let drew = renderer.draw(
+                slot,
+                &self.gpu,
+                &mut encoder,
+                &self.view,
+                FORMAT,
+                [self.width, self.height],
+                scaled,
+                scaled,
+                self.timed,
+                true,
+            );
+            if !drew {
+                super::clear_target(&mut encoder, "offscreen clear", &self.view);
+            }
+        }
+        self.submit(renderer, 0, encoder)?;
+        for &slot in others {
+            renderer.flush_readbacks(&self.gpu, slot);
+        }
+        self.read_out()
+    }
+
+    /// One frame of each of `slots` (aimed with `aim_in` or `aim_at`), in
+    /// one submission as a window draws its panes, each read back alone:
+    /// `None` for a pane that shows its last frame again and records
+    /// nothing (`Renderer::still`), as in a window.
+    pub fn frame_panes(
+        &mut self,
+        renderer: &Renderer,
+        slots: &[usize],
+    ) -> Result<Vec<Option<Vec<u8>>>> {
+        let _busy = busy().context("Exiting: no more offscreen frames")?;
+        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        let mut readbacks = Vec::with_capacity(slots.len());
+        for &slot in slots {
+            let view = renderer.lock().slots.get(slot).and_then(|s| s.view);
+            if view.is_some_and(|v| renderer.still(slot, v, &self.gpu.device)) {
+                readbacks.push(None);
+                continue;
+            }
+            let scaled = self.bounds().scale(self.scale);
+            let drew = renderer.draw(
+                slot,
+                &self.gpu,
+                &mut encoder,
+                &self.view,
+                FORMAT,
+                [self.width, self.height],
+                scaled,
+                scaled,
+                self.timed,
+                true,
+            );
+            if !drew {
+                super::clear_target(&mut encoder, "offscreen clear", &self.view);
+            }
+            let buffer = self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("offscreen pane readback"),
+                size: self.readback.size(),
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            encoder.copy_texture_to_buffer(
+                self.target.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(self.row_bytes),
+                        rows_per_image: None,
+                    },
+                },
+                self.target.size(),
+            );
+            readbacks.push(Some(buffer));
+        }
+        self.gpu.queue.submit([encoder.finish()]);
+        self.wait()?;
+        for &slot in slots {
+            renderer.flush_readbacks(&self.gpu, slot);
+        }
+        let mut frames = Vec::with_capacity(slots.len());
+        for buffer in readbacks {
+            let Some(buffer) = buffer else {
+                frames.push(None);
+                continue;
+            };
+            let slice = buffer.slice(..);
+            slice.map_async(wgpu::MapMode::Read, |_| {});
+            self.wait()?;
+            let data = slice.get_mapped_range().context("Offscreen readback")?;
+            let mut pixels = Vec::with_capacity((self.width * self.height * 4) as usize);
+            for row in data.chunks(self.row_bytes as usize) {
+                pixels.extend_from_slice(&row[..self.width as usize * 4]);
+            }
+            frames.push(Some(pixels));
+        }
+        Ok(frames)
+    }
+
     /// `frame` for viewport `slot` of `renderer`, aimed at this target.
     pub(crate) fn frame_in(&mut self, renderer: &Renderer, slot: usize) -> Result<Vec<u8>> {
         let _busy = busy().context("Exiting: no more offscreen frames")?;
         let mut encoder = self.draw(renderer, slot);
+        self.copy_out(&mut encoder);
+        self.submit(renderer, slot, encoder)?;
+        self.read_out()
+    }
+
+    fn copy_out(&self, encoder: &mut wgpu::CommandEncoder) {
         encoder.copy_texture_to_buffer(
             self.target.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -217,7 +348,10 @@ impl Offscreen {
             },
             self.target.size(),
         );
-        self.submit(renderer, slot, encoder)?;
+    }
+
+    /// The readback `copy_out` filled, once its submission is waited on.
+    fn read_out(&self) -> Result<Vec<u8>> {
         let slice = self.readback.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
         self.wait()?;

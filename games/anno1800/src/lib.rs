@@ -94,9 +94,9 @@ impl Module for Anno1800 {
             // (sub_141C389B0) draws Terrain, Decals before Streets,
             // Streets, Decals after Streets, then Models. Box decals move
             // 0.8 * cDepthBiasFactor along the line of sight
-            // (decal_pbr.fx ApplyDepthBias); the factor is a per-frame
-            // constant filed under first person tweaks (constants.fxh),
-            // 1 outside it as far as the shaders show: its writer was not
+            // (decal_pbr.fx ApplyDepthBias). The factor is a per-frame
+            // constant filed under first person tweaks (constants.fxh). It
+            // is 1 outside it as far as the shaders show. Its writer was not
             // found. Mesh decals move 0.01 the same way (model_decal.fx).
             decals: anno_core::files::DecalLook {
                 box_bias: 0.8,
@@ -231,6 +231,9 @@ static PROFILE: Profile = Profile {
 
     modinfo_anno: 7,
     dependencies: Dependencies::ModDependencies,
+    // Its mod loader reads a mod's `.xml` as ModOps the same way 117's
+    // does.
+    new_xml_ext: ".xml.txt",
 };
 
 static A7M: anno_core::game::A7mRules = anno_core::game::A7mRules {
@@ -380,8 +383,8 @@ static RULES: IslandRules = IslandRules {
     // footprint.
     build_blocker: 101128,
     // Materials carry a region prefix (`m_gras_02`, `c_gravle_01`) and fewer
-    // roles than 117's, so World Machine channels take the nearest word,
-    // and every channel finds some material. The leading names are those of
+    // roles than 117's. So World Machine channels take the nearest word.
+    // Every channel finds some material. The leading names are those of
     // 117's that 1800's shipped sets also hold. Conversion keeps id order.
     ground_names: GroundNames {
         preferred: &[],

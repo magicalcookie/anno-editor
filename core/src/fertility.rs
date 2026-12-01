@@ -16,8 +16,9 @@ pub struct Deposit {
 }
 
 /// Every fertility the region's shipped sets can hand out, pools expanded.
-/// Sets are matched by name ("Fertility Set Celtic 2nd Island Medium"); the
-/// `ResourceSetCondition/AllowedRegion` they carry says the same.
+/// A set counts when its `ResourceSetCondition/AllowedRegion` names the
+/// region. Sets without one fall back to a name prefix ("Fertility Set
+/// Celtic 2nd Island Medium").
 fn region_fertilities(assets: &Assets, region: &str) -> BTreeSet<u32> {
     let prefix = format!("Fertility Set {region} ");
     let mut out = BTreeSet::new();

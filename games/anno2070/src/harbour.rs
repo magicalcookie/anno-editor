@@ -1,12 +1,15 @@
-// 2070's harbours: areas of 1 m tiles of one asset (`harboursystem`), each
-// a variation picked by which of its four neighbours are harbour too and
-// whether its open sides face water, turned by quarter turns. A survey of
-// the 12,900 shipped tiles on 57 islands (examples/survey.rs `harbour`):
-// tiles sit on cell middles at the land plateau's 0.70 m (all but the
-// 113 on underwater islands), sea edges hold harbour on three sides with the sea at their
-// local +z, corners on two, ground on four, and the area runs two to five
-// tiles deep behind its sea edge. Laid from a coast path, copying a shipped
-// record of the asset.
+// 2070's harbours: areas of 1 m tiles of one asset (`harboursystem`).
+// Each tile's variation depends on which neighbours are harbour too and
+// whether its open sides face water. Tiles turn by quarter turns. This
+// file lays them from a coast path. It copies a shipped record of the
+// asset.
+//
+// Survey basis: 12,900 shipped tiles on 57 islands
+// (examples/survey.rs `harbour`). Tiles sit on cell middles at the land
+// plateau's 0.70 m. The 113 on underwater islands are the exception. Sea
+// edges hold harbour on three sides, with the sea at local +z. Corners
+// hold it on two sides. Ground holds it on four. Areas run two to five
+// tiles deep behind the sea edge.
 
 use anno_core::island::objects as neutral;
 use anyhow::{Context, Result};
@@ -40,13 +43,14 @@ pub const DEPTH: usize = 4;
 /// turns to at `quarter` quarter turns: `(cos, sin)` of its yaw.
 const AXES: [[i32; 2]; 4] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
-/// New harbour tiles along `coast`, points on `field`'s shore (x, z), for
-/// an island whose objects are `placed`: every 1 m cell the coast crosses
-/// becomes a sea edge facing its lowest neighbour, with `DEPTH - 1` tiles
-/// behind it, then each new tile takes the variation and turn its
-/// neighbours give it. Cells that already hold a harbour tile keep it. Ids
-/// count up from one past `placed`'s largest. Fails where the install
-/// ships no harbour tile to copy; empty where the coast meets no water.
+/// Lays new harbour tiles along `coast`, points on `field`'s shore
+/// (x, z), for an island whose objects are `placed`. Every 1 m cell the
+/// coast crosses becomes a sea edge. It faces its lowest neighbour and
+/// gets `DEPTH - 1` tiles behind it. Each new tile then takes the
+/// variation and turn its neighbours give it. Cells that already hold a
+/// harbour tile keep it. Ids count up from one past `placed`'s largest.
+/// Fails where the install ships no harbour tile to copy. Returns empty
+/// where the coast meets no water.
 pub fn along(
     install: &anno_formats::vfs::Install,
     field: &Heightfield,

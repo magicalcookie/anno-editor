@@ -1,8 +1,9 @@
-// Owns the Model workspace's timeline pane: what plays (still, the cfg's
-// sequences, each part's animations), the transport and wind, a ruler that
-// zooms and scrolls with the playhead and the picked joint's keys on it, a
-// sequence's tracks as lanes of clips and editing them (add, delete, move,
-// trim, new tracks), and the playback clock's ticks.
+// The Model workspace's timeline pane. Owns what plays: still, the cfg's
+// sequences, and each part's animations. Also owns the transport and
+// wind, and the ruler. The ruler zooms and scrolls. It shows the
+// playhead and the picked joint's keys. A sequence's tracks show as
+// lanes of clips. This file edits them: add, delete, move, trim, and new
+// tracks. It also ticks the playback clock.
 
 use super::{ModelEditor, inspector::hint, playback::Source};
 use crate::editor::Editor;
@@ -508,11 +509,11 @@ fn clip_grab(
 }
 
 impl Editor {
-    /// The Timeline: what plays (still, a sequence, one part's animation),
-    /// transport, a ruler to scrub and zoom, and a sequence's tracks as
-    /// lanes of clips. A clip drags along its lane, or by an edge to trim
-    /// it; a click selects it for the inspector, which edits every field
-    /// of it.
+    /// Renders the Timeline pane. It shows what plays: still, a sequence,
+    /// or one part's animation. It also shows the transport, a ruler to
+    /// scrub and zoom, and a sequence's tracks as lanes of clips. Drag a
+    /// clip along its lane to move it. Drag an edge to trim it. Click a
+    /// clip to select it. The inspector then edits every field of it.
     pub fn render_model_timeline(
         &mut self,
         window: &mut Window,

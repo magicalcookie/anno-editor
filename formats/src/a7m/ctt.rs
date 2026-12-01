@@ -1,7 +1,7 @@
 // Terrain height pages: `_gamedata/<island>/normalmaps/<level>/<x>x<z>.ctt`.
-// Absolute heights at 32 texels per metre on level 0, halving per level,
-// from which the game synthesises the per-pixel terrain normal map and the
-// tessellation height offset (`shaders/fx/terrain_compress.fx`). They follow
+// Absolute heights at 32 texels per metre on level 0, halving per level.
+// The game synthesises the per-pixel terrain normal map and the tessellation
+// height offset from them (`shaders/fx/terrain_compress.fx`). They follow
 // the terrain, so a height edit has to rewrite the pages it touches.
 //
 // File: `_CTT`, u32 inflated size, zlib stream of an ADF
@@ -222,10 +222,10 @@ impl HeightPage {
         cur
     }
 
-    /// Encodes page heights (metres, `HeightPage::SIDE`²) into the pyramid: bicubic
-    /// downsamples (csDownsample), then deltas against the reconstructed
-    /// coarser level so quantisation does not drift. Deltas beyond the
-    /// format's range (steep cliffs) clamp, as in shipped pages.
+    /// Encodes page heights (metres, `HeightPage::SIDE`²) into the pyramid.
+    /// Bicubic downsamples first (csDownsample). Deltas then run against the
+    /// reconstructed coarser level, so quantisation does not drift. Deltas
+    /// beyond the format's range (steep cliffs) clamp, as in shipped pages.
     pub(crate) fn from_heights(heights: &Grid<f32>) -> HeightPage {
         assert_eq!(
             (heights.width, heights.height),
@@ -354,8 +354,8 @@ mod tests {
         Some(Install::open(dir, crate::vfs::Install::DATA_FIRST).unwrap())
     }
 
-    // The inflated ADF of every pirate_01 page is what our writer builds
-    // from the parsed pyramid, byte for byte, and our file reads back to the
+    // The writer builds the inflated ADF of every pirate_01 page from the
+    // parsed pyramid, byte for byte. The written file reads back to the
     // same pyramid.
     #[test]
     fn shipped_pages_roundtrip() {

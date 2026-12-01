@@ -1,7 +1,7 @@
-// Steps the cloth of shipped cfgs for a few seconds under wind and writes
-// orthographic renders: one PNG per cfg, a column per moment (0, 0.5, 1,
-// 2 and 4 s), the front (X right, Y up) above the side (Z right, Y up).
-// Cloth is shaded by its normal; the rest pose is drawn in grey beneath.
+// Steps the cloth of shipped cfgs for a few seconds under wind. It writes
+// one orthographic PNG per cfg. Each column is one moment (0, 0.5, 1, 2
+// and 4 s). The front (X right, Y up) sits above the side (Z right, Y
+// up). Cloth shades by its normal. The rest pose sits in grey beneath it.
 //
 //   ANNO117_DIR=… cargo run --release -p anno-formats --example cloth_sim -- \
 //       [OUT_DIR] [CFG …]
@@ -23,7 +23,7 @@ const DEFAULT_CFGS: &[&str] = &[
 const MOMENTS: [f32; 5] = [0., 0.5, 1., 2., 4.];
 const FRAME: f32 = 1. / 30.;
 const VIEW: usize = 220;
-// The ambient preset's WindStrength in 76 of 117's 101 presets, blowing
+// The ambient preset's WindStrength in 76 of 117's 101 presets. It blows
 // mostly toward +Z.
 const WIND: [f32; 3] = [0.5, 0., 0.99];
 
@@ -44,7 +44,7 @@ fn main() -> anyhow::Result<()> {
     for cfg in &cfgs {
         let doc = Doc::parse(&install.read(cfg)?);
         let all = colliders(&doc);
-        // Each cloth of the cfg with its own mesh and state.
+        // Give each cloth in the cfg its own mesh and state.
         let mut sims = Vec::new();
         for c in clothes(&doc) {
             let Ok(bytes) = install.read(&c.mesh) else {
@@ -97,7 +97,7 @@ fn main() -> anyhow::Result<()> {
                 };
                 image.depth.fill(f32::INFINITY);
                 for (at, mesh, rest, state) in &sims {
-                    // The rest pose first, flat grey, then the cloth.
+                    // Draw the rest pose first, flat grey. Draw the cloth over it.
                     draw(&mut image, &view, at, mesh, rest, None);
                     draw(
                         &mut image,
@@ -195,8 +195,8 @@ impl Image {
     }
 }
 
-// Rasterises the cloth's triangles (shaded by `normals`, or flat grey) and
-// its rope segments, depth-tested.
+// Rasterises the cloth's triangles and rope segments, depth-tested.
+// `normals` shades the triangles. Without it they stay flat grey.
 fn draw(
     image: &mut Image,
     view: &View,

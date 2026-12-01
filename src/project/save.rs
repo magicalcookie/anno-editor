@@ -1,5 +1,7 @@
-// The record is the point of commitment. Before it exists a writing tree
-// may be incomplete. Afterwards the record and all writing trees are durable.
+// Owns the project's crash-safe save and its recovery on open. The save
+// record is the point of commitment. Before it exists, a writing tree may
+// be incomplete. After it lands, the record and all writing trees are
+// durable.
 use super::*;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
@@ -16,8 +18,9 @@ struct Record {
 
 pub(super) fn lock(folder: &Path) -> Result<File> {
     fs::create_dir_all(folder)?;
-    // Lock the directory inode so opening an existing mod on Unix needs no
-    // write access. Windows file locks require a regular file.
+    // Lock the directory inode on Unix. Opening an existing mod then
+    // needs no write access. Windows file locks need a regular file, so
+    // that path locks one instead.
     #[cfg(unix)]
     let lock = File::open(folder)?;
     #[cfg(not(unix))]
@@ -37,7 +40,8 @@ pub(super) fn lock(folder: &Path) -> Result<File> {
 }
 
 fn sync_dir(path: &Path) -> Result<()> {
-    // Windows can't open a directory as a file to flush it.
+    // Windows cannot open a directory as a file, so it cannot flush one
+    // this way.
     #[cfg(unix)]
     File::open(path)?.sync_all()?;
     #[cfg(not(unix))]
@@ -130,16 +134,18 @@ pub(super) fn recover(folder: &Path, roots: &[&str]) -> Result<()> {
             );
         }
     }
-    // Without a record nothing was committed, so a lone staging tree beside a
-    // valid published project is an abandoned save of a new root and goes.
-    // Without valid settings it may be the only copy of a first save: kept.
+    // No record means no commit. A lone staging tree beside a valid
+    // published project is then an abandoned save of a new root, and it
+    // goes. With no valid settings, that tree may hold the only copy of a
+    // first save, so it stays.
     let published = record.is_none()
         && fs::read(folder.join(SETTINGS))
             .ok()
             .is_some_and(|b| serde_json::from_slice::<Settings>(&b).is_ok());
     let mut actions = Vec::new();
-    // Decide for every root before changing any. An ambiguous second root
-    // must leave the first root's backup and staging tree available too.
+    // Decide every root's action before any tree changes. An ambiguous
+    // second root must leave the first root's backup and staging tree in
+    // place too.
     for &root in roots {
         let live = folder.join(root);
         let old = folder.join(format!(".{root}.old"));
@@ -175,9 +181,9 @@ pub(super) fn recover(folder: &Path, roots: &[&str]) -> Result<()> {
         actions.push((live, old, writing, action));
     }
     if record.is_none() {
-        // The legacy settings can still describe the old generation. Validate
-        // its roots before dropping any backup. A syntax error in settings
-        // is handled separately by the startup migration.
+        // Legacy settings can still describe the old generation. Check
+        // their roots before any backup drops. The startup migration
+        // handles a settings syntax error on its own path.
         match fs::read(folder.join(SETTINGS)) {
             Ok(bytes) => {
                 if let Ok(settings) = serde_json::from_slice::<Settings>(&bytes) {
@@ -254,10 +260,11 @@ impl Project {
     }
 
     pub(super) fn write_locked(&self, roots: &[&str]) -> Result<PathBuf> {
-        // Until the record names them, the staging trees are this call's
-        // alone: an error here (a full disk, an unreadable kept file)
-        // removes them, so a failed first save doesn't leave a tree that
-        // `recover` must keep as the only copy. A crash still leaves them.
+        // The staging trees belong to this call alone until the record
+        // names them. An error here removes them. A full disk or an
+        // unreadable kept file can cause one. A failed first save then
+        // leaves no tree for `recover` to guard as the only copy. A crash
+        // still leaves the trees behind.
         let mut staged = Vec::new();
         let record = match self.stage_trees(roots, &mut staged) {
             Ok(record) => record,
@@ -273,15 +280,17 @@ impl Project {
                 return Err(e);
             }
         };
-        // Once renamed into place the record may name the trees even if
-        // the sync after fails, so from here on they stay for `recover`.
+        // The record can name the trees once the rename lands, even if
+        // the sync after it fails. From here on, the trees stay for
+        // `recover`.
         atomic(&self.folder.join(RECORD), &record)?;
         recover(&self.folder, roots)?;
         Ok(self.folder.clone())
     }
 
-    /// Writes every root into `.<root>.writing`, each pushed to `staged` as
-    /// it is made; gives the save record that commits them.
+    /// Writes every root into its `.<root>.writing` tree. It pushes each
+    /// tree to `staged` as it makes it. It returns the save record that
+    /// commits the trees.
     fn stage_trees(&self, roots: &[&str], staged: &mut Vec<PathBuf>) -> Result<Vec<u8>> {
         let folder = &self.folder;
         let maps = self.module.islands().and_then(|i| i.maps());
@@ -341,7 +350,8 @@ impl Project {
             let own = self.files.get(&path).map(Vec::as_slice);
             write_file(&target(&path)?, merge_modops(own, &body)?.as_bytes())?;
         }
-        // A synced file still needs durable entries for each directory in its path.
+        // A synced file still needs a durable entry in each directory on
+        // its path.
         let mut dirs: Vec<_> = after
             .iter()
             .map(|r| folder.join(format!(".{r}.writing")))
@@ -404,8 +414,9 @@ mod tests {
         p
     }
 
-    // Both the old and new listings name their own island bytes. Only the
-    // record decides which manifest and listing belong to the live trees.
+    // The old and new listings each name their own island bytes. Only the
+    // record decides which manifest and listing belong with the live
+    // trees.
     fn interrupted(dir: &Path, commit: bool) -> PathBuf {
         let folder = dir.join("project");
         let next = dir.join("next");
@@ -460,7 +471,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let folder = interrupted(dir.path(), false);
         fs::rename(folder.join("data"), folder.join(".data.old")).unwrap();
-        // Second trunk crash state: a live tree and an obsolete backup.
+        // The second root keeps a live tree beside an obsolete backup.
         fs::rename(
             folder.join(".addondata.writing"),
             folder.join(".addondata.old"),
@@ -504,9 +515,10 @@ mod tests {
         check(&folder, "old");
     }
 
-    // A first save that fails in the editor's own hands (here a file whose
-    // path runs through another file) takes back the trees it staged, so
-    // the folder isn't left blocked as an interrupted first save.
+    // A first save can fail in the editor's own hands. Here one file's
+    // path runs through another file. The save takes back the trees it
+    // staged. The folder then stays usable, not blocked as an interrupted
+    // first save.
     #[test]
     fn a_failed_first_save_leaves_the_folder_usable() {
         let dir = tempfile::tempdir().unwrap();
@@ -536,7 +548,8 @@ mod tests {
         fs::write(folder.join("addondata/Large.dds"), &large).unwrap();
         let mut p = Project::open(&folder, GAME).unwrap();
         assert!(p.kept.contains_key("addondata/large.dds"));
-        // A retry on this open project must recover before linking kept files.
+        // A retry on this open project must run recovery first. Only then
+        // can it link the kept files.
         fs::rename(folder.join("addondata"), folder.join(".addondata.old")).unwrap();
         p.info.name = "saved".into();
         p.write().unwrap();
@@ -566,8 +579,8 @@ mod tests {
         );
     }
 
-    // Roots belong to the game, not to its islands: a game with screens and
-    // no islands keeps its projects.
+    // Roots belong to the game, not to its islands. A game with screens
+    // and no islands still keeps its projects.
     #[test]
     fn a_ui_only_game_creates_saves_and_reopens_a_project() {
         let screens: &PartialGame = &PartialGame::Screens;
@@ -595,9 +608,10 @@ mod tests {
         );
     }
 
-    // A game the registry doesn't know saves under its own root, with its
-    // own manifest number and no installer, and reopens with its models: a
-    // mesh past `KEEP_FROM` is still read, because its kind names files.
+    // A game outside the registry saves under its own root. It uses its
+    // own manifest number. It has no installer. It reopens with its
+    // models. A mesh past `KEEP_FROM` still reads, because its kind names
+    // the files to look inside.
     #[test]
     fn a_skeleton_project_saves_and_reopens_without_packaging() {
         use crate::games::fixtures::SKELETON;
@@ -701,7 +715,7 @@ mod tests {
             .reopen_failed
             .expect("the reason is kept for the editor");
         assert!(why.contains("mods/other"), "{why}");
-        // The broken project is left exactly as it was, for the user to look at.
+        // Leave the broken project as it was. The user can inspect it.
         assert_eq!(fs::read(broken.join(SETTINGS)).unwrap(), b"{");
         assert!(broken.join("data/other.fixture").is_file());
     }
@@ -713,8 +727,8 @@ mod tests {
         let mut p = Project::create(&folder, "one", "isles", GAME).unwrap();
         p.stage("data/one.fixture", b"one".to_vec());
         p.write().unwrap();
-        // A later save added its first addondata file and stopped before its
-        // record: only the staging tree exists for that root.
+        // A later save added its first addondata file. It stopped before
+        // its record. Only the staging tree exists for that root.
         fs::create_dir(folder.join(".addondata.writing")).unwrap();
         fs::write(folder.join(".addondata.writing/new.fixture"), b"new").unwrap();
         recover(&folder, &ROOTS).unwrap();

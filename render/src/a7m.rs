@@ -1,8 +1,8 @@
 // The 117 and 1800 ground: the ranked splat over the six a7m slots per
-// texel, with the material set's grit on top and the island's tint map
-// multiplied in, as Anno's terrain shader orders them. Owns the splat's
-// device copies (layer arrays, palettes built from the CPU control maps,
-// the grit and its mask) and the relief scan that asks for finer tiles.
+// texel, the material set's grit on top, and the island's tint map
+// multiplied in, as Anno's terrain shader orders them. This file holds
+// the splat's device copies (layer arrays, palettes from the CPU control
+// maps, the grit and its mask) and the relief scan for finer tiles.
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -1054,7 +1054,7 @@ impl terrain::Ground for A7mGround {
         match index {
             Ok(i) => cache[i] = entry,
             Err(i) if cache.len() < 4096 => cache.insert(i, entry),
-            // Queries may be arbitrary rectangles. Bound retained scan results.
+            // Queries can be any rectangle, so bound what the scan keeps.
             Err(_) => {
                 cache.clear();
                 cache.push(entry);

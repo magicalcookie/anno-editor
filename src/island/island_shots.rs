@@ -1,24 +1,26 @@
-// Screenshot regression over every shipped island of each game: each
-// island opens as the Islands pane opens it, its background jobs run to the
-// end, one frame from the opening camera is drawn offscreen and compared
-// with the reference image of the last accepted run.
+// Screenshot regression over every shipped island of each game. Each
+// island opens as the Islands pane opens it. Its background jobs run to
+// the end. One frame from the opening camera draws offscreen and compares
+// against the reference from the last accepted run.
 //
 // `ANNO117_DIR=… ANNO1800_DIR=… ISLAND_SHOTS=<dir>
-// cargo test --release island_shots -- --ignored --nocapture`, ANNO2070_DIR
-// for 2070. A game is skipped without its *_DIR, or left out of
-// ISLAND_GAMES (117,1800,2070). References live in `$ISLAND_SHOTS/ref/<game>/
-// <virtual path>.png`; an island without one gets it written and passes.
-// A mismatch writes expected, actual, diff and one side-by-side compare
-// image under `$ISLAND_SHOTS/fail/`, and the test fails at the end listing
-// them all. ISLAND_SHOTS_UPDATE=1 rewrites every reference (accept the
-// current look). ISLAND_FILTER keeps paths containing it. ISLAND_SHOTS_SIZE
-// (1280x720) is the target in pixels. ISLAND_SHOTS_TOLERANCE (0.5) is the
-// share of pixels in percent allowed to move by more than 8 of 255 in any
-// channel, the same "an eye could see it" cutoff gpu_bench_compare prints.
+// cargo test --release island_shots -- --ignored --nocapture`. Set
+// ANNO2070_DIR for 2070. The test skips a game without its *_DIR, or one
+// left out of ISLAND_GAMES (117,1800,2070). References live in
+// `$ISLAND_SHOTS/ref/<game>/<virtual path>.png`. An island without one
+// gets it written and passes. A mismatch writes expected, actual, diff
+// and one side-by-side compare image under `$ISLAND_SHOTS/fail/`. The test
+// then fails at the end and lists them all. ISLAND_SHOTS_UPDATE=1 rewrites
+// every reference and accepts the current look. ISLAND_FILTER keeps paths
+// that contain it. ISLAND_SHOTS_SIZE (1280x720) sets the target size in
+// pixels. ISLAND_SHOTS_TOLERANCE (0.5) is the share of pixels, in percent,
+// allowed to move by more than 8 of 255 in any channel. That is the same
+// "an eye could see it" cutoff gpu_bench_compare prints.
 //
-// Not run with the suite: it loads every island's models, minutes per game.
-// The renderer clock is a process global (HELD_CLOCK), so this test must
-// not share the process with gpu_bench or water_shots.
+// This test does not run with the suite. It loads every island's models and
+// takes minutes per game. The renderer clock is a process global
+// (HELD_CLOCK). This test must not share the process with gpu_bench or
+// water_shots.
 use super::IslandEditor;
 use super::gpu_bench::settle;
 use super::test_support::{assets, install, install_1800};
@@ -72,9 +74,9 @@ fn side_by_side(
     out
 }
 
-/// One island drawn from its opening camera, in the reference conditions:
-/// noon, clock and waves held, the sea at 4 s, default graphics but for
-/// animation.
+/// Draws one island from its opening camera in the reference conditions.
+/// Noon. Clock and waves held. The sea at 4 s. Default graphics, with
+/// animation off.
 fn shoot(
     install: &Arc<anno_formats::vfs::Install>,
     assets: &Arc<anno_formats::assets::Assets>,

@@ -1,9 +1,9 @@
-// Anno 2070: the editor lists, previews and extracts its files, edits its
-// islands through their own codec (`island`), lights them by the game's own
-// light profiles and sky (`scene`, `sky`), draws their sea (`water`), and
-// other games can bring its models in as props (`model`). No UI screens or
-// packaging yet. Owns its `Profile`, its launcher wording and its archive
-// mount order.
+// Anno 2070. The editor lists, previews, and extracts its files. It edits
+// islands through their own codec (`island`). It lights them with the
+// game's light profiles and sky (`scene`, `sky`) and draws their sea
+// (`water`). Other games can bring 2070 models in as props (`model`). No
+// UI screens or packaging yet. This file owns the `Profile`, launcher
+// wording, and archive mount order.
 
 pub mod assets;
 mod files;
@@ -111,12 +111,13 @@ impl Module for Anno2070 {
     }
 }
 
-// Islands edit their terrain, paint, blockers and objects, and place models
-// as objects that copy shipped records. No `harbours()`: the shared coast,
-// slot and work-area pieces are the later games' object-store records,
-// while 2070's harbours are `Harbour` handles (12,900 wall records) laid by
-// its codec (`harbour_along`), and its resources are handles too, with no
-// slot records to collect. Ground words brought over keep their own.
+// Islands edit terrain, paint, blockers, and objects. Placed models
+// become objects that copy shipped records. There is no `harbours()`.
+// The shared coast, slot, and work-area pieces belong to later games'
+// object-store records. 2070 harbours are `Harbour` handles instead:
+// 12,900 wall records, laid by its codec (`harbour_along`). Its resources
+// are handles too. There are no slot records to collect. Ground words
+// brought over keep their own wording.
 impl Islands for Anno2070 {
     fn rules(&self) -> &'static IslandRules {
         &RULES
@@ -401,13 +402,13 @@ const PLAYER_COLORS: [anno_core::game::PlayerColor; 8] = {
     ]
 };
 
-/// The order Anno5.exe mounts `maindata`, by the names it builds
-/// (`data%d`, `%s%d` for the language, `patch%d`, `addon%d`,
-/// `addon_%s%d`, `exedata`) and checked against the archives: where two
-/// hold the same path, the later one here has the newer file (patches over
-/// every data and language archive, addon0 over patch7, addon_eng over
-/// eng7, exedata over patch1-3). Every language mounts: their files sit
-/// under `data/loca/<language>/`, apart from each other.
+/// The order Anno5.exe mounts `maindata`. It follows the names the exe
+/// builds: `data%d`, `%s%d` for the language, `patch%d`, `addon%d`,
+/// `addon_%s%d`, `exedata`. Archive contents confirm it. Where two
+/// archives hold one path, the later one here holds the newer file.
+/// Patches beat data and language archives. addon0 beats patch7.
+/// addon_eng beats eng7. exedata beats patch1-3. Every language mounts.
+/// Their files sit apart, under `data/loca/<language>/`.
 pub(crate) const ARCHIVE_FAMILIES: &[&str] = &[
     "data",
     "cze",

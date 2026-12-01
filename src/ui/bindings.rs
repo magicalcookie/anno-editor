@@ -1,12 +1,9 @@
-// Owns data bindings in the editor: the Bindings pane (the bindings of the
-// selected widget's file that read or write it, or all of them, with what
-// each read and wrote in the last layout), the inspector's Data section
-// that binds a widget property to game data, an input or a value, and the
-// catalog of game data the install's templates bind. Also where the
-// editor's words for bindings come from: slots (`FileTable::label`, and
-// `slot_label` for the timeline's lanes), converters (`logic_name`),
-// values (`short`) and kinds; built-in property names are
-// `Builtin::name` (evaluate.rs).
+// Data bindings in the editor. This file holds the Bindings pane, the
+// inspector Data section, and the game-data catalog from shipped templates.
+// It also names slots, converters, values, and kinds for the UI. Slot names
+// come from `FileTable::label` and `slot_label`. Converter names come from
+// `logic_name`. Short values come from `short`. Built-in property names come
+// from `Builtin::name` in evaluate.rs.
 use super::UiEditor;
 use super::evaluate::Builtin;
 use crate::editor::{Editor, empty_pane};
@@ -22,8 +19,8 @@ use gpui_editor_kit::{
     widgets::{Tooltip, button, info_row, panel_header, section, vscroll},
 };
 
-/// A slot label for messages: without the `-` template property names
-/// carry in the file, as the graph's pins show them.
+/// Cleans a slot label for messages. It drops the `-` that template property
+/// names carry in files. Graph pins show names in this form.
 pub(super) fn plain(label: String) -> String {
     label
         .replace(" · -", " · ")
@@ -31,19 +28,17 @@ pub(super) fn plain(label: String) -> String {
         .to_owned()
 }
 
-/// Names a widget's property path that `asset` alone cannot: see
+/// Names a widget property path that `asset` alone cannot name. See
 /// [`slot_label`].
 pub(super) type PathName<'a> = dyn Fn(usize, &[(u32, u32)]) -> Option<String> + 'a;
 
-/// What a slot is, in words: "Glow · AlphaTint", "-Size", "15",
-/// "BtnOverlay_DS › clip Enter · Stop". `input(widget, path)` names what
-/// `asset` alone cannot: a container's template inputs (`[uid]`,
-/// properties of the container's template) and component properties
-/// (`[component uid, property uid]`, properties of the ComponentTemplate).
-/// `steps` names what a nested slot walks through below its container
-/// ([`nested_steps`]). The Bindings pane names through
-/// [`FileTable::label`], the timeline its lanes with what its templates
-/// tell.
+/// Names a slot in words. Examples are "Glow · AlphaTint", "-Size", "15",
+/// and "BtnOverlay_DS › clip Enter · Stop". `input(widget, path)` names paths
+/// that `asset` alone cannot name. It covers container template inputs as
+/// `[uid]`. It covers component properties as `[component uid, property uid]`.
+/// `steps` names the path a nested slot takes below its container. See
+/// [`nested_steps`]. The Bindings pane uses [`FileTable::label`]. Timeline
+/// lanes use names from their templates.
 pub(super) fn slot_label(
     sources: &anno_formats::phx::Sources,
     asset: &Asset,
@@ -80,8 +75,8 @@ pub(super) fn slot_label(
                 what.unwrap_or_else(|| path_label(asset, fields, path))
             )
         }
-        // Steps not known (a template not in the install) read as `…`:
-        // "BtnOverlay_DS › · Start" said nothing (round 15, R16O5).
+        // Unknown steps read as `…`. A missing template causes this case.
+        // "BtnOverlay_DS › · Start" named no clip (round 15, R16O5).
         Some(Slot::Nested { widget, path, .. }) => format!(
             "{} › {} · {}",
             name(*widget),
@@ -111,11 +106,11 @@ pub(super) fn slot_label(
     }
 }
 
-/// The names of what a nested slot walks through below its container:
-/// the widgets `inner` names by object id, from the container's
-/// `template` down, the last maybe one of its clips (round 15:
-/// "BtnOverlay_DS › · Start" named no clip). `open` reads the template a
-/// step's widget shows. Stops at the first step it cannot name.
+/// Names each step a nested slot takes below its container. `inner` lists
+/// widgets by object id, from the container `template` down. The last step
+/// may name a clip in that template. Round 15 missed that case.
+/// "BtnOverlay_DS › · Start" named no clip. `open` reads the template a step
+/// shows. The walk stops at the first step it cannot name.
 pub(super) fn nested_steps(
     template: std::sync::Arc<Asset>,
     inner: &[Guid],
@@ -142,7 +137,7 @@ pub(super) fn nested_steps(
     names
 }
 
-/// The suffix for PropertyField `field`: 2–5 pick x, y, z, w.
+/// Suffix for PropertyField `field`. Values 2–5 pick x, y, z, and w.
 fn axis(field: u32) -> &'static str {
     match field {
         2 => ".x",
@@ -153,7 +148,7 @@ fn axis(field: u32) -> &'static str {
     }
 }
 
-/// A widget property path: builtins by name, data paths by their ids.
+/// Formats a widget property path. Built-ins use names. Data paths use ids.
 pub(super) fn path_label(asset: &Asset, fields: &DataFields, path: &[(u32, u32)]) -> String {
     match path {
         [(field, id)] if id & Slot::BUILTIN != 0 => {
@@ -202,7 +197,7 @@ pub(super) fn path_label(asset: &Asset, fields: &DataFields, path: &[(u32, u32)]
     }
 }
 
-/// A value in a few characters: floats trimmed, vectors in brackets.
+/// Formats a value in a few chars. Floats trim. Vectors use brackets.
 pub(super) fn short(sources: &anno_formats::phx::Sources, v: &DefaultValue) -> String {
     let f = |bits: u32| {
         let x = f32::from_bits(bits);
@@ -234,12 +229,12 @@ pub(super) fn short(sources: &anno_formats::phx::Sources, v: &DefaultValue) -> S
     }
 }
 
-/// The Assign converter: a plain copy.
+/// Id of the Assign converter. It is a plain copy.
 pub(super) const ASSIGN: u32 = name_crc(b"AssignConverterInstance");
 
-/// A converter as the graph, the List and messages name it, and its
-/// inputs: the order the shipped files tell (`binding::Converter`), a, b, c
-/// otherwise.
+/// Names a converter for the graph, the List, and messages. It also names
+/// its inputs. Input order comes from shipped files in `binding::Converter`.
+/// Unknown converters fall back to a, b, c.
 pub(super) fn logic_name(name: &str, inputs: usize) -> (String, Vec<String>) {
     let (title, named): (&str, &[&str]) = match name {
         "Assign" => ("copy", &[""]),
@@ -288,32 +283,35 @@ pub(super) fn logic_name(name: &str, inputs: usize) -> (String, Vec<String>) {
     (title.to_owned(), names)
 }
 
-/// A converter's title in a sentence: "×  Multiply" reads "Multiply".
+/// Trims a converter title for use in a sentence. "×  Multiply" reads as
+/// "Multiply".
 pub(super) fn in_words(title: &str) -> &str {
     title.rsplit("  ").next().unwrap_or(title)
 }
 
-/// One slot of a binding: its label, the widget it names in the file (a
-/// click selects it), and for a constant of the open file the span of its
-/// stored value (editable in place).
+/// One binding slot as the pane shows it. It holds a label and the widget it
+/// names. A click picks that widget. A constant in the open file also holds
+/// the span of its stored value for in-place edits.
 #[derive(Clone)]
 pub(super) struct Chip {
     label: String,
     widget: Option<usize>,
     constant: Option<usize>,
-    /// The colour a fixed colour is, editable or not: shown as a swatch.
+    /// RGB of a fixed colour slot. The pane draws it as a swatch. It may be
+    /// editable or not.
     rgb: Option<[u8; 3]>,
-    /// Game data (a view model or its field), drawn as the graph draws its
-    /// view-model nodes, apart from the widgets' properties.
+    /// True for game data, such as a view model or one of its fields. The pane
+    /// draws it apart from widget properties, as the graph draws model nodes.
     model: bool,
 }
 
-/// The PropertyType slot `s` holds by where it is defined: a container's
-/// input or a component's property by its template (`defined(widget,
-/// component, uid)`), else what the file itself says (built-ins, its own
-/// properties, game data fields). One axis of anything is a number (round 6
-/// refused a Float onto a container's SizeIn.x, as the game's files do
-/// 1,017 times). `FileTable::kind` and the golden checks both ask this.
+/// Finds the PropertyType slot `s` holds, from its definition site. A
+/// container input or component property reads its type from its template.
+/// `defined(widget, component, uid)` gives that type. Other slots use file
+/// data. That covers built-ins, own properties, and game data fields. One
+/// axis of any value counts as a number. Round 6 once refused a Float on a
+/// container's SizeIn.x. Game files do that 1,017 times. `FileTable::kind`
+/// and the golden checks both use this helper.
 pub(super) fn defined_kind(
     asset: &Asset,
     fields: &DataFields,
@@ -339,11 +337,10 @@ pub(super) fn defined_kind(
     by_definition.or_else(|| slot_kind(asset, fields, slots, s))
 }
 
-/// The PropertyType a slot holds, when the file tells it: constants by
-/// the kind stored with them (by their value when none is), template
-/// properties by their kind, built-in widget properties by what they are,
-/// game data by its field. Container inputs and component properties live
-/// in other files: unknown here.
+/// Finds a slot's PropertyType from this file alone. Constants use a stored
+/// kind, or the kind of their value. Template properties use their own kind.
+/// Built-ins use fixed kinds. Game data uses its field kind. Container inputs
+/// and component properties live in other files. They stay unknown here.
 pub(super) fn slot_kind(
     asset: &Asset,
     fields: &DataFields,
@@ -377,7 +374,7 @@ pub(super) fn slot_kind(
     })
 }
 
-/// The PropertyType a value is.
+/// Returns the PropertyType for a stored value.
 pub(super) fn value_kind(v: &DefaultValue) -> Option<u32> {
     Some(match v {
         DefaultValue::Bool(_) => T_BOOL,
@@ -391,16 +388,15 @@ pub(super) fn value_kind(v: &DefaultValue) -> Option<u32> {
     })
 }
 
-/// `UiEditor::file_table`'s last result: the file and layout generation it
-/// was built for.
+/// Cache entry for `UiEditor::file_table`. It holds the file key, the layout
+/// generation, and the built table.
 pub(super) type TableCache = ((Option<Guid>, u64), u64, std::sync::Arc<FileTable>);
 
-/// The bindings of one file as the editor shows them: see
-/// [`UiEditor::file_table`]. The Bindings pane lists them, the graph draws
-/// them.
+/// Bindings of one file in editor form. See [`UiEditor::file_table`]. The
+/// Bindings pane lists them. The graph draws them.
 pub(super) struct FileTable {
-    /// The template (None: the open file) and the instance key of the copy
-    /// whose traces `eval` holds.
+    /// File key for this table. `None` means the open file. The second part
+    /// keys the instance copy whose traces `eval` holds.
     pub file: (Option<Guid>, u64),
     pub asset: std::sync::Arc<Asset>,
     pub widgets: std::sync::Arc<[Widget]>,
@@ -408,28 +404,28 @@ pub(super) struct FileTable {
     /// The game's field table, which names and types data paths.
     pub fields: &'static DataFields,
     inputs: std::collections::HashMap<usize, std::sync::Arc<Asset>>,
-    /// Components (and effects) the slots address, by (widget, component
-    /// uid): the instance's name and its ComponentTemplate, which names
-    /// their properties.
+    /// Components and effects that slots address. The key is (widget, component
+    /// uid). Each value holds the instance name and its ComponentTemplate.
+    /// That template names the component's properties.
     components: std::collections::HashMap<(usize, u32), (String, std::sync::Arc<Asset>)>,
-    /// Native properties of a container's template root the slots address
-    /// by one id, by (widget, uid): a button's OnMouseEnter comes from its
-    /// WidgetType, not from the template's inputs. Its name, kind
-    /// (OnMouseEnter is an Event) and the widget type that defines it.
+    /// Native properties of a container template root. Slots address them by
+    /// one id. The key is (widget, uid). A button's OnMouseEnter comes from its
+    /// WidgetType. It does not come from template inputs. Each value holds a
+    /// name, a kind, and the defining widget type. OnMouseEnter is an Event.
     native: std::collections::HashMap<(usize, u32), (String, u32, Option<Guid>)>,
-    /// Slots inside nested templates: each step's name, the widget it walks
-    /// into or at the end a clip there.
+    /// Step names for slots in nested templates. Each name is a widget the
+    /// path enters. The last name may be a clip.
     nested: std::collections::HashMap<usize, Vec<String>>,
-    /// The slots that are events, one bit each (see `resolve_events`).
+    /// Event slots as a bitset. One bit marks one slot. See `resolve_events`.
     events: Vec<u64>,
     pub eval: Option<super::scene::FileEval>,
-    /// The install's enum names and widget types, for labels and
-    /// descriptions.
+    /// Install enum names and widget types. Labels and help text read them.
     pub sources: std::sync::Arc<anno_formats::phx::Sources>,
 }
 
 impl FileTable {
-    /// Slot `slot` in words: "Glow · AlphaTint", "-Size", "15".
+    /// Names slot `slot` in words. Examples are "Glow · AlphaTint", "-Size",
+    /// and "15".
     pub fn label(&self, slot: usize) -> String {
         let input = |w: usize, path: &[(u32, u32)]| match *path {
             [(_, uid)] => {
@@ -470,10 +466,10 @@ impl FileTable {
         )
     }
 
-    /// The PropertyType slot `s` holds: a component's or container's
-    /// property by its definition (Icon3D.IconType is an enum: round 5
-    /// wired it into X), else what the file itself says (built-ins, its
-    /// own properties, game data fields).
+    /// Finds the PropertyType slot `s` holds. A component or container property
+    /// reads its type from its definition. Icon3D.IconType is an enum. Round 5
+    /// wired it into X by mistake. Other slots use file data. That covers
+    /// built-ins, own properties, and game data fields.
     pub fn kind(&self, s: usize) -> Option<u32> {
         let defined = |w: usize, component: Option<u32>, uid: u32| {
             let t = match component {
@@ -494,9 +490,9 @@ impl FileTable {
         defined_kind(&self.asset, self.fields, &self.table.slots, s, &defined)
     }
 
-    /// What slot `s` is for, in the words of the game's Phoenix sources: a
-    /// widget type's own property (a button's OnPress: "Dispatched when
-    /// the player presses…") or a component's.
+    /// Help text for slot `s`, from the game's Phoenix sources. It can name a
+    /// widget type property, such as a button's OnPress. It can also name a
+    /// component property.
     pub fn description(&self, s: usize) -> Option<String> {
         let Slot::Widget {
             widget: Some(w),
@@ -522,8 +518,8 @@ impl FileTable {
         }
     }
 
-    /// The events container widget `w`'s widget type declares (a button's
-    /// OnPress, OnMouseEnter), by name: (uid, name).
+    /// Lists events from container widget `w`'s widget type. It returns (uid,
+    /// name) pairs. A button gives OnPress and OnMouseEnter.
     pub fn type_events(&self, w: usize) -> Vec<(u32, String)> {
         let mut out: Vec<(u32, String)> = self
             .native
@@ -535,18 +531,19 @@ impl FileTable {
         out
     }
 
-    /// The template container widget `w` shows, when the file has one.
+    /// Returns the template container widget `w` shows, if the file has one.
     pub fn template(&self, w: usize) -> Option<&Asset> {
         self.inputs.get(&w).map(|t| &**t)
     }
 
-    /// The view model slot `s` is or reads into: (the widget whose inputs
-    /// hold it, 0 for this file's own, the object property's uid). A view
-    /// model is the game data a screen or a container is handed: an object
-    /// input (PropertyType 0x13, typed by its GameObjectTemplate: `-Data`,
-    /// GameContext, a button's BtnEvents). Its fields are the steps after
-    /// it. Everything else (built-ins, components, value inputs) is a
-    /// property. Round 17 (user): the two read alike everywhere.
+    /// Finds the view model slot `s` is, or reads into. It returns the widget
+    /// whose inputs hold it, plus the object property uid. Widget 0 means this
+    /// file's own inputs. A view model is game data handed to a screen or a
+    /// container. It is an object input of PropertyType 0x13. Its
+    /// GameObjectTemplate gives its class. Examples are `-Data`, GameContext,
+    /// and a button's BtnEvents. Path steps after it are its fields. Built-ins,
+    /// components, and value inputs count as properties. Round 17 made the two
+    /// cases read the same in the UI.
     pub fn view_model(&self, s: usize) -> Option<(usize, u32)> {
         let object = |w: usize, uid: u32| {
             let props = match w {
@@ -576,8 +573,8 @@ impl FileTable {
         }
     }
 
-    /// A view model's name: its property's, without the input dash
-    /// ("Data", "BtnEvents").
+    /// Names a view model from its property. It drops the input dash. Results
+    /// look like "Data" and "BtnEvents".
     pub fn view_model_name(&self, w: usize, uid: u32) -> String {
         let named = |a: &Asset| {
             a.properties()
@@ -592,10 +589,10 @@ impl FileTable {
         .unwrap_or_else(|| format!("{uid:08x}"))
     }
 
-    /// The EnumAsset slot `s` holds an entry of, when known: a template
-    /// or container input's or a component property's own, or for a
-    /// label's alignment, overflow and sizing the shipped enum of that
-    /// name.
+    /// Finds the EnumAsset that slot `s` draws entries from, when known. The
+    /// asset can come from the slot's own template, container, or component
+    /// property. Label alignment, overflow, and sizing use the shipped enum
+    /// with that name.
     pub fn enum_of(&self, s: usize) -> Option<Guid> {
         let own = |t: &Asset, uid: u32| {
             t.properties()
@@ -633,10 +630,10 @@ impl FileTable {
         }
     }
 
-    /// Whether slot `s` is an event or an action (a press, a clip's
-    /// Completed or Start, a widget being shown): something that happens,
-    /// holding no value. A place of no kind of its own is one when what it
-    /// meets says so (`resolve_events`); None when nothing does.
+    /// Reports if slot `s` carries an event or an action. Presses, clip
+    /// Completed or Start, and a widget shown event count here. Such slots hold
+    /// no value. A slot with no own kind can still count as an event through
+    /// `resolve_events`. Unknown slots return `None`.
     pub fn event_slot(&self, s: usize) -> Option<bool> {
         if self
             .events
@@ -648,8 +645,8 @@ impl FileTable {
         self.own_event(s)
     }
 
-    /// Whether slot `s` is an event by its own kind; None when it has none
-    /// known (an object's fields, a widget type's own properties).
+    /// Reports if slot `s` is an event by its own kind. Object fields and
+    /// widget-type properties have no known kind here. They return `None`.
     fn own_event(&self, s: usize) -> Option<bool> {
         match self.table.slots.get(s)? {
             Slot::Clip { .. } => return Some(true),
@@ -673,20 +670,19 @@ impl FileTable {
         self.kind(s).map(|k| k == T_EVENT || k == T_ACTION)
     }
 
-    /// What binding `i` carries: per source, whether it is an event, and
-    /// whether what it writes is one. Data and events meet only through
-    /// the converters made for it: FalseToTrueChange, TrueToFalseChange
-    /// and ValueChange send an event when a value changes; EventToTrue and
-    /// EventToFalse set a yes/no when one arrives; EventAssign writes its
-    /// value (every first of a pair) when its event (every second)
-    /// arrives. A copy or a pass if / unless / if-else carries whatever its
-    /// values are, an event when either end says so (an object's field
-    /// has no kind of its own).
+    /// Reports what binding `i` carries. It marks each source as event or
+    /// value. It marks the output the same way. Data and events meet through
+    /// built converters only. FalseToTrueChange, TrueToFalseChange, and
+    /// ValueChange send an event on a value change. EventToTrue and
+    /// EventToFalse set a yes/no value on an event. EventAssign writes the
+    /// first item of each pair when the second item's event fires. A copy or
+    /// a pass converter carries its value kind through. It counts as an event
+    /// flow if either end says so. An object field has no own kind.
     pub fn flow(&self, i: usize) -> Flow {
         self.flow_by(i, &|s| self.event_slot(s))
     }
 
-    /// `flow` with the slots' event-ness from `event`.
+    /// Core of `flow`. The `event` callback gives each slot's event state.
     fn flow_by(&self, i: usize, event: &dyn Fn(usize) -> Option<bool>) -> Flow {
         let b = &self.table.bindings[i];
         let ins: Vec<Option<bool>> = b.sources.iter().map(|&s| event(s)).collect();
@@ -737,14 +733,13 @@ impl FileTable {
         }
     }
 
-    /// The slots that are events, one bit each. A place of no kind of its
-    /// own (an object's field, a result kept somewhere) is one when it meets
-    /// one: copied from or into an event, written by a converter that sends
-    /// one, read where a converter takes one. Carried along copies and gates
-    /// both ways until nothing changes; a gate's condition stays a value.
-    /// Drawing, the List and the wire verdicts all read this (round 16:
-    /// BtnEvents.Leave, only ever copied into clip Leave · Start, was drawn
-    /// orange yet dropped onto a pass if's condition).
+    /// Builds the event bitset for all slots. A slot with no own kind counts
+    /// as an event when it meets one. That can be a copy to or from an event,
+    /// a write from an event converter, or a read by one. The mark spreads
+    /// through copies and gates in both directions. It runs to a fixed point.
+    /// A gate condition stays a value. Drawing, the List, and wire checks read
+    /// this set. Round 16 drew BtnEvents.Leave in orange, yet allowed a drop
+    /// onto a pass-if condition. It had only fed clip Leave · Start.
     fn resolve_events(&self) -> Vec<u64> {
         let n = self.table.slots.len();
         let own: Vec<Option<bool>> = (0..n).map(|s| self.own_event(s)).collect();
@@ -753,7 +748,7 @@ impl FileTable {
         for s in (0..n).filter(|&s| own[s] == Some(true)) {
             bits[s / 64] |= 1 << (s % 64);
         }
-        // Each pass that changes anything marks one more slot.
+        // Each pass that finds work marks at least one more slot.
         for _ in 0..=n {
             let mut more = Vec::new();
             for (i, b) in self.table.bindings.iter().enumerate() {
@@ -779,7 +774,7 @@ impl FileTable {
         bits
     }
 
-    /// Binding `i`'s converter by name.
+    /// Returns binding `i`'s converter name.
     pub fn converter(&self, i: usize) -> String {
         let c = self.table.bindings[i].converter;
         anno_formats::phx::binding::converter_name(c)
@@ -788,19 +783,19 @@ impl FileTable {
             .unwrap_or_else(|| format!("{c:08x}"))
     }
 
-    /// Binding `i`'s converter as the graph, the List and messages name it,
-    /// and its inputs (see [`logic_name`]).
+    /// Names binding `i`'s converter and inputs for the graph, List, and
+    /// messages. See [`logic_name`].
     pub fn logic(&self, i: usize) -> (String, Vec<String>) {
         logic_name(&self.converter(i), self.table.bindings[i].sources.len())
     }
 
-    /// The last layout's run of binding `i`.
+    /// Returns the last layout trace for binding `i`, if it ran.
     pub fn trace(&self, i: usize) -> Option<super::evaluate::Trace> {
         self.eval.as_ref()?.trace.get(i)
     }
 
-    /// Whether binding `i` ran in the last layout, and "(args) → value" or
-    /// why it did not, in words.
+    /// Reports if binding `i` ran in the last layout. The text reads as
+    /// "(args) → value" on a run. Else it states why the binding did not run.
     pub fn outcome(&self, i: usize) -> (bool, String) {
         let (b, table, trace) = (&self.table.bindings[i], &self.table, self.trace(i));
         let inputs = &self.inputs;
@@ -1647,11 +1642,11 @@ impl Editor {
 // selected widget and binds one of its properties to game data, a template
 // input or a value, through a few common converters.
 
-/// Game data shipped templates bind, by game-object class (an
-/// ObjectTemplate guid): the field paths known to exist on each, with ids
-/// that are right for it, and where an object at a path is handed whole to
-/// a template input of another class, that class's paths below it. Built
-/// once per game from every template.
+/// Game data that shipped templates bind, grouped by game-object class. A
+/// class is an ObjectTemplate guid. Each entry lists field paths known on
+/// that class, with ids that fit it. When a path hands a whole object to a
+/// template input of a new class, paths of that class sit below it. Code
+/// builds this once per game from all templates.
 pub struct Catalog {
     fields: &'static DataFields,
     by_class: std::collections::HashMap<Guid, Vec<Vec<u32>>>,
@@ -1659,14 +1654,14 @@ pub struct Catalog {
     links: std::collections::HashMap<Guid, Vec<(Vec<u32>, Guid)>>,
 }
 
-/// Levels of hand-off a catalog path follows, and how many paths a class
-/// lists at most: enough to reach a screen's panels from its root.
+/// Depth of object hand-offs a catalog path follows. The path cap per class
+/// sits beside it. Both bounds let a path reach screen panels from the root.
 const LINK_DEPTH: usize = 3;
 const MAX_PATHS: usize = 4000;
 
 impl Catalog {
-    /// Reads every compiled file in `generated` (the game's folder); its
-    /// paths are named through `fields`.
+    /// Builds the catalog from each compiled file in `generated`. That is the
+    /// game's UI folder. `fields` names the paths.
     pub fn build(
         install: &anno_formats::vfs::Install,
         generated: &str,
@@ -1734,8 +1729,8 @@ impl Catalog {
         }
     }
 
-    /// Field paths known on `class`, its own first, then those reached
-    /// through the objects it hands on, sorted by name.
+    /// Lists field paths known on `class`. Own fields come first. Paths through
+    /// handed-off objects follow. The list sorts by name.
     pub fn paths(&self, class: Guid) -> Vec<Vec<u32>> {
         let mut out: Vec<Vec<u32>> = Vec::new();
         let mut seen = std::collections::HashSet::new();
@@ -1773,7 +1768,8 @@ impl Catalog {
     }
 }
 
-/// `Data.TextData.Text`: field ids by name, unknown ones by id.
+/// Formats field ids as a dotted path, such as `Data.TextData.Text`. Unknown
+/// ids stay numeric.
 fn field_path(fields: &DataFields, ids: &[u32]) -> String {
     ids.iter()
         .map(|&id| {
@@ -1785,28 +1781,30 @@ fn field_path(fields: &DataFields, ids: &[u32]) -> String {
         .join(".")
 }
 
-/// PropertyType `k` by name ("Float", "Boolean"), else by number.
+/// Names PropertyType `k`, such as "Float" or "Boolean". Unknown codes use
+/// the number.
 pub(super) fn kind_name(k: u32) -> String {
     anno_formats::phx::property_type_name(k).map_or_else(|| format!("type {k}"), str::to_owned)
 }
 
 // PropertyType codes (`phx::property_type_name`).
 pub(super) const T_BOOL: u32 = 0x00;
-/// Something that happens (a press, a clip's Completed), not a value.
+/// An event, such as a press or a clip's Completed. It holds no value.
 pub(super) const T_EVENT: u32 = 0x09;
-/// Something done when an event arrives (a clip's Start).
+/// An action run when an event arrives, such as a clip's Start.
 pub(super) const T_ACTION: u32 = 0x0a;
 pub(super) const T_FLOAT: u32 = 0x03;
 pub(super) const T_STRING: u32 = 0x04;
 pub(super) const T_VEC2: u32 = 0x05;
 pub(super) const T_VEC3: u32 = 0x06;
-/// An enum: its values are entry ids (UInt32).
+/// An enum type. Its values are entry ids stored as UInt32.
 pub(super) const T_ENUM: u32 = 0x11;
 pub(super) const T_COLOR: u32 = 0x12;
-/// A game object, a view model (`FileTable::view_model`).
+/// A game object type. Slots of this type hold a view model. See
+/// `FileTable::view_model`.
 pub(super) const T_OBJECT: u32 = 0x13;
 
-/// A widget property the binder writes.
+/// A widget property that the binder can write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     Visible,
@@ -1824,9 +1822,9 @@ pub enum Target {
 }
 
 impl Target {
-    /// What shipped screens bind most (round 14: Size and ColorTint, bound
-    /// everywhere in the game's files, could only be rewired, never bound
-    /// anew).
+    /// Properties shipped screens bind most often. Round 14 added Size and
+    /// ColorTint. Game files bind them in many places. The binder could only
+    /// rewire them before that.
     pub(super) const ALL: [Target; 12] = [
         Target::Visible,
         Target::Alpha,
@@ -1842,9 +1840,9 @@ impl Target {
         Target::Rotation,
     ];
 
-    /// The property's name as the file, the graph and Data name it, one
-    /// name everywhere (round 9: the binder said Opacity and X where the
-    /// pins said AlphaTint and Position.x).
+    /// Name for this property in files, the graph, and Data. One name serves
+    /// all three. Round 9 split them. The binder said Opacity and X. Pins said
+    /// AlphaTint and Position.x.
     pub(super) fn label(self) -> String {
         let [(field, id)] = self.path()[..] else {
             unreachable!("binder targets are one built-in")
@@ -1854,7 +1852,7 @@ impl Target {
         format!("{name}{}", axis(field))
     }
 
-    /// What it is called in other tools, where the file's name says less.
+    /// Name used in other tools, where the file name is less clear.
     fn alias(self) -> Option<&'static str> {
         match self {
             Target::Alpha => Some("Opacity"),
@@ -1899,7 +1897,7 @@ impl Target {
         }
     }
 
-    /// Whether a widget of `kind` has the property.
+    /// Reports if a widget of `kind` has this property.
     pub(super) fn fits(self, kind: super::canvas::Kind) -> bool {
         use super::canvas::Kind;
         match self {
@@ -1910,7 +1908,7 @@ impl Target {
     }
 }
 
-/// Where the bound value comes from.
+/// Source of a bound value in the binder.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Source {
     /// A field path under one of the file's object-typed template
@@ -1922,7 +1920,7 @@ pub enum Source {
     Value,
 }
 
-/// What happens between source and target.
+/// Transform the binder applies between source and target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Transform {
     AsIs,
@@ -1951,13 +1949,12 @@ impl Transform {
         }
     }
 
-    /// Whether this transform for target `t` takes a source of `kind`: as
-    /// is by the graph's rule for copies (what the game's own files copy,
-    /// `graph::wiring::fits`), the others by what their converter reads. Equals
-    /// compares with a value typed as the source is, so it takes the kinds
-    /// a fixed value can be typed as; an enum by its entry id, as the
-    /// shipped files compare one (18 times; round 7 refused it here while
-    /// the graph took it).
+    /// Reports if this transform for target `t` accepts source type `kind`.
+    /// AsIs uses the graph copy rule in `graph::wiring::fits`. That rule comes
+    /// from game files. Other transforms accept what their converter reads.
+    /// Equals types its typed value as the source. It accepts each kind a fixed
+    /// value can take. An enum compares by entry id. Shipped files do that 18
+    /// times. Round 7 refused it here while the graph accepted it.
     fn accepts(self, t: Target, kind: u32) -> bool {
         match self {
             Transform::AsIs => super::graph::wiring::fits(kind, t.kind()),
@@ -1989,17 +1986,17 @@ impl Transform {
     }
 }
 
-/// What Bind will do (see `UiEditor::bind_plan`): the binding, the plain
-/// copies it replaces (binding indices, ascending), and the words.
+/// Plan for one Bind action. See `UiEditor::bind_plan`. It holds the new
+/// binding, plain copies it replaces in ascending index order, and the status text.
 pub(super) struct BindPlan {
     binding: anno_formats::phx::binding::NewBinding,
     replaces: Vec<usize>,
-    /// A fixed tint: its constant is a copied ColorType, set to this.
+    /// RGB for a fixed tint. Its constant is a copied ColorType set to this.
     tint: Option<[u8; 3]>,
     pub said: String,
 }
 
-/// The binder's state while a binding is being put together.
+/// Binder state while the user builds one binding.
 pub struct Binder {
     pub target: Target,
     pub source: Option<Source>,
@@ -2045,8 +2042,8 @@ impl Binder {
     }
 }
 
-/// `text` as a value of PropertyType `kind`. NaN and infinities are
-/// refused: typed into Opacity, NaN hid the widget and went into the file.
+/// Parses `text` as a value of PropertyType `kind`. NaN and infinite values
+/// fail. A NaN typed into Opacity once hid the widget and reached the file.
 fn typed_value(kind: u32, text: &str) -> anyhow::Result<DefaultValue> {
     let t = text.trim();
     Ok(match kind {
@@ -2104,10 +2101,10 @@ impl UiEditor {
             .collect()
     }
 
-    /// What Bind would do with the binder as it stands, or why not: every
-    /// check `bind` makes, without changing anything, so the binder can
-    /// say it under the button before the click (round 5 found the reason
-    /// only after it). The binding, the copies it replaces, and the words.
+    /// Plans a Bind from current binder state, or states why it cannot run.
+    /// It runs each check `bind` runs. It changes no file state. The binder can
+    /// show the result under the button before a click. Round 5 found the reason
+    /// only after the click.
     pub(super) fn bind_plan(&mut self) -> Result<BindPlan, String> {
         use anno_formats::phx::binding::{NewBinding, NewSlot};
         self.ensure_editable().map_err(|e| e.to_string())?;
@@ -2287,8 +2284,7 @@ impl UiEditor {
         })
     }
 
-    /// Works out what Bind would do when the binder's choices or the file
-    /// changed since it last did (see `Binder::plan`).
+    /// Replans Bind when binder picks or the file change. See `Binder::plan`.
     pub(super) fn refresh_bind_plan(&mut self) {
         let Some(b) = &self.binder else { return };
         let key = (
@@ -2308,11 +2304,9 @@ impl UiEditor {
         }
     }
 
-    /// Adds the binder's binding to the selected widget as one undo step
-    /// (see `bind_plan`, which says what it does or why not).
-    /// A plain fixed colour to copy for a new fixed tint: a ColorType
-    /// constant with its own colour (no palette entry), from this file
-    /// when it has one, else from the first shipped file that does.
+    /// Finds a plain fixed colour to copy for a new fixed tint. It must be a
+    /// ColorType constant with its own colour and no palette entry. This file
+    /// wins when it holds one. Else the first shipped file with one wins.
     fn colour_constant(&self) -> Option<Vec<u8>> {
         let own = |a: &anno_formats::phx::Asset| {
             let table = a.bindings(&a.widgets());
@@ -2339,6 +2333,8 @@ impl UiEditor {
         })
     }
 
+    /// Adds the binder's binding to the picked widget. The edit forms one undo
+    /// step. See `bind_plan` for the plan or the refusal text.
     pub(super) fn bind(&mut self) -> anyhow::Result<String> {
         let plan = self.bind_plan().map_err(anyhow::Error::msg)?;
         let mut next = self.asset.clone();
@@ -2365,8 +2361,8 @@ impl UiEditor {
         Ok(format!("Bound {}", plan.said))
     }
 
-    /// Removes bindings `indices` of this file as one undo step (a gate
-    /// pair the graph shows as one node is two).
+    /// Removes bindings at `indices` from this file in one undo step. A gate
+    /// pair counts as two bindings here. The graph draws that pair as one node.
     pub(super) fn unbind(&mut self, indices: &[usize]) -> anyhow::Result<String> {
         self.ensure_editable()?;
         let mut order = indices.to_vec();
@@ -2462,8 +2458,9 @@ impl Editor {
         .detach();
     }
 
-    /// The inspector's Data section for the selected widget of this file:
-    /// the bindings that write it (each removable), then the binder.
+    /// Draws the inspector Data section for the picked widget in this file. It
+    /// lists bindings that write the widget. Each row can remove its binding.
+    /// The binder follows.
     pub(super) fn data_section(
         &mut self,
         window: &mut Window,
@@ -3048,13 +3045,13 @@ mod tests {
         ui.commit(span, "0000ff").unwrap();
     }
 
-    // Needs the game: the plan under Bind follows the binder's choices, and
-    // is worked out when they change, not on every render. The binder
-    // refuses what the graph refuses: a yes/no template input into Opacity
-    // adds nothing. "Visible equals <enum>" binds, the value typed as the
-    // enum's entry id the way the shipped files compare one (round 7: the
-    // binder's own kind table refused what the graph and the game take);
-    // As is goes by the graph's rule: an enum into Opacity stays refused.
+    // Needs the game. The Bind plan tracks binder picks. It re-plans on a pick
+    // change, not on each render. The binder rejects what the graph rejects.
+    // A yes/no template input into Opacity adds no binding. "Visible equals
+    // <enum>" binds. Its typed value uses the enum entry id. Shipped files
+    // compare enums that way. Round 7 used a local kind table. It refused a
+    // case the graph and game accept. AsIs still follows the graph rule. An
+    // enum into Opacity stays refused.
     #[test]
     fn the_plan_follows_the_choices_and_refuses_the_wrong_kind() {
         let Some(mut ui) = open(ICON_ROW) else {
@@ -3123,13 +3120,12 @@ mod tests {
         );
     }
 
-    // Needs the game: what the binder writes is sound. A fixed value is
-    // taken as is (round 4: "equals true" compared true with "true" and hid
-    // the minimap); NaN and infinities are refused; binding a property a
-    // copy already sets replaces that copy in one step instead of stacking
-    // a second writer, and says so. It refuses a loop as the graph does:
-    // once the Icon's Visible feeds the IsScalable_Content input, binding
-    // Visible from that input would read itself.
+    // Needs the game. Binder writes must stay sound. A fixed value is taken
+    // as is. Round 4 compared true with the text "true". That hid the
+    // minimap. NaN and infinite values fail. A bind on a property a copy sets
+    // replaces that copy in one step. It must not stack a second writer. Loop
+    // checks match the graph. Once Icon Visible feeds IsScalable_Content, a
+    // bind of Visible from that input would read itself.
     #[test]
     fn the_binder_writes_one_sound_binding_per_property() {
         use crate::ui::graph::wiring::Drop;
@@ -3318,12 +3314,11 @@ mod tests {
         assert_eq!(super::logic_name("SomethingNew", 2).1, ["a", "b"]);
     }
 
-    // Needs the game: a slot inside a nested template names each step, the
-    // last a clip there when it is one (round 15: the quest tracker's
-    // "BtnOverlay_DS › · Start" said nothing of which clip it starts). The
-    // status after removing a binding names its places as the graph does
-    // (review R16O5: unbinding OnMouseLeave → the nested clip Enter's Stop
-    // said "BtnOverlay_DS › · Stop" and an id for the button's event).
+    // Needs the game. A slot in a nested template names each step. The last
+    // step names a clip when the slot ends at one. Round 15 showed the quest
+    // tracker as "BtnOverlay_DS › · Start". It named no clip. Status text
+    // after an unbind uses graph names. Review R16O5 showed "BtnOverlay_DS › ·
+    // Stop" plus a raw id for a button event.
     #[test]
     fn nested_slots_name_their_template_steps_and_clip() {
         let Some(mut ui) = open(BUTTON) else {

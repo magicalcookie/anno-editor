@@ -1,7 +1,8 @@
-// Owns the island being edited: the document (heights, level-0 material
-// maps in copy-on-write chunks, props, and the conversion to and from the
-// game's island files), and around it the object store, harbour records and
-// material set that tools and conversion read and write.
+// The island being edited.
+// The document holds heights, level-0 material maps in copy-on-write
+// chunks, and props. It also converts to and from the game's island
+// files. Around it sit the object store, harbour records, and material
+// set. Tools and conversion read and write those parts.
 pub mod landscape;
 pub mod objects;
 
@@ -64,17 +65,20 @@ pub struct Prop {
     pub matrix: Mat4,
     /// The stored record: mesh file index, tint color and flags ride along.
     pub source: island::Prop,
-    /// Placed by Auto cliffs, which replaces its own pieces on a rerun.
-    /// The game file has no room for it; project islands keep the list in
-    /// their listing (`Listing::auto_cliffs`).
+    /// Placed by Auto cliffs. Auto cliffs replaces its own pieces on a
+    /// rerun.
+    /// The game file has no room for this flag. Project islands keep the
+    /// list in their listing (`Listing::auto_cliffs`).
     pub auto_cliff: bool,
 }
 
-/// The island's props, sorted by id, in copy-on-write runs. Every undo
-/// step holds the list, and one placed prop copied the continental
-/// island's whole 45k-prop list into the history (6.46 MB). A placement now
-/// copies the last run and the run table (2 KB there), an edit or removal
-/// the runs it reaches; steps that leave the props alone share all of it.
+/// Island props, sorted by id, in copy-on-write runs.
+/// Every undo step holds the list. One placed prop once copied the whole
+/// continental island list into history. That list has 45k props and
+/// costs 6.46 MB.
+/// A placement now copies the last run and the run table. On that island
+/// the table is 2 KB. An edit or removal copies only the runs it reaches.
+/// Steps that leave props alone share all runs.
 #[derive(Clone, Default)]
 pub struct Props(Arc<Runs>);
 
@@ -214,9 +218,10 @@ impl Props {
         t.runs.iter_mut().flat_map(|r| Arc::make_mut(r).iter_mut())
     }
 
-    /// The index of the prop with `id`. Props stay sorted by id (ids are
-    /// handed out in increasing order and appended), so this is a binary
-    /// search; a miss scans, in case some path ever breaks the order.
+    /// Index of the prop with `id`.
+    /// Props stay sorted by id. Ids are handed out in increasing order and
+    /// props append at the end. Lookup is therefore a binary search. A
+    /// miss falls back to a scan, in case some path ever breaks the order.
     pub fn position(&self, id: u64) -> Option<usize> {
         let t = &self.0;
         let run = (t.runs).partition_point(|r| r.last().is_some_and(|p| p.id < id));
@@ -323,9 +328,10 @@ impl<'a> IntoIterator for &'a Props {
     }
 }
 
-/// Material map level 0 in copy-on-write chunks. Islands carry 2560² alpha
-/// words at 320 m (26 MB); whole-map undo snapshots would cost a gigabyte
-/// over the history depth, so a stroke copies only the chunks it touches.
+/// Material map level 0 in copy-on-write chunks.
+/// Islands carry 2560² alpha words at 320 m. That is 26 MB. Whole-map
+/// undo snapshots would cost a gigabyte over the history depth. A stroke
+/// therefore copies only the chunks it touches.
 #[derive(Clone, PartialEq)]
 pub struct Layer {
     width: usize,
@@ -337,19 +343,21 @@ pub struct Layer {
 const CHUNK: usize = 256;
 
 impl Layer {
-    /// A level 0 material map file as chunks, read a band of chunk rows at a
-    /// time on every core, and its frame: the header and whatever follows
-    /// level 0, which a save writes back around the words. Read whole,
-    /// decoded into a grid and copied into chunks, the continental island's
-    /// two maps had held 570 MB at once.
+    /// Reads a level 0 material map file as chunks.
+    /// It reads one band of chunk rows at a time, on every core. It also
+    /// returns the frame: the header and whatever follows level 0. A save
+    /// writes the frame back around the words.
+    /// The old path read the file whole. It decoded it into a grid, then
+    /// copied it into chunks. The continental island's two maps held
+    /// 570 MB at once that way.
     pub fn read(install: &Install, path: &str) -> Result<(Self, Vec<u8>)> {
         let header = install.read_range(path, 0, island::MaterialMap::HEADER as u64)?;
         let [width, height] = island::MaterialMap::size(&header)?;
         let row = width * 4;
         let words = (height * row) as u64;
-        // The archives store the maps as they are, and a range reads only
-        // itself; a compressed entry would inflate whole for each, so one of
-        // those reads once.
+        // Archives store the maps as they are. A range read touches only
+        // that range. A compressed entry would inflate whole for each
+        // range. Such an entry therefore reads once, whole.
         let ranged = install.mod_layer(path).is_some()
             || install.file(path).is_some_and(|id| {
                 let f = install.winner(id).flags;
@@ -589,9 +597,10 @@ impl Layer {
     }
 }
 
-/// Everything an undo step restores. Heights are metres. Materials are the
-/// game's level-0 maps when the island ships them: one id block per 2x2
-/// alpha texels, `per_metre` alpha texels per metre.
+/// Everything an undo step restores.
+/// Heights are metres. Materials are the game's level-0 maps, when the
+/// island ships them. One id block covers each 2x2 alpha texels.
+/// `per_metre` gives alpha texels per metre.
 #[derive(Clone)]
 pub struct Doc {
     /// Copy-on-write (`Arc::make_mut` to edit): undo steps that leave the
@@ -603,9 +612,11 @@ pub struct Doc {
     pub land_heights: Arc<Heightfield>,
     pub materials: Option<Materials>,
     pub meshes: Arc<Vec<String>>,
-    /// Copy-on-write in runs (`Props`); objects whole (`Arc::make_mut` to
-    /// edit). Every undo step copied the continental island's 45k props and
-    /// 4k objects, 9 MB a step, 290 MB over the history's depth.
+    /// Copy-on-write in runs (`Props`). Objects copy whole through
+    /// `Arc::make_mut`.
+    /// Every undo step once copied the continental island's 45k props and
+    /// 4k objects. That cost 9 MB a step. It cost 290 MB over the history
+    /// depth.
     pub props: Props,
     /// Placed gamedata objects (buildings, nature, editor markers). The
     /// decoded area trees stay with the editor; undo snapshots hold only this.
@@ -621,18 +632,22 @@ pub struct Doc {
     pub heights_patch: Option<Arc<HeightsPatch>>,
 }
 
-/// 2070's two authored grids beside its terrain: the 0.5 m path-blocker
-/// layers, and the build-blocker polygons the game fills its build grid
-/// from at load. The game derives neither from heights, so they are edited,
-/// not recomputed; a sculpt only blocks the cells it lifts off buildable
-/// land, which the editor's height tools do as they go, so a save writes
-/// them as they stand.
+/// 2070's two authored grids beside its terrain.
+/// One grid is the 0.5 m path-blocker layers. The other is the
+/// build-blocker polygons. At load, the game fills its build grid from
+/// those polygons.
+/// The game derives neither grid from heights. The editor therefore edits
+/// them. It does not recompute them. A sculpt only blocks cells it lifts
+/// off buildable land. Height tools do that as they go. A save then
+/// writes the grids as they stand.
 ///
-/// They ride in the 2070 paint form ([`Layers::blockers`]), the one place
-/// in `Doc` with room to spare: a field of their own grew every game's undo
-/// step. Path cells sit in copy-on-write chunks, so a stroke copies the
-/// chunks it changes (512 bytes each) and the chunk list (under 1 KB on the
-/// largest island); the polygons are a few dozen points, copied whole.
+/// They ride in the 2070 paint form ([`Layers::blockers`]). That is the
+/// one place in `Doc` with room to spare. A field of their own grew every
+/// game's undo step.
+/// Path cells sit in copy-on-write chunks. A stroke copies only the
+/// chunks it changes (512 bytes each) and the chunk list. The chunk list
+/// is under 1 KB on the largest island. The polygons are a few dozen
+/// points. A stroke copies them whole.
 #[derive(Clone)]
 pub struct Blockers {
     cols: usize,
@@ -1274,19 +1289,22 @@ impl Layers {
         out
     }
 
-    /// Paints layer `id` at vertex (x, z), in island metres, by `amount`
-    /// from 0 to 1, the a7m brush's rule (`island::paint_material`): `id`
-    /// rises toward full coverage, and only colour layers ranked above it
-    /// fall toward none. The base layer, scatter layers and layers ranked
-    /// below keep theirs; painting a scatter layer changes that layer
-    /// alone. A colour layer lowered to zero across its chunk leaves it.
+    /// Paints layer `id` at vertex (x, z) by `amount` from 0 to 1.
+    /// `x` and `z` are island metres. The rule is the a7m brush rule
+    /// (`island::paint_material`). Layer `id` rises toward full coverage.
+    /// Only colour layers ranked above it fall toward none. The base
+    /// layer keeps its coverage. Scatter layers keep theirs. Layers ranked
+    /// below keep theirs.
+    /// Painting a scatter layer changes that layer alone. A colour layer
+    /// lowered to zero across its chunk leaves the chunk.
     ///
-    /// Every painted chunk at the vertex takes the edit, so they go on
-    /// agreeing: a chunk lacking `id` gets it, and when one of them is full
-    /// ([`isd::Terrain::MAX_LAYERS`]) none is touched. With no painted chunk at the
-    /// vertex, each chunk there is painted first: an opaque base and its
-    /// painted neighbours' coverage along its edges, as the `.isd` codec
-    /// paints a chunk a first sculpt creates (`isd::terrain::Corners::write`).
+    /// Every painted chunk at the vertex takes the edit. The chunks
+    /// therefore stay in agreement. A chunk that lacks `id` gets it. If
+    /// one chunk is full ([`isd::Terrain::MAX_LAYERS`]), no chunk changes.
+    /// With no painted chunk at the vertex, each chunk there is painted
+    /// first. It gets an opaque base. It also gets its painted neighbours'
+    /// coverage along its edges. This matches the `.isd` codec when a
+    /// first sculpt creates a chunk (`isd::terrain::Corners::write`).
     /// Returns whether anything changed.
     pub fn paint(&mut self, x: usize, z: usize, id: u8, amount: f32) -> Result<bool, Skipped> {
         let top = self.registry.rank(id).ok_or(Skipped::Unregistered)?;

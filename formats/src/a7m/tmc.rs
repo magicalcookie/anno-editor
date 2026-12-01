@@ -1,13 +1,13 @@
-// Island terrain mesh tiles: `_gamedata/<island>/meshes/<level>/<x>x<y>.tmc`,
-// read, written byte-exactly, and rebuilt from the heightfield.
+// Island terrain mesh tiles at `_gamedata/<island>/meshes/<level>/<x>x<y>.tmc`.
+// This file reads them, writes them byte-exactly, and rebuilds them.
 //
-// ADF `Meshes { width=32, height=32, map { 1024 × node } }`, nodes row-major
-// with the row along z. Each node holds `Indices` (u16 triangle list),
-// `Vertices` (16-byte records, see `Vertex`), `UsedMaterialBits` and an empty
-// `GroundObjects`. A level-L node spans 2^L m; levels below rd3d
-// `MinMeshLevel` (2) carry no geometry. Geometry exists exactly where rd3d
-// `HasMeshArray` is set (the ActiveMap area): the mesh is the island's ground
-// there, the coarse heightfield only draws the rest.
+// A tile is ADF `Meshes { width=32, height=32, map { 1024 × node } }`. Nodes
+// run row-major, with the row along z. Each node holds `Indices`, `Vertices`,
+// `UsedMaterialBits`, and `GroundObjects`. `Indices` is a u16 triangle list.
+// `Vertices` holds 16-byte records. See `Vertex`. A level-L node spans 2^L m.
+// Levels below rd3d `MinMeshLevel` (2) hold no geometry. Geometry covers the
+// rd3d `HasMeshArray` area, which is the ActiveMap area. The mesh forms the
+// ground there. The coarse heightfield draws the rest.
 
 use std::collections::HashMap;
 
@@ -20,33 +20,33 @@ use crate::adf::{Adf, ItemId};
 const VERTEX: usize = 16;
 /// Vertex x and z units per metre (rd3d `UnitScale`, 1/32 m).
 const XZ_PER_METRE: f32 = 32.;
-/// Vertex y units per metre and the y of 0 m: 1/256 m, biased to unsigned.
+/// Vertex y units per metre. The scale is 1/256 m. Values use an unsigned bias.
 const Y_PER_METRE: f32 = crate::a7m::island::Island::HEIGHT_UNITS_PER_METRE;
 const Y_ZERO: f32 = 32768.;
 
-/// Skirt depth in node sizes: every node border edge gets a vertical strip
-/// this far down so LOD and node seams never open a hole.
+/// Skirt depth as a share of node size. Each border edge gets a vertical
+/// strip this far down. It stops LOD and node seams from opening holes.
 const SKIRT_DEPTH: f32 = 0.04;
 
-/// One vertex as stored (`VSInputTerrain` in `shaders/include/terrain.fxh`):
-/// `[u16 x, u16 y, u16 z, u16 u]`, then the normal and tangent as B8G8R8A8
-/// whose alpha bytes carry the low and high byte of `v`.
+/// One stored vertex (`VSInputTerrain` in `shaders/include/terrain.fxh`).
+/// The layout is `[u16 x, u16 y, u16 z, u16 u]`, then normal and tangent as
+/// B8G8R8A8. Their alpha bytes carry the low and high bytes of `v`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Vertex {
     /// x and z in 1/32 m (rd3d `UnitScale`), y in 1/256 m biased by 32768.
     pub(crate) position: [u16; 3],
-    /// Texcoord over the node's vertex bounding box, unorm16.
+    /// Texcoord across the node's vertex box, as unorm16.
     uv: [u16; 2],
     /// Normal x, y, z as unorm8 (`n * 0.5 + 0.5`). The shader reads y < 0 as
     /// a skirt flag for tessellation; shipped files never set it.
     normal: [u8; 3],
-    /// Tangent x, y, z, unorm8. Shipped: normalize(-ny, nx, 0).
+    /// Tangent x, y, z as unorm8. Shipped files store normalize(-ny, nx, 0).
     tangent: [u8; 3],
 }
 
-// The record, in byte order: x, y, z and u as u16, then normal and tangent
-// as B8G8R8A8 with the low and high byte of v in their alpha. `read` and
-// `write` spell it with the same pattern.
+// Record byte order is x, y, z, and u as u16. Normal and tangent follow as
+// B8G8R8A8. Their alpha bytes hold the low and high bytes of v. `read` and
+// `write` use the same pattern.
 impl Vertex {
     fn read(b: &[u8; VERTEX]) -> Vertex {
         let [
@@ -101,17 +101,18 @@ impl Vertex {
 pub(crate) struct Node {
     pub(crate) indices: Vec<u16>,
     pub(crate) vertices: Vec<Vertex>,
-    /// Material ids (bit per id) the node's ground uses. The reader's default
-    /// is all ones; shipped files always store it.
+    /// Material ids the node's ground uses. One bit marks one id. The reader
+    /// defaults to all ones. Shipped files always store the field.
     pub(crate) used_material_bits: u32,
 }
 
-/// One `.tmc` file: `Tile::NODES`² nodes, row-major, row along z.
+/// One `.tmc` file. It holds `Tile::NODES`² nodes in row-major order, with
+/// the row along z.
 #[derive(Debug, Clone)]
 pub(crate) struct Tile {
     pub(crate) nodes: Vec<Node>,
-    // Ground-object scatter stays in the original tree. Geometry edits
-    // patch only the mesh fields, retaining every scatter record.
+    // Ground-object scatter stays in the source bytes. Geometry edits patch
+    // mesh fields only. Each scatter record survives.
     source: Option<Vec<u8>>,
 }
 
@@ -121,18 +122,18 @@ impl PartialEq for Tile {
     }
 }
 
-// The dictionary listing of every shipped tile (606 files, all levels): a
-// new tile lists its names the same way. Ids follow first use.
+// Dictionary order from shipped tiles. The sample covers 606 files at all
+// levels. A new tile lists names the same way. Ids follow first use.
 const NODE_NAMES: [&str; 3] = ["Meshes", "map", "GroundObjects"];
 const VALUE_NAMES: [&str; 5] = ["width", "Indices", "height", "Vertices", "UsedMaterialBits"];
-/// What every node holds, in write order.
+/// Fields each node holds, in write order.
 const NODE_FIELDS: [&str; 4] = ["Indices", "Vertices", "UsedMaterialBits", "GroundObjects"];
 
 impl Tile {
     /// Nodes per tile side.
     const NODES: usize = 32;
 
-    /// A tile of empty nodes.
+    /// Builds a tile full of empty nodes.
     fn empty() -> Tile {
         Tile {
             nodes: vec![Node::default(); Tile::NODES * Tile::NODES],
@@ -177,7 +178,7 @@ impl Tile {
             used_material_bits: u32::MAX,
             ..Node::default()
         };
-        // Which of `NODE_FIELDS` the node has, a bit each.
+        // One bit per `NODE_FIELDS` entry the node holds.
         let mut seen = 0u8;
         for field in adf.children(item) {
             let p = adf.payload(field);
@@ -206,9 +207,9 @@ impl Tile {
                 Some("UsedMaterialBits") => {
                     node.used_material_bits = adf.read_u32(field)?;
                 }
-                // Ground object scatter (FileName, PositionsXZ, RotationsY,
-                // Coverages per entry). The parsed tile's
-                // source tree retains these during geometry rewrites.
+                // Ground object scatter holds FileName, PositionsXZ, RotationsY,
+                // and Coverages per entry. The source bytes keep it through a
+                // geometry rewrite.
                 Some("GroundObjects") => {}
                 other => bail!("unexpected field {other:?}"),
             }
@@ -224,15 +225,15 @@ impl Tile {
         Ok(node)
     }
 
-    /// Encodes the tile the way the game's tools write it; saves go through
-    /// `to_adf` to take the island's ADF generation.
+    /// Encodes the tile as the game's tools write it. Saves use `to_adf`.
+    /// That path takes the island's ADF generation.
     #[cfg(test)]
     pub(crate) fn encode(&self) -> Vec<u8> {
         self.to_adf().encode()
     }
 
-    /// The tile as an ADF tree: its parsed source with the mesh fields
-    /// replaced, or a new tree as the game's tools lay one out.
+    /// Returns the tile as an ADF tree. A parsed tile reuses its source tree
+    /// with new mesh fields. A new tile gets a fresh tree in tool layout.
     pub(crate) fn to_adf(&self) -> Adf {
         assert_eq!(
             self.nodes.len(),
@@ -286,7 +287,7 @@ impl Tile {
     }
 }
 
-/// Merged triangles of one tile file (skirts included), in island metres.
+/// Merged triangles from one tile file, in island metres. Skirts count too.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TileMesh {
     pub positions: Vec<[f32; 3]>,
@@ -308,7 +309,7 @@ impl TileMesh {
     }
 }
 
-/// `x` and `y` of a `<x>x<y>.tmc` file name; tests find tiles by it.
+/// Parses `x` and `y` from a `<x>x<y>.tmc` file name. Tests find tiles by it.
 #[cfg(test)]
 pub(crate) fn tile_coords(file: &str) -> Option<(u32, u32)> {
     let stem = file.rsplit('/').next()?.strip_suffix(".tmc")?;
@@ -318,38 +319,37 @@ pub(crate) fn tile_coords(file: &str) -> Option<(u32, u32)> {
 
 // ------------------------------------------------------------------ remesher
 //
-// Each level is one right-triangulated irregular network (RTIN, the
-// Martini/4-8 scheme) over the 0.5 m height samples, padded to a 2^n + 1
-// grid. Splits are forced wherever a triangle would cross a node border or
-// mix active and inactive ActiveMap cells, so every node is a union of whole
-// triangles and the mesh covers exactly the active area. One RTIN per level
-// makes neighbouring nodes share their border vertices (no T-junctions inside
-// a level); skirts cover seams between levels.
+// Each level uses one right-triangulated irregular network. The scheme is
+// RTIN, in the Martini/4-8 form. It runs over 0.5 m height samples. The grid
+// pads to 2^n + 1. Forced splits stop a triangle from crossing a node border.
+// They also stop one from mixing active and inactive ActiveMap cells. Each node
+// then holds whole triangles. The mesh covers the active area and no more. One
+// RTIN per level lets neighbours share border vertices. A level has no
+// T-junctions. Skirts cover seams between levels.
 
-/// Inputs for one level, all in the island frame.
+/// Inputs for one level. All values use the island frame.
 pub(crate) struct LevelSource<'a> {
     pub level: u32,
     /// Heights in metres, 0.5 m texels.
     pub heights: &'a Grid<f32>,
-    /// Mesh domain: ActiveMap cells of `active_cell` metres.
+    /// Mesh domain from ActiveMap. Each cell spans `active_cell` metres.
     pub active: &'a Grid<bool>,
     pub active_cell: usize,
-    /// Node grid of this level (rd3d LevelSizeX/Z).
+    /// Node grid size for this level (rd3d LevelSizeX/Z).
     pub nodes: (usize, usize),
-    /// UsedMaterialBits per node, row-major.
+    /// UsedMaterialBits for each node, in row-major order.
     pub material_bits: &'a [u32],
-    /// False below MinMeshLevel: nodes keep only their material bits.
+    /// False below MinMeshLevel. Such nodes keep material bits only.
     pub geometry: bool,
 }
 
-/// Vertical error bound of a level's heightfield mesh, metres. Doubles per
-/// level like the node size; picked so triangle counts land near the shipped
-/// ones.
+/// Vertical error bound for a level's mesh, in metres. It grows by √2 per
+/// level from level 2. The scale keeps triangle counts near shipped counts.
 pub(crate) fn max_error(level: u32) -> f32 {
     0.08 * std::f32::consts::SQRT_2.powi(level.saturating_sub(2) as i32)
 }
 
-/// u16 indices: a node holds at most this many vertices.
+/// Most vertices in one node. U16 indices set the cap.
 const MAX_NODE_VERTICES: usize = u16::MAX as usize + 1;
 
 struct Rtin {
@@ -359,8 +359,8 @@ struct Rtin {
 }
 
 impl Rtin {
-    // Errors of every triangle's hypotenuse midpoint, children before
-    // parents (Martini). `force` marks triangles that must split.
+    // Computes the error at each triangle's hypotenuse midpoint. Children come
+    // before parents, as in Martini. `force` marks triangles that must split.
     fn new(src: &Grid<f32>, force: impl Fn([usize; 4]) -> bool) -> Rtin {
         let span = (src.width.max(src.height) - 1).max(2).next_power_of_two();
         let size = span + 1;
@@ -425,7 +425,7 @@ impl Rtin {
         }
     }
 
-    // Leaf triangles under `max_error`, as grid indices.
+    // Emits leaf triangles under `max_error`, as grid indices.
     fn triangles(&self, max_error: f32, out: &mut Vec<[u32; 3]>) {
         let t = self.size - 1;
         self.split([0, 0], [t, t], [t, 0], max_error, out);
@@ -452,7 +452,7 @@ impl Rtin {
     }
 }
 
-// A vertex before quantisation, with its accumulated normal.
+// A vertex before quantisation. It carries its summed normal.
 #[derive(Clone, Copy)]
 struct Point {
     pos: [f32; 3],
@@ -475,12 +475,13 @@ fn unorm8(v: f32) -> u8 {
     ((v * 0.5 + 0.5) * 255.).round().clamp(0., 255.) as u8
 }
 
-// Shipped winding: cross(b - a, c - a) points up (+y).
+// Shipped winding puts cross(b - a, c - a) on the +y side.
 fn upward(p: [[f32; 3]; 3]) -> bool {
     cross(sub(p[1], p[0]), sub(p[2], p[0]))[1] >= 0.
 }
 
-// Packs one node: top vertices, then skirts under every boundary edge.
+// Packs one node. Top vertices come first. Skirt vertices follow under each
+// boundary edge.
 fn pack_node(points: &[Point], tris: &[[u32; 3]], skirt: f32, out: &mut Node) -> Result<()> {
     let mut local: HashMap<u32, u16> = HashMap::new();
     let mut verts: Vec<Point> = Vec::new();
@@ -499,7 +500,7 @@ fn pack_node(points: &[Point], tris: &[[u32; 3]], skirt: f32, out: &mut Node) ->
             indices.push(i);
         }
     }
-    // Boundary edges are used by one triangle; their winding gives the side.
+    // One triangle uses each boundary edge. Winding gives the outer side.
     let mut edges: HashMap<(u16, u16), (u32, u16, u16)> = HashMap::new();
     for t in indices.as_chunks::<3>().0 {
         for k in 0..3 {
@@ -574,7 +575,7 @@ fn pack_node(points: &[Point], tris: &[[u32; 3]], skirt: f32, out: &mut Node) ->
             } else {
                 [-1., 0., 0.]
             };
-            // y < 0 would read as the skirt flag; overhang normals clamp flat.
+            // A y under 0 would read as the skirt flag. Clamp overhang normals flat.
             let ny = unorm8(n[1]).max(128);
             Vertex {
                 position: *q,
@@ -591,7 +592,7 @@ fn pack_node(points: &[Point], tris: &[[u32; 3]], skirt: f32, out: &mut Node) ->
     Ok(())
 }
 
-/// Builds every tile of one level, `(x, y, tile)` row-major.
+/// Builds all tiles of one level. It returns `(x, y, tile)` in row-major order.
 pub(crate) fn build_level(src: &LevelSource) -> Result<Vec<(u32, u32, Tile)>> {
     let (nw, nh) = src.nodes;
     ensure!(
@@ -636,7 +637,7 @@ pub(crate) fn build_level(src: &LevelSource) -> Result<Vec<(u32, u32, Tile)>> {
 fn mesh_level(src: &LevelSource, nodes: &mut [Node]) -> Result<()> {
     let (nw, nh) = src.nodes;
     let h = src.heights;
-    // Samples per node and per active cell (0.5 m texels).
+    // Counts use 0.5 m samples per node and per active cell.
     let node_samples = 2usize << src.level;
     let cell_samples = 2 * src.active_cell;
     let active = |cx: usize, cy: usize| {
@@ -680,8 +681,8 @@ fn mesh_level(src: &LevelSource, nodes: &mut [Node]) -> Result<()> {
             let xy = |g: u32| ((g as usize) % size, (g as usize) / size);
             let p = t.map(xy);
             let (sx, sy) = (p[0].0 + p[1].0 + p[2].0, p[0].1 + p[1].1 + p[2].1);
-            // Inside the real grid and an active cell (centroid decides; forced
-            // splits made the triangle's cells agree).
+            // Keep triangles inside the real grid and in an active cell. The
+            // centroid picks the cell. Forced splits keep its cells in agreement.
             if p.iter().any(|&(x, y)| x >= h.width || y >= h.height)
                 || !active(sx / 3 / cell_samples, sy / 3 / cell_samples)
             {
@@ -713,7 +714,7 @@ fn mesh_level(src: &LevelSource, nodes: &mut [Node]) -> Result<()> {
             }
         }
         if !fits {
-            // Too fine for u16 indices: loosen this level and retry.
+            // The mesh is too fine for u16 indices. Loosen the bound and retry.
             error *= 2.;
             continue;
         }
@@ -775,8 +776,8 @@ mod tests {
 
     pub(crate) const PIRATE: &str = "data/base/provinces/roman/islands/3rdparty/roman_island_3rdparty_pirate_01/_gamedata/roman_island_3rdparty_pirate_01";
 
-    // The coarsest pirate_01 tile spans the island's active rect (48..288 m)
-    // and its heights sit inside the coarse heightmap's range.
+    // The coarsest pirate_01 tile spans the active rect (48..288 m). Its
+    // heights stay inside the coarse heightmap range.
     #[test]
     fn pirate_island_tile_fits_the_active_rect() {
         let Some(install) = install() else { return };
@@ -818,8 +819,8 @@ mod tests {
         assert_eq!(out, bytes);
     }
 
-    // Every tile of every level of four islands (128..512 m) re-encodes to
-    // the shipped bytes.
+    // Each tile at each level of four islands (128..512 m) re-encodes to the
+    // shipped bytes.
     #[test]
     fn shipped_tiles_roundtrip() {
         let Some(install) = install() else { return };

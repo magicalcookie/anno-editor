@@ -1,7 +1,9 @@
-// Owns Anno 117's water as the island view draws it: the sea (`ocean`), the
-// island's rivers and lakes (`inland`), and `Water`, the pass that keeps
-// their GPU state and draws them in the kit's Water stage. The shaders are
-// surface.wgsl after the kit's frame prelude, and ocean.wgsl for the FFT.
+// Anno 117 water for the island view.
+// It covers the sea (`ocean`) and the island's rivers and lakes
+// (`inland`). `Water` is the pass that holds their GPU state. It draws
+// them in the kit's Water stage.
+// Shaders are surface.wgsl after the kit frame prelude, and ocean.wgsl
+// for the FFT.
 mod inland;
 mod ocean;
 
@@ -20,9 +22,10 @@ use gpui_editor_kit::heightfield::Heightfield;
 use gpui_editor_kit::texture::Image;
 use std::sync::{Arc, Mutex};
 
-/// 117's water for one island view: what `show` last set, the textures it
-/// draws with (read once with the island), and the GPU state built on the
-/// first frame and kept while the view lives.
+/// 117 water for one island view.
+/// It holds what `show` last set. It also holds the draw textures, read
+/// once with the island. GPU state builds on the first frame. It stays
+/// alive while the view lives.
 pub struct Water {
     shown: Mutex<Shown>,
     surface: Mutex<gpu::OnDevice<ocean::Surface>>,
@@ -94,8 +97,9 @@ impl gpu::Pass for Water {
         Stage::Water
     }
 
-    // The waves step for every view that prepares; one view is the usual
-    // case, and a second steps them to the same time.
+    // Every view prepares in turn, all in one submission: the FFT waves,
+    // inland frames and the season step by the clock, once a frame, and
+    // what follows a view's focus is its own (`ocean::Surface`'s views).
     fn prepare(&self, frame: &mut gpu::Prepare<'_>) -> bool {
         let mut shown = self.shown.lock_any();
         let shown = &mut *shown;
@@ -154,11 +158,13 @@ impl gpu::Pass for Water {
         }
         let surface = surface.get_mut(frame.device).expect("built above");
         let (focus, time, timed) = (frame.focus, ocean.time.unwrap_or(frame.time), frame.timed);
+        let pane = frame.view;
         let detail = shown.detail;
         // The season moves straight toward the one asked for, as the
-        // game's river height does (UpdateSeasonalRiverHeight).
+        // game's river height does (UpdateSeasonalRiverHeight). Forward
+        // only: a reduced view's clock is held behind the others'.
         let dt = shown.flood_clock.map_or(0., |t| (frame.time - t).max(0.));
-        shown.flood_clock = Some(frame.time);
+        shown.flood_clock = Some(shown.flood_clock.map_or(frame.time, |t| t.max(frame.time)));
         let step = dt / SEASON_SECONDS;
         shown.flood += (shown.flood_target - shown.flood).clamp(-step, step);
         let season = match (&self.seasons, shown.egypt) {
@@ -193,6 +199,7 @@ impl gpu::Pass for Water {
                         _ => None,
                     },
                 }),
+                pane,
                 focus,
                 time,
                 timed,
@@ -207,7 +214,13 @@ impl gpu::Pass for Water {
             queue: frame.queue.clone(),
         };
         if let Some(surface) = self.surface.lock_any().get(frame.device) {
-            surface.draw(&gpu, pass, frame.scene);
+            surface.draw(&gpu, pass, frame.scene, frame.view);
+        }
+    }
+
+    fn forget_view(&self, view: usize) {
+        if let Some(surface) = self.surface.lock_any().last_mut() {
+            surface.forget(view);
         }
     }
 
@@ -443,10 +456,12 @@ mod tests {
         }
     }
 
-    // Well inland, under ground standing above the sea, the coast map cuts
-    // the sea out (the game's LakeCutout over marsh), but only where ground
-    // lies behind it: seen from under land that runs off the island's edge,
-    // as DLC 3's quadrants do, the sea shows instead of the empty sky.
+    // Well inland, the coast map cuts the sea out under ground above sea
+    // level. The game calls this LakeCutout over marsh.
+    // The cut applies only where ground lies behind the sea. From under
+    // land that runs off the island edge, the sea still shows. DLC 3
+    // quadrants do this. Without the limit, that view would show empty
+    // sky instead.
     #[test]
     fn inland_sea_is_cut_only_over_ground() {
         let mut target = Offscreen::new(160, 120).unwrap();
@@ -523,6 +538,89 @@ mod tests {
         assert!(off(cut, bare) <= 2, "cut {cut:?}, ground {bare:?}");
         let open = draw(true, Some(None));
         assert!(off(open, bare) > 8, "open sea {open:?}, ground {bare:?}");
+    }
+
+    // A second view drawn in the same submission, its focus far off,
+    // leaves the first view's sea as it drew alone: the shore's physical
+    // waves step around each view's own focus, once a frame, and each
+    // view's uniforms name its own square. Shared, the second view moved
+    // the one square to its focus every frame, and the first view's shore
+    // lost its waves, with the Top view and for seconds after it closed.
+    #[test]
+    fn a_second_view_leaves_the_shore_waves_alone() {
+        let mut target = Offscreen::new(160, 120).unwrap();
+        // The coast along x = -40, sea toward +x (as ocean.rs's
+        // the_coast_sends_physical_waves_ashore).
+        let side = 128;
+        let texels = (0..side * side)
+            .map(|i| {
+                let x = -128. + ((i % side) as f32 + 0.5) * 2.;
+                let sdf = x + 40.;
+                [sdf, (sdf / 16.).clamp(0., 1.), 1., 1.]
+            })
+            .collect();
+        let coast = Arc::new(Coast {
+            width: side as u32,
+            height: side as u32,
+            origin: [-128.; 2],
+            size: [256.; 2],
+            texels,
+            depth_scale: 4.,
+        });
+        let world = Extent {
+            center: [-40., 0., 0.],
+            size: 60.,
+        };
+        let camera = Camera::default();
+        // The other view 400 units off: its square cannot overlap.
+        let far = Camera {
+            center: Some([360., 0., 0.]),
+            ..camera
+        };
+        // `frames` frames a fifteenth of a second apart (four physical
+        // steps each), the other view drawn beside the ones in `beside`.
+        let run = |target: &mut Offscreen, beside: std::ops::Range<usize>| {
+            let water = Arc::new(Water::bare(Ocean {
+                time: Some(0.),
+                coast: Some(coast.clone()),
+                ..ocean::tests::roman()
+            }));
+            let renderer = Renderer::default();
+            renderer.set_scene(&Scene {
+                light: Light {
+                    sun: [0.3, 1., 0.2],
+                    sun_color: [3.; 3],
+                    sky: [0.8, 0.9, 1.1],
+                    ground: [0.3; 3],
+                    ..Default::default()
+                },
+                tone: Some(Tone::default()),
+                passes: vec![water.clone() as _],
+                ..Default::default()
+            });
+            target.render(&renderer, camera, world).unwrap();
+            target.aim_in(&renderer, 1, far, world);
+            let mut last = Vec::new();
+            for i in 0..120 {
+                let time = Some(i as f32 / 15.);
+                water.shown.lock_any().ocean.as_mut().unwrap().time = time;
+                last = if beside.contains(&i) {
+                    target.frame_beside(&renderer, &[1]).unwrap()
+                } else {
+                    target.frame(&renderer).unwrap()
+                };
+            }
+            last
+        };
+        let off = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(x, y)| x.abs_diff(**y) > 2).count();
+        let alone = run(&mut target, 0..0);
+        assert_eq!(off(&alone, &run(&mut target, 0..0)), 0, "alone twice");
+        let with = off(&alone, &run(&mut target, 80..120));
+        let closed = off(&alone, &run(&mut target, 60..100));
+        assert!(
+            with == 0 && closed == 0,
+            "{with} bytes off beside, {closed} after"
+        );
     }
 
     // Plugged into a scene's Water stage, the sea covers a seabed with

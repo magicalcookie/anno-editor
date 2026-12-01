@@ -1,10 +1,9 @@
-// Owns the model every game's converter reads into and writes from: the
-// static meshes a model draws, each with its materials and placement, its
-// projector decals and the particle effects and lights it carries, all
-// naming files of the game it came from. A game reads its own models into
-// one and writes its own from one, so each game needs two converters
-// instead of one per other game. Animated, skinned and bone-linked parts have no
-// place in it: readers leave them out with a note.
+// The shared model every game's converter reads into and writes from:
+// static meshes with materials and placement, projector decals, particle
+// effects, and lights. All name files from the source game. One shared
+// shape means each game needs two converters, not one per other game.
+// Animated, skinned, and bone-linked parts have no place here. Readers
+// leave them out with a note.
 
 use anno_formats::model::{Alpha, Transform};
 use anyhow::Result;
@@ -22,9 +21,9 @@ pub struct Model {
 #[derive(Clone, Debug)]
 pub struct Piece {
     /// The source path the piece's files are named after, without an
-    /// extension: the model's own, or with `_part<k>` / `_decal<k>` when it
-    /// has several. Two pieces with one name are one shared piece (a torch
-    /// on five houses).
+    /// extension. It is the model's own path, or that path with
+    /// `_part<k>` / `_decal<k>` when the model has several pieces. Two
+    /// pieces with one name are one shared piece (a torch on five houses).
     pub name: String,
     /// How notes name it: "house.cfg roof_lod0".
     pub label: String,
@@ -88,7 +87,7 @@ pub struct Effect {
     /// The note when the target game has nothing like it.
     pub missing: String,
     /// A light rather than particles. Games whose effects carry their own
-    /// lights (1800's torch) don't place it.
+    /// lights (1800's torch) do not place it.
     pub light: bool,
     /// The source's own `PARTICLE` or `LIGHT` config, as a 117 cfg holds it,
     /// for a writer of that cfg dialect to copy whole (colour, time scale,
@@ -115,7 +114,7 @@ pub struct Ported {
     pub pieces: Vec<(String, Transform)>,
     /// The target game's effect cfgs standing in for the source's particle
     /// effects (torch fire, smoke, waterfall foam), with their offsets. A
-    /// prop can't carry particles, so these get placed as objects.
+    /// prop cannot carry particles, so these get placed as objects.
     pub effects: Vec<(String, Transform)>,
     /// Pieces and effects that could not come over, with why.
     pub left_out: Vec<String>,

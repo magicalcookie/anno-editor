@@ -1,11 +1,10 @@
-// The u32 LEB128 varint ADF and Phoenix files store their lengths and counts
-// in. Both formats read canonical encodings only: a padded form (`85 00` for
-// 5) or a fifth byte past u32 is refused, so every value read re-encodes to
-// its own bytes and both codecs stay byte-exact. No shipped file of either
-// pads one.
+// The u32 LEB128 varint that ADF and Phoenix use for lengths and counts.
+// Canonical forms only. A padded form (`85 00` for 5) or a fifth byte past
+// u32 is refused, so a read value re-encodes to its own bytes. No shipped
+// file pads one.
 
-/// The value at `p` and the position after it; `None` when the bytes end
-/// first or the encoding is padded or overflows u32.
+/// Value at `p` and the position after it.
+/// `None` if the bytes end first, or the form pads or overflows u32.
 pub(crate) fn read(b: &[u8], mut p: usize) -> Option<(u32, usize)> {
     let mut v: u32 = 0;
     for shift in (0..u32::BITS).step_by(7) {

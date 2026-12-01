@@ -1,7 +1,5 @@
-// The Map workspace's side panes and dialogs: the slot list, the inspector
-// (a slot's role, class, island, turns and corner, or the map's facts), the
-// island picker that drags islands onto the map, and the New map, Open
-// shipped map and save-a-shipped-map dialogs.
+// Map workspace side panes and dialogs. Panes cover slots, the inspector,
+// and island picking. Dialogs cover New, Open, and save of a shipped map.
 
 use super::{MapEditor, SaveAs, layout_clash, map_files, read_layout, view::variant_label};
 use crate::editor::{Editor, Leave, Saved};
@@ -15,11 +13,11 @@ use gpui_editor_kit::{
 };
 use std::sync::Arc;
 
-/// An island being dragged from the Islands tab, by path.
+/// Drag payload for an island from the Islands tab. It holds the path.
 #[derive(Clone)]
 pub struct IslandDrag(pub String);
 
-/// What a new layout starts from.
+/// Start point for a new layout.
 #[derive(Clone, Debug, PartialEq)]
 pub enum From {
     /// No slots on the base's sea (`Maps::new_map`).
@@ -28,7 +26,7 @@ pub enum From {
     Copy(String),
 }
 
-/// Which list the New map dialog shows under Start from.
+/// List the New map dialog shows under Start from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Empty,
@@ -39,42 +37,42 @@ pub enum Source {
 pub struct NewMap {
     pub name: TextEdit<()>,
     pub region: String,
-    /// The shipped map whose sea an empty layout takes.
+    /// Shipped map that gives an empty layout its sea.
     pub base: String,
     pub source: Source,
     pub from: From,
-    /// The map files a layout from the chosen start writes, by the path it
-    /// starts from (`probe`); worked out off the UI thread on each choice.
+    /// Map files for the picked start, keyed by start path. `probe` builds
+    /// them off the UI thread after each pick.
     pub probe: Option<(String, Vec<String>)>,
 }
 
-/// Ctrl S on a shipped map: save it as a new layout under `name`, or
-/// override it.
+/// State for Ctrl S on a shipped map. The user saves a new layout under
+/// `name`, or picks an override.
 pub struct SaveShipped {
     pub name: TextEdit<()>,
-    /// The map's files as a new layout writes them (`probe`).
+    /// Files a new layout would write for this map. They come from `probe`.
     pub probe: Vec<String>,
-    /// Where to go once the map is written: Save and quit, Save and open.
-    /// Closing the dialog drops it with the save.
+    /// Next step after the write, such as quit or open. A closed dialog
+    /// drops this step with the save.
     pub then: Option<Leave>,
 }
 
-/// Map → Open map…: the project's layouts, then the shipped maps by
-/// region, narrowed by `filter`; `at` is the row Enter opens, counting
-/// only the maps the filter keeps.
+/// State for Map → Open map…. Rows list project layouts, then shipped maps
+/// by region. `filter` narrows them. `at` counts map rows only. Enter opens
+/// that row.
 pub struct OpenMap {
     pub filter: TextEdit<()>,
     pub at: usize,
 }
 
-/// The Map workspace's modal, while one is open.
+/// The open Map workspace modal, if any.
 pub enum Dialog {
     New(NewMap),
     Open(OpenMap),
     SaveShipped(SaveShipped),
 }
 
-/// A row of the Open dialog: a group heading, or a map to open.
+/// One Open dialog row. It is a group heading or a map.
 pub(crate) enum OpenRow {
     Heading(String),
     Map {
@@ -85,16 +83,15 @@ pub(crate) enum OpenRow {
     },
 }
 
-/// The Open dialog's rows, one height each, so a row's place in the list
-/// is its index times this.
+/// Height of one Open dialog row. Index times this gives list offset.
 const OPEN_ROW: f32 = 28.;
 
-/// What `probe` puts where a layout's file stem goes.
+/// Placeholder `probe` uses in place of a layout file stem.
 const STEM: &str = "{stem}";
 
-/// A layout's map files as the game writes them (`Maps::write`), with
-/// `STEM` for the stem: "Saves to" and the name check fill in the stem as
-/// the name is typed. Empty when the map doesn't write.
+/// Lists map files as `Maps::write` would write them. Paths use `STEM` in
+/// place of the file stem. "Saves to" and the name check fill the stem in as
+/// the user types. A map that fails to write gives an empty list.
 pub(crate) fn probe(
     maps: &dyn anno_core::map::Maps,
     install: &anno_formats::vfs::Install,
@@ -103,13 +100,13 @@ pub(crate) fn probe(
     (maps.write(install, map, STEM)).map_or_else(|_| Vec::new(), |files| map_files(&files))
 }
 
-/// `probe`'s paths for a layout named `name`.
+/// Fills `probe` paths with the file stem for layout `name`.
 fn with_stem(probe: &[String], name: &str) -> Vec<String> {
     let stem = crate::island::file_name(name);
     probe.iter().map(|p| p.replace(STEM, &stem)).collect()
 }
 
-/// The folders `paths` are in, each once, in order.
+/// Lists each folder in `paths` once, in first-seen order.
 fn folders(paths: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for p in paths {
@@ -122,7 +119,7 @@ fn folders(paths: &[String]) -> Vec<String> {
     out
 }
 
-/// "Saves to" with the folders of `paths`, one a line.
+/// Builds the "Saves to" block. It lists one folder per line.
 fn saves_to(paths: &[String]) -> Div {
     let folders = folders(paths);
     let head = match folders.len() {
@@ -143,8 +140,8 @@ impl Editor {
         self.leave(Leave::NewMap, cx);
     }
 
-    /// Opens the New map layout dialog. The open map stays until Create,
-    /// so Cancel keeps it.
+    /// Opens the New map dialog. The current map stays open until Create.
+    /// Cancel then leaves it in place.
     pub(crate) fn new_map_dialog(&mut self, cx: &mut Context<Self>) {
         if self.maps().is_none() {
             return self.message("This game's maps don't open in the editor", true);
@@ -162,16 +159,16 @@ impl Editor {
         self.pick_default_base(cx);
     }
 
-    /// The question Ctrl S on an edited shipped map asks, its name field
-    /// holding a name no layout of the project has.
+    /// Builds the Ctrl S dialog for an edited shipped map. The name field
+    /// starts with a name no project layout holds.
     pub(crate) fn save_shipped_dialog(&self) -> SaveShipped {
         let probe = match (self.maps(), self.install.as_deref(), &self.map) {
             (Some(maps), Some(install), Some(m)) => probe(maps, install, &m.map),
             _ => Vec::new(),
         };
         let shipped = self.map.as_ref().map_or_else(String::new, |m| m.title());
-        // Its own name, so its files don't sit under the shipped one's in
-        // the project's custom folder: "custom", then a number.
+        // Give the copy its own name. Its files must not sit in the shipped
+        // map's folder. Add "custom", then a number if that name is taken.
         let base = match shipped.to_ascii_lowercase().contains("custom") {
             true => shipped,
             false => format!("{shipped} custom"),
@@ -189,9 +186,8 @@ impl Editor {
         }
     }
 
-    /// Works out where a layout from the New map dialog's start saves,
-    /// once per start, off the UI thread: the game reads the start's files
-    /// to write it.
+    /// Finds save paths for the New map start pick. It runs once per start,
+    /// off the UI thread. The game code must read the start files to write.
     fn probe_new_map(&mut self, cx: &mut Context<Self>) {
         let (Some(maps), Some(install)) = (self.maps(), self.install.clone()) else {
             return;
@@ -241,8 +237,8 @@ impl Editor {
         .detach();
     }
 
-    /// Map → Open map…: picking a row asks about the open map's edits;
-    /// Cancel keeps it as it is.
+    /// Opens Map → Open map…. A row pick asks about unsaved edits first.
+    /// Cancel keeps the open map as it stands.
     pub fn open_map_dialog(&mut self, cx: &mut Context<Self>) {
         if self.maps().is_none() {
             return self.message("This game's maps don't open in the editor", true);
@@ -257,10 +253,9 @@ impl Editor {
         self.load_shipped_maps(cx);
     }
 
-    /// The Open dialog's rows for `filter`: every project layout, the open
-    /// one marked, then the shipped maps under their region and group. A
-    /// map stays when each word of the filter is in its name, details or
-    /// path.
+    /// Builds Open dialog rows for `filter`. Project layouts come first, with
+    /// the open one marked. Shipped maps follow by region and group. A map
+    /// stays if each filter word hits its name, detail, group, or path.
     pub(crate) fn open_rows(&self, filter: &str) -> Vec<OpenRow> {
         let words: Vec<String> = filter.split_whitespace().map(str::to_lowercase).collect();
         let keeps = |text: &str| {
@@ -318,7 +313,8 @@ impl Editor {
         rows
     }
 
-    /// Opens the Open dialog's row `at` (among the maps its filter keeps).
+    /// Opens map row `at` from the Open dialog. The count skips headings and
+    /// filtered-out maps.
     fn open_dialog_row(&mut self, at: usize, cx: &mut Context<Self>) {
         let Some(Dialog::Open(d)) = &self.map_dialog else {
             return;
@@ -335,8 +331,7 @@ impl Editor {
         }
     }
 
-    /// Up and Down in the Open dialog: the next map row, scrolled into
-    /// view.
+    /// Moves the Open dialog pick by `by` map rows. It scrolls the pick into view.
     fn open_dialog_step(&mut self, by: isize) {
         let Some(Dialog::Open(d)) = &self.map_dialog else {
             return;
@@ -354,7 +349,7 @@ impl Editor {
         let view = f32::from(handle.bounds().size.height);
         let top = maps[at] as f32 * OPEN_ROW;
         let scrolled = -f32::from(handle.offset().y);
-        // The heading above the first row of a group comes into view too.
+        // Keep the group heading in view with its first map row.
         let want = if top - OPEN_ROW < scrolled {
             (top - OPEN_ROW).max(0.)
         } else if top + OPEN_ROW > scrolled + view {
@@ -368,7 +363,7 @@ impl Editor {
         }
     }
 
-    /// The shipped layouts, listed off the UI thread once.
+    /// Loads the shipped map list once, off the UI thread.
     pub(crate) fn load_shipped_maps(&mut self, cx: &mut Context<Self>) {
         let (Some(maps), Some(install)) = (self.maps(), self.install.clone()) else {
             return;
@@ -376,8 +371,8 @@ impl Editor {
         if self.shipped_maps.is_some() || self.shipped_maps_loading {
             return;
         }
-        // 117 and 1800 list their maps by asset: wait for the database, or
-        // the list comes back without them. The map view asks again.
+        // 117 and 1800 list maps by asset. Wait for the database. An early
+        // list would miss those maps. The map view asks again later.
         if self.assets.is_none() && self.module.database().is_some() {
             return;
         }
@@ -398,8 +393,8 @@ impl Editor {
         .detach();
     }
 
-    /// The New map dialog's base: scenario 06 for 2070, the only world
-    /// checked in game; else the region's first base map.
+    /// Picks the New map base. 2070 uses scenario 06, the one world checked
+    /// in game. Other games use the region's first base map.
     fn pick_default_base(&mut self, cx: &mut Context<Self>) {
         let Some(Dialog::New(d)) = &mut self.map_dialog else {
             return;
@@ -452,7 +447,7 @@ impl Editor {
                 if field.key_down_in(event, cx) == EditEvent::Ignored {
                     return;
                 }
-                // A new filter starts at its first map, scrolled to the top.
+                // A changed filter resets the pick and scroll to the top.
                 if let Some(Dialog::Open(d)) = &mut self.map_dialog
                     && d.filter.text != before
                 {
@@ -800,8 +795,8 @@ impl Editor {
     fn save_shipped_card(&self, d: &SaveShipped, cx: &mut Context<Self>) -> Div {
         let registers = self.maps().map(|m| m.rules().registers);
         let overrides = registers.is_some_and(|r| r != Registers::None);
-        // What the game does with the copy: 1800 can't list a map of its
-        // own, so a layout takes the place of the shipped maps it plays as.
+        // Text varies by registration mode. 1800 cannot list a map of its
+        // own. Its layouts take the place of shipped maps they play as.
         let new_layout = match registers {
             Some(Registers::NewMapType) => {
                 "Save as new layout: a copy in the project under the name below, listed in setup as a map of its own."
@@ -873,8 +868,8 @@ impl Editor {
             )
     }
 
-    /// The shipped-map question's answer: saves, then goes where the
-    /// switch that asked was going, if the map was written.
+    /// Answers the shipped-map save dialog. It saves first. It then runs the
+    /// pending switch, but only after a good write.
     pub(crate) fn save_shipped_as(&mut self, how: SaveAs, cx: &mut Context<Self>) {
         let Some(Dialog::SaveShipped(d)) = &self.map_dialog else {
             return;
@@ -905,8 +900,8 @@ impl Editor {
         }
     }
 
-    /// Commits a half-typed X or Z before a save or a leave. A value that
-    /// isn't a number stays typed, the field keeping the keys.
+    /// Commits a typed X or Z before a save or leave. A non-number stays in
+    /// the field. The field keeps keyboard focus.
     pub(crate) fn end_map_typing(&mut self) -> Result<(), String> {
         let Some(m) = &mut self.map else {
             return Ok(());
@@ -928,7 +923,7 @@ impl Editor {
         Ok(())
     }
 
-    /// The Slots pane: the variant's slots, problems first.
+    /// Draws the Slots pane. Slots sort with problem slots first.
     pub fn render_map_slots(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(m) = &self.map else {
             return crate::editor::pane_note("The open map's slots are listed here.");
@@ -976,8 +971,8 @@ impl Editor {
         let rows: Vec<Stateful<Div>> = rows.collect();
         let count = m.slots().len();
         let starts = m.starts().len();
-        // What no slot row carries: a variant short of starts, a setup
-        // without a variant. A click shows what it names.
+        // Some problems name no slot row. A variant can lack starts. A setup
+        // can lack a variant. A click shows the named target.
         let rules = self.maps().map(|m| m.rules());
         let whole: Vec<(usize, String, bool)> = (m.problems.iter().enumerate())
             .filter(|(_, p)| p.names != Names::Slots)
@@ -1017,7 +1012,7 @@ impl Editor {
             .into_any_element()
     }
 
-    /// The Inspector: the selected slots, or the map with none.
+    /// Draws the Inspector. It shows picked slots, or the map when none are picked.
     pub fn render_map_inspector(
         &mut self,
         window: &mut Window,
@@ -1069,8 +1064,8 @@ impl Editor {
                     b.child(section("Problems"))
                         .child(hint("Click one to show what it names"))
                         .children(m.problems.iter().enumerate().map(|(n, p)| {
-                            // A warning (a setup without a variant) saves
-                            // and installs; level 5 doesn't.
+                            // A warning can still save and install. A setup with
+                            // no variant is one. Level 5 blocks both.
                             let blocks = p.level == Level::Broken;
                             let words = m.problem_words(p, rules);
                             let words = match blocks {
@@ -1127,8 +1122,8 @@ impl Editor {
                 },
             ));
         }
-        // Islands that fit the class and suit the role: start islands for
-        // a Start slot, the region's own.
+        // Offer islands that fit the class and role. A Start slot takes
+        // pool-sized islands only. All picks stay in the map's region.
         let side_max = classes
             .get(slot.class as usize)
             .or(classes.last())
@@ -1280,8 +1275,8 @@ impl Editor {
             .into_any_element()
     }
 
-    /// What each variant may play as, once assets.xml is in: shipped map
-    /// assets only exist to replace in games whose layouts replace them.
+    /// Lists Plays as targets per variant, once assets.xml loads. Only games
+    /// whose layouts replace shipped maps have targets to list.
     pub(crate) fn list_plays_as(&mut self, maps: &dyn anno_core::map::Maps) {
         if maps.rules().registers != Registers::ReplacesShipped {
             return;
@@ -1297,9 +1292,9 @@ impl Editor {
         }
     }
 
-    /// With nothing selected, in a game whose layouts replace shipped maps
-    /// (1800): which of them the shown variant plays as, each a checkbox.
-    /// The game loads the layout wherever it would load a checked one.
+    /// Draws Plays as controls when no slot is picked. It runs only in games
+    /// whose layouts replace shipped maps, such as 1800. Each target gets a
+    /// checkbox. The game loads this layout in place of each checked map.
     fn map_plays_as(&self, cx: &mut Context<Self>) -> Option<Div> {
         let maps = self.maps()?;
         if maps.rules().registers != Registers::ReplacesShipped {
@@ -1317,8 +1312,8 @@ impl Editor {
             return Some(out.child(hint("Listing the shipped maps…")));
         };
         let offered = lists.get(m.variant).map_or(&[][..], Vec::as_slice);
-        // Ones it plays as that aren't offered (a layout made before, or a
-        // map the assets no longer list) stay, so they can be unchecked.
+        // Keep targets the asset list no longer offers. An old layout can
+        // still hold one. The user must be able to uncheck it.
         let mut rows: Vec<(u32, String)> = (offered.iter())
             .map(|p| (p.guid, p.label.clone()))
             .collect();
@@ -1335,8 +1330,8 @@ impl Editor {
         if rows.is_empty() {
             return Some(out.child(hint("The game lists no map of this region and setup")));
         }
-        // Another layout of the project playing as the same map: the
-        // project's last redirect wins, so say which.
+        // Name a second layout that plays as the same map. The project's last
+        // redirect wins, so the clash must be plain.
         let mine = m.path.as_deref();
         let taken = |guid: u32| {
             (self.project.layouts.iter())
@@ -1364,8 +1359,8 @@ impl Editor {
         Some(out)
     }
 
-    /// With nothing selected and the map saved as a project layout: its
-    /// Test in game choice.
+    /// Draws the Test in game toggle. It shows when no slot is picked and the
+    /// map is a saved project layout.
     fn map_layout_options(&self, cx: &mut Context<Self>) -> Option<Div> {
         let m = self.map.as_ref()?;
         let path = m.path.clone()?;
@@ -1392,8 +1387,8 @@ impl Editor {
         )
     }
 
-    /// The Islands tab: this project's islands, then the shipped ones of
-    /// the map's region, each dragged onto a slot or the sea.
+    /// Draws the Islands tab. Project islands come first. Shipped islands of
+    /// the map's region follow. Each row drags onto a slot or the sea.
     pub fn render_map_islands(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.map_facts_need_list(cx);
         let region = self
@@ -1422,15 +1417,15 @@ impl Editor {
                 ));
             }
         }
-        // Bounded: a 2070 install ships about 400 islands, every region.
+        // Cap the list. A 2070 install ships near 400 islands in all regions.
         rows.truncate(600);
-        // The Library's worker and cache: a picture made for either pane
-        // serves both, and none waits for the Library to open.
+        // Share the Library worker and cache. A picture built for one pane
+        // serves both. No row waits for the Library pane to open.
         self.start_thumbs();
         if let Some(thumbs) = &mut self.thumbs {
             // The worker draws a7m islands from their map picture.
-            // TODO(alex): 2070's islands ship none; its codec's `top_view`
-            // could draw theirs, as the Library's Islands pane notes too.
+            // TODO(alex): 2070 islands ship no map picture. Their codec's
+            // `top_view` could draw one. The Library Islands pane notes this too.
             thumbs.request(
                 rows.iter()
                     .map(|r| r.0.as_str())
@@ -1463,7 +1458,7 @@ impl Editor {
                     .on_drag(IslandDrag(drop), move |_, _, _, cx| {
                         cx.new(|_| widgets::DragLabel(drag.clone().into()))
                     })
-                    // A double click puts it in the selected slots.
+                    // A double-click assigns this island to picked slots.
                     .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                         if e.click_count() < 2 {
                             return;
@@ -1509,7 +1504,7 @@ impl Editor {
     }
 }
 
-/// One problem as a line that shows what it names when clicked.
+/// Builds one problem row. A click shows the target it names.
 fn problem_row(
     id: &'static str,
     n: usize,
@@ -1545,13 +1540,13 @@ fn role_word(s: &Slot) -> String {
     }
 }
 
-/// A shipped map as one button's words in the New map dialog.
+/// Formats one shipped map as a New map dialog button label.
 fn shipped_row(s: &ShippedMap, worlds_differ: bool) -> String {
     format!("{} · {}", shipped_name(s), shipped_detail(s, worlds_differ))
 }
 
-/// The game's setups offer more than one world size (1800), so a map's
-/// world sizes are worth naming.
+/// Reports if setups span more than one world size. 1800 does. Rows then
+/// need to name world size.
 fn worlds_differ(rules: Option<&anno_core::map::MapRules>) -> bool {
     rules.is_some_and(|r| {
         r.setups
@@ -1571,8 +1566,8 @@ pub(crate) fn pretty_words(stem: &str) -> String {
     }
 }
 
-/// A shipped map's name as words, without its region's name in front when
-/// the heading over it already says it.
+/// Formats a shipped map name as words. It drops a leading region name.
+/// The group heading above the row already states it.
 fn shipped_name(s: &ShippedMap) -> String {
     let region = s.region.to_ascii_lowercase();
     let stem = (s.name.strip_prefix(&format!("{region}_")))
@@ -1581,8 +1576,8 @@ fn shipped_name(s: &ShippedMap) -> String {
     pretty_words(stem)
 }
 
-/// What a shipped map answers in setup: its size, and its variants' world
-/// sizes where the game has several (1800), and island sizes.
+/// Formats setup facts for a shipped map. It gives map size, world sizes
+/// where a game has more than one, and island sizes. 1800 is the multi-world case.
 fn shipped_detail(s: &ShippedMap, worlds_differ: bool) -> String {
     let mut worlds: Vec<&str> = Vec::new();
     let mut islands: Vec<&str> = Vec::new();
@@ -1595,7 +1590,7 @@ fn shipped_detail(s: &ShippedMap, worlds_differ: bool) -> String {
         }
     }
     let mut out = Vec::new();
-    // The world sizes' maps differ in size; the first's would mislead.
+    // Maps at each world size differ in map size. The first size would mislead.
     if worlds.len() <= 1 {
         out.push(format!("{} m", s.size[0]));
     }
@@ -1608,8 +1603,8 @@ fn shipped_detail(s: &ShippedMap, worlds_differ: bool) -> String {
     out.join(" · ")
 }
 
-/// A project layout's region and variants, as the Open dialog and the
-/// Project overview list it.
+/// Formats a project layout's region and variants. The Open dialog and the
+/// Project overview share this text.
 pub(crate) fn layout_detail(
     rules: &anno_core::game::IslandRules,
     l: &anno_core::map::LayoutEntry,
@@ -1618,8 +1613,8 @@ pub(crate) fn layout_detail(
     if !l.region.is_empty() {
         out.push(rules.province(&l.region).to_string());
     }
-    // Each size once: 1800's nine variants are three island sizes in each
-    // of three world sizes.
+    // List each island size once. 1800 has nine variants. They pair three
+    // island sizes with three world sizes.
     let mut sizes: Vec<&str> = Vec::new();
     for v in &l.variants {
         if !v.island_size.is_empty() && !sizes.contains(&v.island_size.as_str()) {

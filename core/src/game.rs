@@ -493,7 +493,7 @@ pub struct Thumb {
 /// otherwise.
 pub struct Profile {
     pub title: &'static str,
-    /// The number players call the game by, `117` or `1800`.
+    /// The number players call the game by, `117`, `1800` or `2070`.
     pub short_name: &'static str,
     /// Install folder override.
     pub env_var: &'static str,
@@ -516,6 +516,14 @@ pub struct Profile {
     /// not.
     pub modinfo_anno: u32,
     pub dependencies: Dependencies,
+    /// The extension an XML file new to a mod takes, so the mod loader
+    /// serves it as it is. 117's reads every `.xml` in a mod as ModOps on
+    /// the shipped file at its path (Anno117.exe
+    /// `rdsdk_CModArchive_get_patch_base_xml`), so a new one is never
+    /// found: an island's own material set loaded as "Path not found" and
+    /// its ground drew white. `.xml` for a game without a mod loader
+    /// (2070), where nothing reads a file as a patch.
+    pub new_xml_ext: &'static str,
 }
 
 /// How a game's islands are laid out, named and generated: what the island
@@ -1038,6 +1046,7 @@ impl Profile {
         archive_families: &[],
         modinfo_anno: 0,
         dependencies: Dependencies::None,
+        new_xml_ext: ".xml",
     };
 }
 
@@ -1143,13 +1152,10 @@ impl IslandRules {
             .filter(|f| !f.is_empty())
     }
 
-    /// Whether the island at `path` is one of the map generator's pool
-    /// islands.
     pub fn is_pool(&self, path: &str) -> bool {
         !self.pool_folder.is_empty() && path.contains(self.pool_folder)
     }
 
-    /// Whether `path` names a large island.
     pub fn is_large(&self, path: &str) -> bool {
         self.large_islands.iter().any(|w| path.contains(w))
     }
@@ -1177,7 +1183,6 @@ impl IslandRules {
             .map_or(0, |below| self.size_classes[below].slot + 1)
     }
 
-    /// The widest land any slot takes.
     pub fn max_slot(&self) -> u32 {
         self.size_classes.iter().map(|c| c.slot).max().unwrap_or(0)
     }
@@ -1304,8 +1309,9 @@ pub enum CliffClass {
     Boulder,
 }
 
-/// One region's auto cliffs (island::cliffs): cfg, class and its share of retail placements (the
-/// census count, so the mix matches shipped islands).
+/// One region's auto cliffs (island::cliffs): cfg, class and share of
+/// retail placements. The share is the census count, so the mix matches
+/// shipped islands.
 pub struct CliffSet {
     pub pieces: &'static [(&'static str, CliffClass, u32)],
     /// Face height (metres of drop over ±8 m across the slope) from which a

@@ -130,7 +130,8 @@ impl Exposure {
     }
 
     /// Measures `rect` (x, y, width, height) of `hdr` and settles this
-    /// view's exposure, or puts it back to 1 without `auto`. Only the view's
+    /// view's exposure, at once when `at_once`, or puts it back to 1
+    /// without `auto`. Only the view's
     /// own rect counts: the target is window sized and other panes or stale
     /// pixels may sit outside it.
     pub(super) fn record(
@@ -141,6 +142,7 @@ impl Exposure {
         hdr: &wgpu::TextureView,
         rect: [u32; 4],
         auto: Option<&AutoExposure>,
+        at_once: bool,
         timestamp_writes: Option<wgpu::ComputePassTimestampWrites<'_>>,
     ) {
         let Some(a) = auto else {
@@ -153,7 +155,7 @@ impl Exposure {
         let now = std::time::Instant::now();
         let dt = self.last.map_or(f32::MAX, |t| (now - t).as_secs_f32());
         self.last = Some(now);
-        let jump = u32::from(dt > JUMP_AFTER);
+        let jump = u32::from(at_once || dt > JUMP_AFTER);
         let floats = [
             a.log_min,
             (a.log_max - a.log_min).max(1e-3),

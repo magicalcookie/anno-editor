@@ -1,8 +1,8 @@
-// Owns `modinfo.json`, the mod loader's manifest, and finding the mods a
-// player has installed. Spec: https://jakobharder.github.io/anno-mod-loader/modinfo/
+// Owns `modinfo.json`, the mod loader's manifest, and finding installed
+// mods. Spec: https://jakobharder.github.io/anno-mod-loader/modinfo/
 //
-// Fields the editor does not edit are kept as read, so a mod made elsewhere
-// keeps its languages, GameSetup and development settings.
+// Fields the editor does not edit stay as read. A mod made elsewhere
+// keeps its languages, GameSetup, and development settings.
 use crate::game::{Dependencies, Module};
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
@@ -37,8 +37,8 @@ impl ModInfo {
             name: name.to_owned(),
             version: "1.0.0".to_owned(),
             creator: String::new(),
-            // Empty, the field's placeholder asks for one: a default line
-            // stored as the value shipped to mod managers unnoticed.
+            // Empty on purpose. The field's placeholder asks for a value.
+            // A default line here would ship to mod managers unnoticed.
             description: String::new(),
             category: "Misc".to_owned(),
             difficulty: String::new(),
@@ -240,9 +240,9 @@ pub struct Installed {
     pub enabled: bool,
 }
 
-/// Folders the mod loader searches, in its order; none for a game without
-/// one. Under Proton the Windows user folders live in the game's prefix next
-/// to `steamapps/common`.
+/// Folders the mod loader searches, in its order. None for a game without
+/// a loader. Under Proton the Windows user folders live in the game's
+/// prefix next to `steamapps/common`.
 pub fn roots(module: &dyn Module, install: &Path) -> Vec<(Source, PathBuf)> {
     let Some(packaging) = module.packaging() else {
         return Vec::new();
@@ -281,9 +281,9 @@ pub fn user_root(module: &dyn Module, install: &Path) -> Option<PathBuf> {
 }
 
 /// Where the editor installs mods: the user folder, made on install if
-/// missing. The install's mods folder only when there is no user folder to
-/// name: no `USERPROFILE`, or a Linux install outside `steamapps/common`.
-/// None for a game without a loader.
+/// missing. It falls back to the install's mods folder only when it cannot
+/// name a user folder: no `USERPROFILE`, or a Linux install outside
+/// `steamapps/common`. None for a game without a loader.
 pub fn install_root(module: &dyn Module, install: &Path) -> Option<PathBuf> {
     let packaging = module.packaging()?;
     user_root(module, install).or_else(|| Some(install.join(packaging.mods_folder)))

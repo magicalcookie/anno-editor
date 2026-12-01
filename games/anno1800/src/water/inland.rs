@@ -44,13 +44,13 @@ impl Record {
     }
 }
 
-/// The textures the water samples beside its waves: cWaterFoamMap
+/// The textures the water samples beside its waves. cWaterFoamMap
 /// (`foam01`, each channel a different foam), cNoiseTex
-/// (`noise_tex_3_16`) and cNoiseTex2 (`noise01`), as the renderer loads
-/// them (Anno1800.exe 0x141ec35b9, 0x141e6672b, 0x141e6679a; the noise
-/// textures bind to their names in the order they load), mip chains;
-/// cNoiseTex3D (`noise_3d`, 64³ bytes, its first mip); and the lakes'
-/// cWaterDuckweedMap and cWaterDuckweedNormMap.
+/// (`noise_tex_3_16`) and cNoiseTex2 (`noise01`) come as the renderer
+/// loads them (Anno1800.exe 0x141ec35b9, 0x141e6672b, 0x141e6679a). The
+/// noise textures bind to their names in the order they load. All are mip
+/// chains. Then cNoiseTex3D (`noise_3d`, 64³ bytes, its first mip), and
+/// the lakes' cWaterDuckweedMap and cWaterDuckweedNormMap.
 pub(super) struct Textures {
     pub foam: Vec<Texture>,
     pub noise: Vec<Texture>,

@@ -1,9 +1,10 @@
-// ADF record trees: `.a7minfo`, the `gamedata.data` / `rd3d.data` members of
-// `.a7m` islands and the install's archive map. Decodes canonical (`-3`/`-2`
-// trailer) and legacy packed files into an editable tree, keeping their wire format.
-// Records only hold ids and payload spans into one byte arena. Names live in
-// the per-file dictionaries, so a 90 MB `file_h.db` with ~600k nodes decodes
-// without a String per record.
+// ADF record trees. These are `.a7minfo` files, the `gamedata.data` and
+// `rd3d.data` members of `.a7m` islands, and the install archive map.
+// This file decodes canonical (`-3`/`-2` trailer) and legacy packed files
+// into an editable tree. It keeps their wire format on encode.
+// Records hold only ids and payload spans into one byte arena. Names live
+// in the per-file dictionaries. A 90 MB `file_h.db` with ~600k nodes
+// therefore decodes without a String per record.
 
 use std::collections::HashMap;
 
@@ -11,8 +12,9 @@ use anyhow::{Context, Result, bail, ensure};
 
 use crate::varint;
 
-/// Handle to a node or value inside one [`Adf`]. Handles stay valid across
-/// edits and clones of the same tree; removed items simply become unreachable.
+/// Handle to a node or value inside one [`Adf`].
+/// Handles stay valid across edits and clones of the same tree. Removed
+/// items simply become unreachable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ItemId(u32);
 
@@ -390,10 +392,12 @@ impl Adf {
         })
     }
 
-    /// Lists each dictionary's names in the order given (ids stay as they
-    /// are). Names not given keep their order, after those that are; the
-    /// engine's listing order is not id order, so a writer that allocates
-    /// ids afresh takes it from the file or the format's shipped files.
+    /// Lists each dictionary's names in the order given. Ids stay as they
+    /// are.
+    /// Names not given keep their order. They come after the given names.
+    /// The engine listing order is not id order. A writer that allocates
+    /// ids afresh therefore takes the order from the file, or from the
+    /// format's shipped files.
     pub(crate) fn set_listing<S: AsRef<str>>(&mut self, nodes: &[S], values: &[S]) {
         for (dict, order) in [(&mut self.nodes, nodes), (&mut self.values, values)] {
             let rank = |name: &[u8]| {
@@ -541,8 +545,10 @@ impl Adf {
         ItemId(index)
     }
 
-    /// Encodes the tree. Unedited trees come back byte-identical; the
-    /// v3 trailer's item count is recomputed; other trailer words are retained.
+    /// Encodes the tree.
+    /// Unedited trees come back byte-identical. Encode recomputes the v3
+    /// trailer item count and the dictionary offsets. Kept trailer words
+    /// stay as read.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.data.len() + 4096);
         let mut count = 0u32;

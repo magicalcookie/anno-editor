@@ -17,8 +17,8 @@ impl crate::terrain::MaterialWords for Layer {
     }
 }
 
-/// The id that shows most at a world position once the game has laid
-/// the slots over each other; without the set, the heaviest.
+/// The material id that shows most at a world position once the game
+/// stacks the slots. Without a palette it is the heaviest slot.
 pub(super) fn shown(
     materials: &Materials,
     p: [f32; 2],
@@ -72,10 +72,10 @@ mod tests {
         }
     }
 
-    // Needs the game: the island's trees go after loading and are read
-    // again to save, from the archives when they serve the island (the
-    // app's install given) or from the archive read at load. Both save the
-    // members an island holding its trees saves.
+    // Needs the game: an island parks its trees after load and reads
+    // them again on save. It reads them from the archives when the app's
+    // install serves the island, else from the archive kept at load.
+    // Either way the saved members match an island that held its trees.
     #[test]
     fn parked_sources_save_as_held_ones() {
         use super::super::IslandEditor;

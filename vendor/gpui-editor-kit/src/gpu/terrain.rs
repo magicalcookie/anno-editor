@@ -1150,10 +1150,10 @@ const PAGE_PICK: usize = PAGE_CAPACITY * 7 / 8;
 /// use and an eighth more (`GroundPages::fit`), so a small pane's pool
 /// stays small: the whole 85 MB went to a 1280x720 view of a small island.
 const PAGE_FIRST_SHEETS: u32 = 1;
-/// View draws back that a page counts as in use for `fit`: both island
-/// panes, over two frames. Sized to one view's picks, two panes would take
-/// each other's pages every frame and bake them again.
-const PAGE_RECENT: u64 = 4;
+/// Frames back that a page counts as in use for `fit`: this one and the
+/// last, for every view drawn in them (both island panes and their
+/// mirrors).
+const PAGE_RECENT: u64 = 2;
 /// Pages baked a frame once a view has most of its own: a few new ones
 /// as the camera moves, about 0.15 ms. A view still missing most of its
 /// pages bakes `PAGE_BURST`.
@@ -1343,6 +1343,11 @@ pub(super) struct PageIndex {
 }
 
 impl GroundPages {
+    /// Whether the pool's quadtree covers `grid` as one made for it would.
+    fn fits(&self, grid: Grid) -> bool {
+        self.origin == grid.origin && self.spacing == grid.spacing && self.extent == grid.size()
+    }
+
     /// A pool for `grid`, its albedo block compressed when `bc`.
     fn new(gpu: &Gpu, grid: Grid, key: PageKey, bc: bool) -> Self {
         let [w, d] = grid.size();
@@ -1864,7 +1869,8 @@ impl GroundPages {
     }
 
     /// A free layer, or the one no view wanted for longest; none while
-    /// every layer was wanted this frame.
+    /// every layer was wanted this frame, by this view or another: the
+    /// page then waits, and the ground draws live there meanwhile.
     fn take_layer(&mut self) -> Option<u32> {
         let frame = self.frame;
         let layer = (0..self.owner.len())
@@ -1936,6 +1942,7 @@ impl Device {
         ids: &wgpu::Buffer,
         slot: &mut dyn FnMut([u32; 4]) -> u32,
         bc: bool,
+        frame: u64,
     ) -> ([f32; 4], PageCounts) {
         let none = ([0.; 4], PageCounts::default());
         let Some(t) = scene.terrain.as_ref().filter(|_| !self.detail.live_ground) else {
@@ -1965,12 +1972,21 @@ impl Device {
             tint,
         };
         let grid = t.source.heights.grid();
-        if self
-            .ground_pages
-            .as_ref()
-            .is_none_or(|p| p.key.terrain != key.terrain)
-        {
-            self.ground_pages = Some(GroundPages::new(gpu, grid, key, bc));
+        let whole = Rect {
+            x0: 0,
+            z0: 0,
+            x1: grid.width,
+            z1: grid.depth,
+        };
+        match &mut self.ground_pages {
+            Some(p) if p.key.terrain == key.terrain => {}
+            // New terrain on the same grid (a recolor, an undo): the pool
+            // and its sheets stay, the ranges follow the heights and every
+            // page bakes again (the key differs), live meanwhile. A pool
+            // made anew started at one sheet and grew back, each growth
+            // copying the atlas across.
+            Some(p) if p.fits(grid) => p.stale = Some(whole),
+            _ => self.ground_pages = Some(GroundPages::new(gpu, grid, key, bc)),
         }
         let pages = self.ground_pages.as_mut().expect("made above");
         if pages.key != key {
@@ -1991,8 +2007,11 @@ impl Device {
                 z1: grid.depth,
             });
         }
-        pages.frame += 1;
-        let frame = pages.frame;
+        // The renderer's frame, which every view drawn in it shares: a page
+        // one view wanted this frame stays put while another bakes. Counted
+        // per view draw, the next view (another pane, or the mirror, which
+        // picks its own coarser pages) took its layers every frame.
+        pages.frame = frame;
         // Coarser until the pool holds the view's pages, with room for
         // another view's.
         pages.update_ranges(&t.source.heights);
@@ -2012,6 +2031,10 @@ impl Device {
                 missing.push((n, nearest));
             }
         }
+        // Unbaked pages in a cell count twice, among the used and the
+        // missing: a full rebake grows the pool once. Counting them once
+        // left two panes too few cells, the Top view's pages taking the
+        // perspective view's.
         pages.fit(gpu, encoder, missing.len());
         missing.sort_by(|a, b| a.1.total_cmp(&b.1));
         let budget = if missing.len() * 2 > picked.len() {

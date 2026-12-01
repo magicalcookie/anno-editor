@@ -1,8 +1,9 @@
-// Anno 117: Pax Romana. Owns what the editor knows about this game: its
-// `Profile`, its wording (`text`), its auto cliff pieces (`cliffs`), its
-// ambient presets (`ambient`), its physical sky (`sky`), its sea (`sea`),
-// the pass that draws its sea, rivers and lakes (`water`) and its model
-// converter (`model`).
+// Anno 117: Pax Romana.
+// This crate holds what the editor knows about the game. It includes the
+// `Profile`, wording (`text`), auto cliff pieces (`cliffs`), and ambient
+// presets (`ambient`). It also includes the physical sky (`sky`), the sea
+// (`sea`), the water pass (`water`), and the model converter (`model`).
+// The water pass draws the sea, rivers, and lakes.
 
 mod ambient;
 mod assets;
@@ -55,7 +56,6 @@ impl Module for Anno117 {
     fn files(&self) -> &'static [anno_core::files::Kind] {
         files::KINDS
     }
-    // In the first player's colour, at the default preset's `GlowBrightness`.
     fn ports(&self) -> anno_core::files::Ports {
         anno_core::files::Ports {
             props_from: &[Game::Anno1800, Game::Anno2070],
@@ -63,6 +63,7 @@ impl Module for Anno117 {
             mesh_import: true,
         }
     }
+    // In the first player's colour, at the default preset's `GlowBrightness`.
     fn model_look(&self) -> anno_core::files::ModelLook {
         anno_core::files::ModelLook {
             dye: PLAYER_COLORS[0].dye(),
@@ -219,15 +220,18 @@ impl SceneParts for Anno117 {
             scale: 0.6,
         }
     }
-    // eye_adaptation.fx: a 64-bin histogram of each frame's log luminance,
-    // exposed toward a key (cExposureTarget: 0.18 times a blend of three
-    // engine values by the ambient's state, Anno117.exe build 24988830
-    // 0x1423AEF67), on top of the preset's Exposure; globals.xml's
-    // EyeAdaptionMaxExposure caps it at 12. TODO: the histogram's range,
-    // its filter, the blend's values, the lowest exposure, the tolerance
-    // and the speeds are set in obfuscated code. These are estimates, the
-    // key (0.32, the blend at 1.8) set so noon frames average 99 to 105
-    // in sRGB, where retail screenshots average 86 to 114.
+    // eye_adaptation.fx builds a 64-bin histogram of each frame's log
+    // luminance. Exposure moves toward a key. The key is cExposureTarget:
+    // 0.18 times a blend of three engine values. The ambient state picks
+    // the blend. Source: Anno117.exe build 24988830 0x1423AEF67.
+    // This sits on top of the preset Exposure. globals.xml's
+    // EyeAdaptionMaxExposure caps it at 12.
+    // TODO: read the histogram range, its filter, the blend values, the
+    // lowest exposure, the tolerance, and the speeds. Obfuscated code sets
+    // them today.
+    // Values below are estimates. The key is 0.32, with the blend at 1.8.
+    // That choice makes noon frames average 99 to 105 in sRGB. Retail
+    // screenshots average 86 to 114.
     fn auto_exposure(&self) -> Option<gpui_editor_kit::gpu::AutoExposure> {
         Some(gpui_editor_kit::gpu::AutoExposure {
             log_min: -14.,
@@ -263,6 +267,9 @@ static PROFILE: Profile = Profile {
 
     modinfo_anno: 8,
     dependencies: Dependencies::Require,
+    // Read as XML by content: `CTerrainManager::LoadMaterialSet` takes any
+    // path the island names.
+    new_xml_ext: ".xml.txt",
 };
 
 static A7M: anno_core::game::A7mRules = anno_core::game::A7mRules {

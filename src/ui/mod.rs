@@ -52,10 +52,10 @@ const LAYOUT_UNSUPPORTED: &str = "layout not supported";
 const NO_SAMPLE_CONTENT: &str = "Sample data: this game's assets give no screen content, so lists the game fills (the minimap ring) stay empty";
 
 /// What the UI workspace reads from one install once and shares between
-/// the screens it opens, each built on first use. The editor holds it
-/// (`files::Find`) and drops it with the install when the launcher
-/// switches; it is not keyed by game, as two installs of one game can
-/// follow each other in one process.
+/// the screens it opens. Each piece builds on first use. The editor holds
+/// it (`files::Find`) and drops it with the install when the launcher
+/// switches. It is not keyed by game. Two installs of one game can follow
+/// each other in one process.
 pub struct Shared {
     pub module: &'static dyn anno_core::game::Module,
     /// The game's UI folders, naming and HUD.
@@ -91,7 +91,7 @@ impl Shared {
     }
 
     /// The sample data, read from `install`'s assets on first use for a
-    /// game that has any. Reads the whole assets file then: call it off
+    /// game that has any. That reads the whole assets file. Call it off
     /// the UI thread before a layout.
     fn sample(&self, install: &Install) -> Option<&Arc<dyn SampleData>> {
         self.sample
@@ -289,10 +289,10 @@ pub struct UiEditor {
     pub message: Option<(String, bool)>,
 }
 
-/// Which pane of the UI workspace keys go to after a click (a text field
-/// being typed in takes them before any). One owner, set by every click
-/// that takes keys (`Editor::keys_to`): two flags, each cleared by some
-/// handlers only, let the graph keep the keys of a timeline click.
+/// Which pane of the UI workspace keys go to after a click. A text field
+/// being typed in takes them before any pane. One owner, set by every
+/// click that takes keys (`Editor::keys_to`). Two flags, each cleared by
+/// some handlers only, let the graph keep the keys of a timeline click.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Keys {
     #[default]
@@ -1157,9 +1157,9 @@ impl UiEditor {
 
     /// Stages every file with unsaved edits into the mod: the file being
     /// edited, the screen around a template edited in place, and templates
-    /// edited in place and left. Only what changed: an untouched copy of a
-    /// shipped file would only hide later game patches of it. Returns how
-    /// many files were staged.
+    /// edited in place and left. Only what changed. An untouched copy of a
+    /// shipped file would only hide later game patches of it. Gives back
+    /// how many files were staged.
     pub fn stage(&mut self, project: &mut Project) -> Result<usize> {
         anyhow::ensure!(
             project.game() == self.module().game(),
@@ -1674,14 +1674,14 @@ fn node_key(nodes: &[canvas::Node], parents: &[Option<usize>], n: usize) -> Node
 }
 
 /// Gives freed heap back to the system. glibc keeps what a burst of
-/// layouts freed (a deep template's relayouts, the flag probe's four
-/// trees) in its per-thread arenas, and RSS stays at the peak: on the
-/// construction menu, nine templates deep and back four times, idle RSS
-/// went from 3.2 GB to 0.9 GB and the peak from 3.4 to 1.6 GB (round 12
-/// reviewers saw 3.5–4.3 GB). Capping glibc's arenas went lower still but
-/// slowed the parallel layouts by 12–30%; mimalloc kept 1.8 GB. A trim costs 2–4 ms
-/// there, so at most every 2 s unless `now` (playback relayouts every
-/// frame). Whether it trimmed.
+/// layouts freed in its per-thread arenas: a deep template's relayouts,
+/// the flag probe's four trees. RSS stays at the peak without a trim. On
+/// the construction menu, nine templates deep and back four times, idle
+/// RSS went from 3.2 GB to 0.9 GB and the peak from 3.4 to 1.6 GB. Round
+/// 12 reviewers saw 3.5–4.3 GB. Capping glibc's arenas went lower still
+/// but slowed the parallel layouts by 12–30%. mimalloc kept 1.8 GB. A
+/// trim costs 2–4 ms there, so it runs at most every 2 s unless `now`.
+/// Playback relayouts every frame. Whether it trimmed.
 pub(super) fn release_heap(now: bool) -> bool {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
@@ -2617,12 +2617,12 @@ impl Editor {
             })
     }
 
-    /// Ends typing in the UI and Map workspaces' fields and the searches,
-    /// applying the value as a click elsewhere would; the keys stay where
+    /// Ends typing in the UI and Map workspaces' fields and the searches.
+    /// Applies the value as a click elsewhere would. The keys stay where
     /// they are. Save and leaving (quit, open, switch game) go through
-    /// here. A value its field refuses stays typed, the field keeping the
-    /// keys, and the error says why: the caller stops, since going on
-    /// would drop it.
+    /// here. A value its field refuses stays typed. The field keeps the
+    /// keys and the error says why. The caller stops. Going on would drop
+    /// the value.
     // TODO(alex): the island's fields and filter are not ended here; Ctrl S
     // in the Island workspace saves without a half-typed island value.
     pub(crate) fn end_typing(&mut self) -> Result<(), String> {

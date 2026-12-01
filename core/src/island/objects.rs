@@ -1,5 +1,5 @@
-// The objects an island places, as the editor edits them in every game, and
-// the store that maps them to and from 117's and 1800's gamedata records
+// Objects an island places, in the form the editor edits for every game.
+// The store maps them to and from 117's and 1800's gamedata records
 // (`a7m::objects`). 2070's `.isd` records map in anno2070.
 
 use std::sync::Arc;
@@ -12,8 +12,9 @@ use anyhow::{Result, bail};
 // the gamedata record.
 pub use gamedata::{PathPoint, bezier_handles, yaw_rotation};
 
-/// The list an object's record is stored in: an `AreaObjectManager` list
-/// (117, 1800), or one of 2070's `m_GOPManager/Objects` lists.
+/// List that stores an object's record.
+/// For 117 and 1800 this is an `AreaObjectManager` list. For 2070 it is
+/// one of the `m_GOPManager/Objects` lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Section {
     /// Session objects: buildings, units, slots, markers, audio spots, and
@@ -96,9 +97,10 @@ enum Origin {
     Record(Record),
 }
 
-/// One placed object. Positions are island metres in the same frame as
-/// the island's props and height grid (`x` = grid column, `z` = grid row,
-/// both times 2 for the 0.5 m height texels; `y` = height).
+/// One placed object.
+/// Positions are island metres. They use the same frame as the island's
+/// props and height grid. `x` is grid column and `z` is grid row, each
+/// times 2 for the 0.5 m height texels. `y` is height.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Object {
     /// `AreaManagerData` key of the area that stores the object (0x0001 is
@@ -347,10 +349,11 @@ impl Objects {
         src.copied(self.new_id(src.id))
     }
 
-    /// Writes all edits into `gamedata` (the tree this was read from, or an
-    /// unedited copy of it). Areas without changes are left untouched, so an
-    /// unedited write is byte-identical. Deleted IDs are also dropped from
-    /// the object groups and `GameObjectLabelMap`.
+    /// Writes all edits into `gamedata`.
+    /// `gamedata` is the tree this was read from, or an unedited copy of
+    /// it. Areas with no changes stay untouched, so an unedited write is
+    /// byte-identical. This also drops deleted IDs from the object groups
+    /// and `GameObjectLabelMap`.
     pub fn write(&self, gamedata: &mut Adf) -> Result<()> {
         let records = (self.objects.iter())
             .map(Object::gamedata)

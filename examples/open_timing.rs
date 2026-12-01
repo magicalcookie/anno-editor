@@ -1,4 +1,4 @@
-// Times what opening a game costs: the archive index, assets.xml, and
+// Times the cost of opening a game: the archive index, assets.xml, then
 // mounting mod folders over it.
 // `cargo run --release --example open_timing -- <game dir> [mod dir...]`.
 use anno_core::game::Module;

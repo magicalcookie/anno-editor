@@ -1,6 +1,6 @@
-// Behavioural tests of the layout evaluator and the bindings it evaluates:
-// hand-built trees, and the installed game's screens (each skips without
-// ANNO117_DIR).
+// Behavioural tests for the layout evaluator and its bindings.
+// Tests use hand-built trees and the installed game's screens. Game tests
+// skip without ANNO117_DIR.
 use super::*;
 use crate::ui::evaluate::Builtin;
 use crate::ui::test_support::screens;
@@ -273,11 +273,11 @@ fn install_layout_hud() {
 }
 
 // The build panel places its header glow through two Positioning
-// components: the header's turns its centre (a binding feeds it half the
-// header's size) global, the glow group's turns that local again, and a
-// binding sets the glow there. Native code does the conversions;
-// unconverted, the glow sat at its group's origin, a dark disc beside the
-// panel.
+// components. The header component turns its centre global. A binding
+// feeds it half the header size. The glow group component turns that
+// point local again. A binding then sets the glow there.
+// Native code does these conversions. Without them, the glow sat at its
+// group's origin. It showed as a dark disc beside the panel.
 #[test]
 fn install_positioning_converts_through_the_layout() {
     let Some(install) = install() else { return };
@@ -411,10 +411,11 @@ fn flag_sampler(name: &str, kind: u32, _: &DefaultValue) -> Option<DefaultValue>
     })
 }
 
-// Needs the game: a warm layout after game data changes (a new sampling
-// generation) draws what a fresh one draws, through on, off and on again
-// (round 9: the minimap kept its tutorial content after Reset all, from
-// the previous layout's evaluations of nested instances).
+// Needs the game: a warm layout draws what a fresh layout draws after
+// game data changes. A data change starts a new sampling generation.
+// The test runs through on, off, and on again. Round 9 failed here. The
+// minimap kept its tutorial content after Reset all. It reused the
+// previous layout's evaluations of nested instances.
 #[test]
 fn a_warm_layout_follows_changed_game_data() {
     use std::sync::atomic::Ordering;

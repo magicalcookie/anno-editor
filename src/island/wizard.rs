@@ -1,6 +1,6 @@
-// The New island wizard: a modal card over the editor that collects name,
-// region, size and starting terrain, then builds the island off the UI
-// thread. The island model lives in `new`.
+// The New island wizard: a modal card over the editor. It collects name,
+// region, size and starting terrain. It builds the island off the UI thread.
+// The island model lives in `new`.
 use super::{IslandEditor, Skeleton, Spec, Start, Tool, new, panels::ListingOf, skeletons};
 use crate::editor::{Editor, Workspace};
 use crate::project::Listing;
@@ -275,9 +275,9 @@ impl Editor {
         cx.notify();
     }
 
-    /// Keeps a typed GUID for the project; false, with the reason said,
+    /// Keeps a typed GUID for the project. False, with the reason said,
     /// when it is not a range start. Enter, the Name field and Create all
-    /// commit it, so a pasted range is not lost by clicking on.
+    /// commit it. A pasted range is not lost by clicking on.
     fn commit_wizard_guid(&mut self) -> bool {
         let Some(text) = (self.wizard.as_ref())
             .and_then(|w| w.guid.as_ref())
@@ -331,6 +331,7 @@ impl Editor {
             false,
         );
         let module = self.module;
+        let world_machine = spec.start == Start::WorldMachine;
         cx.spawn(async move |this, cx| {
             let created = cx
                 .background_executor()
@@ -345,6 +346,9 @@ impl Editor {
                         this.wizard = None;
                         this.island = Some(island);
                         this.switch(Workspace::Island);
+                        if world_machine {
+                            this.open_wm_dialog();
+                        }
                     }
                     Err(e) => {
                         if let Some(w) = &mut this.wizard {
@@ -455,6 +459,7 @@ impl Editor {
                 Start::Sea => "Open water to sculpt or import into.",
                 Start::Plateau => "A low rounded island with a beach.",
                 Start::Hills => "The plateau with rolling rises.",
+                Start::WorldMachine => "Open water, then link a World Machine export: its first build shapes the island.",
                 Start::Copy => "The shipped island of this size as it is: its ground, objects, lakes and coast lines.",
             }))
             .child(gpui_editor_kit::widgets::section("Game placement"))
@@ -463,10 +468,10 @@ impl Editor {
         let card = dialog("New island")
             .w(px(820.))
             .gap_2()
-            // No heading over the name: under the dialog's "New island"
-            // title an "Island" caption only repeated it; Map and Game
-            // placement head the parts after it. The choices on the left, what they make on the
-            // right.
+            // No heading over the name. Under the dialog's "New island"
+            // title an "Island" caption only repeated it. Map and Game
+            // placement head the parts after it. Choices on the left, what
+            // they make on the right.
             .child(div().flex().gap_6().child(choices).child(
                 preview(size_m, w.sketch.clone())
                     // What the starting land amounts to, from the same terrain
@@ -661,8 +666,8 @@ impl Editor {
 }
 
 /// The starting terrain itself (`new::start_preview`) across the whole
-/// box, so its relief shows at any size; how the size compares with the
-/// region's largest map is a scale bar under it.
+/// box, so its relief shows at any size. A scale bar under it shows how
+/// the size compares with the region's largest map.
 fn preview(size_m: u32, sketch: Arc<RenderImage>) -> Div {
     const BOX: f32 = PREVIEW_BOX;
     // Down to the Name label's line, so both columns start together.

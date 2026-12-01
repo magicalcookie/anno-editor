@@ -1,9 +1,8 @@
-// GPU frame-time benchmark of the island view, not a pass/fail test: fixed
-// cameras on fixed islands, drawn as the app's 3D pane on a 5K screen at
-// scale 2, timed per pass from GPU timestamps with the camera still and
-// moving, and saved as reference images. Still is timed twice: as the
-// app runs, and with the clock held (at 4 s) so nothing but exposure
-// animates.
+// GPU frame-time benchmark for the island view. Not a pass/fail test.
+// Fixed cameras on fixed islands, drawn as the app's 3D pane on a 5K
+// screen at scale 2. GPU timestamps time each pass, camera still and
+// moving. It also saves reference images. Still runs twice: as the app
+// runs, and with the clock held at 4 s so only exposure animates.
 //
 // `ANNO117_DIR=… ANNO1800_DIR=… ANNO2070_DIR=… BENCH_DIR=… cargo test
 // --release gpu_bench -- --ignored --nocapture`.
@@ -29,14 +28,13 @@
 // clouds drifting over a still view, then a steady orbit, that many frames
 // each, read back and compared frame to frame.
 //
-// Each reference image waits until the sky, the ground pages and the
-// renderer have settled (Renderer::settled: nothing uploading, every
-// texture level the view asks for in and none held past it), then draws a
-// fixed count of frames with the waves held, so streaming does not decide
-// what an image holds. Models still load in parallel, and a texture two
-// models share takes the size of whichever asks first (models.rs
-// Textures): a few models' detail can still differ between runs, as near
-// cliffs on the pirate island do.
+// Each reference image waits for sky, ground pages and renderer to
+// settle. Settled means nothing uploads, each needed texture level is
+// in, and none is held past need (`Renderer::settled`). It then draws a
+// fixed frame count with waves held. Streaming must not decide the image.
+// Models still load in parallel. A shared texture takes the size of the
+// first model to ask (models.rs Textures). So a few models can differ
+// between runs. Near cliffs on the pirate island do.
 //
 // `BENCH_COMPARE=base_dir,new_dir cargo test --release gpu_bench_compare --
 // --ignored --nocapture` prints PSNR, mean and max per-pixel difference
@@ -475,11 +473,11 @@ fn gpu_bench() {
         // medium, low) and/or what it changes, comma separated: clouds,
         // haze, reflections, waves, occlusion (each off), shadows=medium|
         // low|off, distance=metres, cloudshadows=stepped|off, small=off,
-        // foliage=near|game|far|off, animation (off).
+        // foliage=near|game|far|off, animation (off), textures (reduced).
         // BENCH_RENDER_SCALE (1) sets its render scale.
         {
             use crate::graphics::{
-                CloudShadows, Foliage, Graphics, Preset, Shadows, SmallProps, Waves,
+                CloudShadows, Foliage, Graphics, Preset, Shadows, SmallProps, Textures, Waves,
             };
             let mut g = Graphics::default();
             for opt in (env("BENCH_GRAPHICS").iter())
@@ -509,6 +507,7 @@ fn gpu_bench() {
                     ("foliage", "far") => g.foliage = Foliage::Far,
                     ("foliage", "off") => g.foliage = Foliage::Off,
                     ("animation", _) => g.animation = false,
+                    ("textures", _) => g.textures = Textures::Reduced,
                     other => panic!("BENCH_GRAPHICS: no option {other:?}"),
                 }
             }
@@ -1024,6 +1023,13 @@ pub(super) fn open_and_draw(
         Some((install.clone(), assets.clone())),
     )
     .unwrap();
+    // TOP_TEXTURES=reduced: models' textures a level coarser.
+    if std::env::var("TOP_TEXTURES").is_ok_and(|v| v == "reduced") {
+        editor.set_graphics(crate::graphics::Graphics {
+            textures: crate::graphics::Textures::Reduced,
+            ..Default::default()
+        });
+    }
     settle(&mut editor, install);
     let mut camera = editor.views[0].camera;
     camera.zoom *= 1.8;
@@ -1654,4 +1660,246 @@ fn a2070_bench() {
     }
     eprintln!("n_m02 paint dabs ms: {}", stats(dabs));
     eprintln!("n_m02 frame after a dab ms: {}", stats(frames));
+}
+
+// What a Top pane beside the 3D one costs in video memory, not a pass/fail
+// test: each of TOP_ISLANDS (pirate,moderate; 1800's skip without
+// ANNO1800_DIR) drawn in the 3D pane alone until settled and TOP_HOLD (5)
+// seconds more, then with the Top pane beside it at full quality and at
+// the app's reduced one (gpu::Quality), at its opening camera and zoomed
+// in 4x, each printed by label as the change from the 3D pane alone. The
+// Top pane is let go between (gpu IDLE_FRAMES, IDLE_TIME). Panes are TOP_SIZE (1830x1312) logical
+// pixels at scale 2. `ANNO117_DIR=… ANNO1800_DIR=… cargo test --release
+// top_view_vram_bench -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn top_view_vram_bench() {
+    use gpui_editor_kit::gpu::{Offscreen, Quality};
+    let env = |k: &str| std::env::var(k).ok();
+    let order = env("TOP_ISLANDS").unwrap_or("pirate,moderate".into());
+    let hold: f64 = env("TOP_HOLD").map_or(5., |s| s.parse().unwrap());
+    let (w, h): (u32, u32) = env("TOP_SIZE").map_or((1830, 1312), |s| {
+        let (w, h) = s.split_once('x').expect("WxH");
+        (w.parse().unwrap(), h.parse().unwrap())
+    });
+    // TOP_RESIDENCY=0: placement textures keep every level.
+    gpui_editor_kit::gpu::TEXTURE_RESIDENCY.store(
+        env("TOP_RESIDENCY").is_none_or(|v| v != "0"),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    let mut target = Offscreen::new(w * 2, h * 2).unwrap().with_scale(2.);
+    for name in order.split(',') {
+        let (install, path) = match name {
+            "pirate" => (install(), PIRATE),
+            "continental" => (install(), CONTINENTAL_01),
+            "moderate" => (install_1800(), MODERATE_C_01),
+            other => panic!("TOP_ISLANDS: no island {other}"),
+        };
+        let Some(install) = install else {
+            eprintln!("{name}: skipped, no install");
+            continue;
+        };
+        let install = Arc::new(install);
+        let game = (install.clone(), assets(&install));
+        let editor = open_and_draw(&mut target, &game, path, hold);
+        let renderer = editor.renderer.clone();
+        print_vram(&format!("{name}, 3D pane alone"), target.device(), 80);
+        let base = by_label(target.device());
+        let extent = editor.extent();
+        let top = editor.views[1].camera;
+        let draw = |target: &mut Offscreen, top, quality| {
+            target.aim_at(&renderer, 1, top, extent, quality);
+            let at = std::time::Instant::now();
+            let mut settled: Option<std::time::Instant> = None;
+            while settled.is_none_or(|s| s.elapsed().as_secs_f64() < hold) {
+                target.frame_beside(&renderer, &[1]).unwrap();
+                if renderer.pending() {
+                    settled = None;
+                } else if settled.is_none() {
+                    settled = Some(std::time::Instant::now());
+                }
+                assert!(at.elapsed().as_secs() < 60, "{path}: still uploading");
+            }
+        };
+        let zoomed = gpui_editor_kit::camera::Camera {
+            zoom: top.zoom * 4.,
+            ..top
+        };
+        for quality in [Quality::Full, Quality::Reduced] {
+            for (camera, at) in [(top, "opening"), (zoomed, "zoomed 4x")] {
+                draw(&mut target, camera, quality);
+                let what = format!("{name}, Top {quality:?} {at}");
+                print_delta(&what, &base, target.device());
+            }
+            // Undrawn long enough to let the Top pane's targets go.
+            for _ in 0..130 {
+                target.time_frame(&renderer).unwrap();
+            }
+        }
+        drop(editor);
+        drop(renderer);
+        gpui_editor_kit::gpu::wait_for_freed();
+        target
+            .device()
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(std::time::Duration::from_secs(10)),
+            })
+            .unwrap();
+    }
+}
+
+/// The device's allocated bytes by label.
+fn by_label(device: &wgpu::Device) -> Vec<(String, i64)> {
+    let report = device
+        .generate_allocator_report()
+        .expect("allocator report");
+    let mut labels: Vec<(String, i64)> = Vec::new();
+    for a in &report.allocations {
+        match labels.iter_mut().find(|(n, _)| *n == a.name) {
+            Some((_, size)) => *size += a.size as i64,
+            None => labels.push((a.name.clone(), a.size as i64)),
+        }
+    }
+    labels
+}
+
+/// What `device` holds now less `base`, by label, biggest change first.
+fn print_delta(what: &str, base: &[(String, i64)], device: &wgpu::Device) {
+    let now = by_label(device);
+    let mut delta: Vec<(&str, i64)> = (now.iter())
+        .map(|(n, s)| {
+            let was = base.iter().find(|b| b.0 == *n).map_or(0, |b| b.1);
+            (n.as_str(), s - was)
+        })
+        .chain(
+            (base.iter())
+                .filter(|b| !now.iter().any(|n| n.0 == b.0))
+                .map(|b| (b.0.as_str(), -b.1)),
+        )
+        .filter(|d| d.1 != 0)
+        .collect();
+    delta.sort_by_key(|d| -d.1.abs());
+    let mib = |b: i64| b as f64 / f64::from(1u32 << 20);
+    let total: i64 = delta.iter().map(|d| d.1).sum();
+    eprintln!("  {what}: {:+.1} MiB", mib(total));
+    for (name, size) in delta.iter().take(16) {
+        eprintln!("    {:>+9.1} MiB {name}", mib(*size));
+    }
+}
+
+// How the Top pane flickers beside an animating 3D pane, not a pass/fail
+// test: TOP_ISLANDS (continental, whose lava streams showed it) settled in
+// the 3D pane, then FLICKER_FRAMES (300) frames of both panes in one
+// submission each, as a window draws them (`Offscreen::frame_panes`), the
+// Top pane reduced (gpu::Quality) as in the app. Prints how many frames the
+// Top pane recorded and, of those, how many changed from the frame it last
+// showed, by how many pixels (any channel off by more than 8) and by up to
+// how much. `ANNO117_DIR=… cargo test --release top_flicker_bench --
+// --ignored --nocapture`.
+#[test]
+#[ignore]
+fn top_flicker_bench() {
+    use gpui_editor_kit::gpu::{Offscreen, Quality};
+    let env = |k: &str| std::env::var(k).ok();
+    let order = env("TOP_ISLANDS").unwrap_or("continental".into());
+    let frames: usize = env("FLICKER_FRAMES").map_or(300, |s| s.parse().unwrap());
+    let (w, h): (u32, u32) = env("TOP_SIZE").map_or((1280, 900), |s| {
+        let (w, h) = s.split_once('x').expect("WxH");
+        (w.parse().unwrap(), h.parse().unwrap())
+    });
+    let mut target = Offscreen::new(w, h).unwrap();
+    for name in order.split(',') {
+        let (install, path) = match name {
+            "pirate" => (install(), PIRATE),
+            "continental" => (install(), CONTINENTAL_01),
+            "moderate" => (install_1800(), MODERATE_C_01),
+            other => panic!("TOP_ISLANDS: no island {other}"),
+        };
+        let Some(install) = install else {
+            eprintln!("{name}: skipped, no install");
+            continue;
+        };
+        let install = Arc::new(install);
+        let game = (install.clone(), assets(&install));
+        let editor = open_and_draw(&mut target, &game, path, 2.);
+        let renderer = editor.renderer.clone();
+        let extent = editor.extent();
+        target.aim_at(
+            &renderer,
+            1,
+            editor.views[1].camera,
+            extent,
+            Quality::Reduced,
+        );
+        let at = std::time::Instant::now();
+        while at.elapsed().as_secs_f64() < 3. || renderer.pending() {
+            target.frame_panes(&renderer, &[0, 1]).unwrap();
+            assert!(at.elapsed().as_secs() < 60, "{path}: still uploading");
+        }
+        let mut shown: Option<Vec<u8>> = None;
+        let (mut recorded, mut changed, mut worst_pixels, mut worst) = (0, 0, 0usize, 0u8);
+        for _ in 0..frames {
+            let panes = target.frame_panes(&renderer, &[0, 1]).unwrap();
+            let Some(top) = panes.into_iter().nth(1).flatten() else {
+                continue;
+            };
+            recorded += 1;
+            if let Some(last) = &shown {
+                let off = (top.chunks(4).zip(last.chunks(4)))
+                    .filter(|(a, b)| (0..3).any(|c| a[c].abs_diff(b[c]) > 8))
+                    .count();
+                let most = (top.iter().zip(last)).map(|(a, b)| a.abs_diff(*b)).max();
+                if off > 0 {
+                    changed += 1;
+                }
+                worst_pixels = worst_pixels.max(off);
+                worst = worst.max(most.unwrap_or(0));
+            }
+            shown = Some(top);
+        }
+        eprintln!(
+            "{name}: Top recorded {recorded} of {frames} frames, {changed} changed, \
+             up to {worst_pixels} pixels and {worst} off"
+        );
+        // Past the idle window, a camera nudge too small to show: what the
+        // Top pane draws then against what it showed before.
+        let last = match shown {
+            Some(last) => last,
+            None => {
+                target.aim_at(&renderer, 1, editor.views[1].camera, extent, Quality::Full);
+                target.frame_panes(&renderer, &[1]).unwrap();
+                target.aim_at(
+                    &renderer,
+                    1,
+                    editor.views[1].camera,
+                    extent,
+                    Quality::Reduced,
+                );
+                (target.frame_panes(&renderer, &[0, 1]).unwrap())
+                    .into_iter()
+                    .nth(1)
+                    .flatten()
+                    .expect("a changed view draws")
+            }
+        };
+        for _ in 0..150 {
+            target.frame_panes(&renderer, &[0, 1]).unwrap();
+        }
+        let mut nudged = editor.views[1].camera;
+        nudged.zoom *= 1.0001;
+        target.aim_at(&renderer, 1, nudged, extent, Quality::Reduced);
+        let again = (target.frame_panes(&renderer, &[0, 1]).unwrap())
+            .into_iter()
+            .nth(1)
+            .flatten()
+            .expect("a moved view draws");
+        let off = (again.chunks(4).zip(last.chunks(4)))
+            .filter(|(a, b)| (0..3).any(|c| a[c].abs_diff(b[c]) > 8))
+            .count();
+        eprintln!(
+            "{name}: after resting, the nudged Top frame has {off} of {} pixels off by more than 8",
+            last.len() / 4
+        );
+    }
 }

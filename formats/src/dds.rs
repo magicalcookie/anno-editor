@@ -1,8 +1,8 @@
-// DDS headers of the textures the editor writes: an island's tint tiles
-// (legacy header, DXT1) and ground material maps (DX10, R16G16_UNORM), and
-// its map image (DX10, RGBA8 with mips). Each form is a `Layout`; the header
-// fields they share are named once below. Reads check what the readers rely
-// on, writes fill every field as shipped files do.
+// DDS headers for the textures the editor writes.
+// Forms are tint tiles (legacy header, DXT1), ground material maps (DX10,
+// R16G16_UNORM), and the map image (DX10, RGBA8 with mips). Each form is
+// a `Layout`. Shared header fields are named once below. Reads check
+// what readers use. Writes fill every field as shipped files do.
 
 use anyhow::{Result, ensure};
 
@@ -47,8 +47,9 @@ pub struct Layout {
     flags: u32,
     depth: u32,
     caps: u32,
-    /// What the pitch field holds for a width and height: bytes per texel
-    /// row, per row of 4×4 blocks, or the top level's size.
+    /// Pitch for a width and height.
+    /// The meaning changes by form: bytes per texel row, per row of 4×4
+    /// blocks, or the top level's size.
     pitch: fn(usize, usize) -> usize,
 }
 
@@ -75,8 +76,8 @@ impl Layout {
         pitch: |width, _| width * size_of::<u32>(),
     };
 
-    /// Map images: RGBA8 (DXGI_FORMAT_R8G8B8A8_UNORM) with a mip chain, the
-    /// pitch field holding the top level's size.
+    /// Map images: RGBA8 (DXGI_FORMAT_R8G8B8A8_UNORM) with a mip chain.
+    /// The pitch field holds the top level's size.
     pub const RGBA8: Layout = Layout {
         header_len: DX10_LEN,
         fourcc: b"DX10",
@@ -109,8 +110,8 @@ impl Layout {
         Ok([word(WIDTH_AT) as usize, word(HEIGHT_AT) as usize])
     }
 
-    /// The header of a `width` × `height` file in this form with `mips`
-    /// levels; the levels follow it, largest first.
+    /// Header for a `width` × `height` file in this form with `mips`
+    /// levels. The levels follow the header, largest first.
     pub fn header(&self, width: usize, height: usize, mips: usize) -> Vec<u8> {
         let mut out = vec![0; self.header_len];
         out[..MAGIC.len()].copy_from_slice(MAGIC);

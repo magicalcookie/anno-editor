@@ -1,9 +1,9 @@
-// Owns the Model workspace's viewport: its renderer and camera, the floor
-// and grid under the model, the scene built from the model's pieces,
-// picking and hover, the transform gizmo with its axes and snapping, the
-// overlays drawn over the frame (skeleton, joints, light and effect
-// markers, spot beams and area light shapes, cloth, grid) and the
-// right-click menu on an entry.
+// Owns the Model workspace's viewport: its renderer and camera, the
+// floor and grid under the model, and the scene built from the model's
+// pieces. It also owns picking and hover, the transform gizmo with its
+// axes and snapping, the overlays over the frame (skeleton, joints, light
+// and effect markers, spot beams and area light shapes, cloth, grid),
+// and the right-click menu on an entry.
 
 use super::{ModelEditor, playback, sky::IslandSky};
 use crate::editor::{Editor, Pane};
@@ -122,9 +122,10 @@ const MOON_ICON: Icon = Icon(&[&[
 ]]);
 
 /// Sun from over the left shoulder of the opening view, so the faces it
-/// shows are lit and shadows fall away behind the model; sky and ground as
-/// the asset preview's, which separate leaves by their facing. A shadow
-/// map of its own: self-shadowing is what gave buildings their depth.
+/// shows are lit and shadows fall away behind the model. Sky and ground
+/// match the asset preview's, which separate leaves by their facing. It
+/// has a shadow map of its own. Self-shadowing is what gave buildings
+/// their depth.
 const SUN: Light = Light {
     sun: [-0.1, 0.9, -0.45],
     sun_color: [0.6; 3],
@@ -274,8 +275,8 @@ pub struct View {
     /// The scene's meshes, kept so per-frame changes (an animation pose, a
     /// particle frame) swap a few without rebuilding the rest.
     batches: Vec<Batch>,
-    /// What playback draws this frame: each piece posed (empty when the
-    /// model stands as the cfg places it) and particle sprites and cloth.
+    /// What playback draws this frame: each piece posed, and particle
+    /// sprites and cloth. Empty when the model sits as the cfg places it.
     pub posed: Vec<super::playback::Posed>,
     pub sprites: Vec<Batch>,
     /// Skeleton bones and particle debug, in model space.
@@ -675,9 +676,10 @@ impl View {
     }
 
     /// Zooms at the cursor, out to the model about a third of the pane and
-    /// in to about 5 cm across it: past either the wheel only lost the
-    /// model or drove the eye into it. A zoom already past a limit (a tiny
-    /// prop framed) is not snapped back, only kept from going further.
+    /// in to about 5 cm across it. Past either limit the wheel only lost
+    /// the model or drove the eye into it. A zoom already past a limit (a
+    /// tiny prop framed) is not snapped back. It is only kept from going
+    /// further.
     fn zoom(&mut self, delta: f32, cursor: Point<Pixels>) {
         let (min, max) = (0.3f32, (self.extent.size / 0.05).max(1.));
         let z = self.camera.zoom;
@@ -1299,11 +1301,10 @@ fn paint_area(
     paint::line(&points, width, rgb(k.color).alpha(alpha), w);
 }
 
-/// Paints a light's or effect's marker: lights in their own colour, shaped
-/// by kind (a dot, a diamond for a spot, a square in an area light's
-/// middle),
-/// effects as a ring. The selected one gets the selection's ring and, for
-/// a light, a circle as far as it reaches.
+/// Paints a light's or effect's marker. Lights use their own colour and
+/// a shape by kind: a dot, a diamond for a spot, a square in an area
+/// light's middle. Effects are a ring. The selected one gets the
+/// selection's ring and, for a light, a circle as far as it reaches.
 fn paint_mark(
     at: Point<Pixels>,
     k: &Mark,

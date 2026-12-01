@@ -1,8 +1,8 @@
-// The objects an island places (`m_GOPManager/Objects`), record by record:
-// where each list and record stands, what a record holds, the field writes
-// that change one in place, and the ids and links that tie records
-// together. Which document object or prop a record becomes, and which
-// record a new one copies, are the game's.
+// The objects an island places (`m_GOPManager/Objects`), record by
+// record. Owns where each list and record stands, what a record holds,
+// the field writes that change one in place, and the ids and links that
+// tie records together. The game decides which document object or prop
+// a record becomes, and which record a new one copies.
 
 use anyhow::{Context, Result, bail, ensure};
 

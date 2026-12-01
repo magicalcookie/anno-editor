@@ -1,10 +1,10 @@
 // Converts an island between Anno 1800 and Anno 117, or between two
 // regions of one game (Latium and Albion; Old World, New World, Arctic and
-// Enbesa). Heights, tint and
-// river and lake curves carry over as they are. Ground materials and prop
-// models are mapped by role (rock, beach, conifer, bush…) onto what the
-// target province ships. Harbours and slots are placed again from the
-// target's own records. The Import wizard (`import.rs`) drives it.
+// Enbesa). Heights, tint, and river and lake curves carry over as they
+// are. Ground materials and prop models map by role (rock, beach,
+// conifer, bush…) onto what the target province ships. Harbours and slots
+// place again from the target's own records. The Import wizard
+// (`import.rs`) drives it.
 use super::catalog::Look;
 use super::{
     IslandEditor, Prop,
@@ -195,8 +195,9 @@ pub fn match_pool(catalog: &Catalog) -> impl Iterator<Item = &str> {
 
 /// How different two props look: 0 for the same, about 1 for unrelated.
 /// Silhouette (Jaccard distance of the 8x8 masks), outline raggedness and
-/// size (log ratios, so twice as tall counts as much as half) weigh most,
-/// then color. Matching ranks by `look_parts` directly; tests compare whole.
+/// size weigh most. Size uses log ratios, so twice as tall counts as much
+/// as half. Color weighs least. Matching ranks by `look_parts` directly.
+/// Tests compare whole.
 #[cfg(test)]
 pub fn look_distance(a: &Look, b: &Look) -> f32 {
     let (look, size) = look_parts(a, b);
@@ -293,8 +294,8 @@ pub struct PropRow {
     pub role: Option<Role>,
     pub choices: Vec<String>,
     pub pick: Option<usize>,
-    /// Multiplies each instance's scale so the pick stands as tall as the
-    /// source did (see [`height_scale`]); 1 when either look is unknown.
+    /// Multiplies each instance's scale so the pick is as tall as the
+    /// source was (see [`height_scale`]). 1 when either look is unknown.
     pub scale: f32,
     /// How alike the best match looks, 0..1 (see [`confidence`]); `None`
     /// when matched by name.
@@ -309,11 +310,11 @@ pub struct PropRow {
 }
 
 /// Best matches below this confidence bring the source game's own model
-/// instead, when it can be ported. The import wizard's "Import below" slider
-/// changes it. On an 1800 jungle island this brings most large jungle and dead
-/// trees; the same palm scores 99%, rocks 60-90%, bushes 35-65%. On a Roman 117
-/// island it brings the maritime pines (about 20%), since 1800 has no tree like
-/// them.
+/// instead, when it can be ported. The import wizard's "Import below"
+/// slider changes it. On an 1800 jungle island this brings most large
+/// jungle and dead trees. The same palm scores 99%. Rocks score 60-90%,
+/// bushes 35-65%. On a Roman 117 island it brings the maritime pines
+/// (about 20%). 1800 has no tree like them.
 pub const BRING_BELOW: f32 = 0.35;
 
 /// Confidence of a match from its look distance: 1 for the same model,
@@ -537,8 +538,8 @@ pub enum Ground {
     /// Stone on the ground, laid or strewn: pavements, tiles, stone floors,
     /// boulder rubble like 117's `rocks_sharp_01`, and 1800's `m_stone_03`.
     /// Never a cliff face. Before this kind existed, the pirate village's
-    /// rubble became 1800's cracked rock walls and read as bare rock between
-    /// the houses.
+    /// rubble became 1800's cracked rock walls. It read as bare rock
+    /// between the houses.
     Stony,
     Gravel,
     Rock,
@@ -744,12 +745,12 @@ pub fn map_materials(
     out
 }
 
-/// How different two ground textures look. Hue and contrast count most and
-/// brightness least, because the tint map carries over and fixes brightness
-/// anyway. That way 117's plain warm `beach_01` gets 1800's plain warm
-/// `m_beach_01`, not the green-speckled `s_beach_02` or the seaweed-strewn
-/// `s_beach_11`. Hue is the color divided by its mean; brightness and contrast
-/// compare as log ratios.
+/// How different two ground textures look. Hue and contrast count most.
+/// Brightness counts least, because the tint map carries over and fixes
+/// brightness anyway. That way 117's plain warm `beach_01` gets 1800's
+/// plain warm `m_beach_01`. It does not get the green-speckled
+/// `s_beach_02` or the seaweed-strewn `s_beach_11`. Hue is the color
+/// divided by its mean. Brightness and contrast compare as log ratios.
 fn swatch_distance(a: Swatch, b: Swatch) -> f32 {
     let mean = |c: [f32; 3]| ((c[0] + c[1] + c[2]) / 3.).max(1.);
     let (ma, mb) = (mean(a.color), mean(b.color));
@@ -1799,10 +1800,10 @@ impl IslandEditor {
 
 /// Builds `src` into `dst`, a blank island of the target game
 /// (`IslandEditor::create` with `Start::Sea`) whose harbour records are
-/// loaded. A smaller source sits centred on the target; a larger one loses
-/// its rim. Derives `dst`'s land and areas, which harbours and slots are
-/// placed by; the gameplay grids, tiles and history are the editor's to
-/// redo (`IslandEditor::convert_from`).
+/// loaded. A smaller source sits centred on the target. A larger one
+/// loses its rim. Derives `dst`'s land and areas first. Harbours and
+/// slots take their object area from them. The editor redoes the gameplay
+/// grids, tiles and history (`IslandEditor::convert_from`).
 pub fn convert(
     src: &Island,
     dst: &mut Island,
@@ -4159,8 +4160,10 @@ mod tests {
         let map = super::ground_map(&rows, &brought);
         dst.convert_from(&src, &[], &[], &Options::default(), None, Some(&map));
         let own = dst.island.material_set.clone();
+        // Not `.xml`: 1800's mod loader reads that as ModOps on a shipped
+        // file (`Profile::new_xml_ext`).
         assert!(
-            own.starts_with("data/editor/anno117/") && own != set,
+            own.starts_with("data/editor/anno117/") && own.ends_with(".xml.txt"),
             "{own}"
         );
         // Cobblestone shows wherever the source had it.
@@ -4182,6 +4185,102 @@ mod tests {
         );
         let m = &again.palette.as_ref().unwrap().materials[&id];
         assert!(m.file.starts_with("data/editor/anno117/"), "{}", m.file);
+    }
+
+    // Needs both games. An Old World island keeping its 1800 ground in 117:
+    // the island's own set and each brought material take the name 117's mod
+    // loader serves as it is (`Profile::new_xml_ext`). An `.xml` it reads as
+    // ModOps on a shipped file and never finds, so the game drew the ground
+    // white. Every material the set names is staged, and reopened from the
+    // mod the island reads its set and those materials.
+    #[test]
+    fn ground_kept_in_117_ships_under_names_its_mod_loader_serves() {
+        use crate::island::test_support::{MODERATE_M_01, reopen};
+        let (Some(a1800), Some(a117)) = (install_1800(), install()) else {
+            return;
+        };
+        let mut src = IslandEditor::load(
+            crate::games::module(crate::games::of(&a1800)),
+            &a1800,
+            MODERATE_M_01,
+        )
+        .unwrap();
+        src.assets = Some(assets(&a1800));
+        let dst_assets = assets(&a117);
+        let skeletons = new::skeletons(
+            crate::games::module(crate::games::of(&a117)),
+            &a117,
+            Some(&dst_assets),
+        );
+        let skeleton = super::pick_size(&skeletons, "roman", src.world()[0])
+            .unwrap()
+            .clone();
+        let mut dst = create(&a117, skeleton, Start::Sea, "Kept ground");
+        dst.assets = Some(dst_assets);
+        let target_set = dst.island.material_set.clone();
+        let mut rows = super::ground_rows(
+            &src,
+            dst.palette.as_ref().unwrap(),
+            &dst.rules().ground_names,
+        );
+        for r in &mut rows {
+            r.pick = super::GroundPick::Bring;
+        }
+        let source_set = src.island.material_set.clone();
+        let built = super::ground_set(
+            crate::games::module(crate::games::of(&a1800)),
+            &a1800,
+            &a117,
+            &mut dst,
+            (&target_set, &source_set),
+            &rows,
+            true,
+        )
+        .unwrap();
+        assert!(built.failed.is_empty(), "{:?}", built.failed);
+        let set = dst.island.material_set.clone();
+        assert!(set.ends_with(".xml.txt"), "{set}");
+        let staged_files: std::collections::HashSet<&str> =
+            built.files.iter().map(|f| f.0.as_str()).collect();
+        let new_xml: Vec<&&str> = staged_files
+            .iter()
+            .filter(|f| f.ends_with(".xml"))
+            .collect();
+        assert!(new_xml.is_empty(), "new .xml in the mod: {new_xml:?}");
+        let xml = String::from_utf8((built.files.iter().find(|f| f.0 == set).unwrap().1).clone())
+            .unwrap();
+        let entries = super::super::materials::set_entries(&xml);
+        assert!(!entries.is_empty());
+        for e in &entries {
+            assert!(
+                staged_files.contains(e.file.as_str()),
+                "{} not staged",
+                e.file
+            );
+        }
+        let (_config, mut project) = staged(&a117, &mut dst);
+        for (file, bytes) in built.files {
+            project.stage(&file, bytes);
+        }
+        let again = reopen(&a117, &mut project, &dst.path);
+        assert_eq!(
+            again.island.a7m().unwrap().material_set_file_name(),
+            Some(&*set)
+        );
+        let palette = again.palette.as_ref().unwrap();
+        assert_eq!(palette.materials.len(), entries.len());
+        assert!(
+            palette
+                .materials
+                .values()
+                .all(|m| m.file.ends_with(".xml.txt")),
+            "{:?}",
+            palette
+                .materials
+                .values()
+                .map(|m| &m.file)
+                .collect::<Vec<_>>()
+        );
     }
 
     // Needs both games. The pirate island keeps its 117 ground. Its own set has

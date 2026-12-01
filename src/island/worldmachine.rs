@@ -224,10 +224,10 @@ fn heights(path: &Path, link: &Link, grid: FieldGrid) -> Result<Vec<f32>> {
         .collect())
 }
 
-/// Level-0 material maps from splat weights: each 2x2 id block takes the
-/// six materials weighing most over its texels, and each texel scales its
-/// weights so the strongest is 31, as on shipped islands (the shader
-/// renormalizes).
+/// Level-0 material maps from splat weights. Each 2x2 id block takes the
+/// six materials weighing most over its texels. Each texel scales its
+/// weights so the strongest is 31, as on shipped islands. The shader
+/// renormalizes.
 fn materials(
     splats: &[(image::RgbaImage, [Option<u8>; 4])],
     alphas: [usize; 2],
@@ -345,8 +345,8 @@ fn bilinear_rgba(img: &image::RgbaImage, u: f32, v: f32) -> [f32; 4] {
     })
 }
 
-/// Ground tint from a colormap. WM colors are albedo, the game's tint
-/// multiplies the textures, so the tint is the colormap relative to its
+/// Ground tint from a colormap. WM colors are albedo. The game's tint
+/// multiplies the textures. So the tint is the colormap relative to its
 /// mean, mixed in by `strength`.
 fn tint(path: &Path, strength: f32, world: [u32; 2]) -> Result<TintMap> {
     let img = image::open(path)
@@ -432,8 +432,8 @@ impl IslandEditor {
         Some(move || load(&link, &exports, target))
     }
 
-    /// Lands an import as one undo step: heights, material maps, tint; on
-    /// islands made here also land, active area and buildable areas.
+    /// Lands an import as one undo step: heights, material maps and tint.
+    /// On islands made here, land and buildable areas land too.
     pub fn apply_wm(&mut self, imported: Result<Imported>) {
         self.wm_busy = false;
         let imported = match imported {
@@ -1190,8 +1190,8 @@ mod tests {
     }
 
     // An image's top rows are north. Anno's +z is north, so they become
-    // the island's high-z edge, where the game (and the editor's north-up
-    // views) show them; mapping row 0 to z = 0 mirrored islands in game.
+    // the island's high-z edge. The game and the editor's north-up views
+    // show them there. Mapping row 0 to z = 0 mirrored islands in game.
     #[test]
     fn image_tops_land_on_the_north_edge() {
         let dir = tempfile::tempdir().unwrap();

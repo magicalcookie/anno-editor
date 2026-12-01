@@ -1,9 +1,10 @@
 // Owns the UI canvas: widgets laid out in design pixels, drawn into one
 // texture on the GPU (`gpu`), or as positioned GPUI elements (labels,
-// CPU-composited images) without it, and pointer editing on it: picking,
-// click versus drag, hover outlines, snapping. Pan, zoom and move/resize handles come from the
-// kit's `design` surface. Layout input is the flat `Node` list built from
-// the decoded widget tree; edits come back out as rectangle changes.
+// CPU-composited images) without it. It also owns pointer editing on the
+// canvas: picking, click versus drag, hover outlines, snapping. Pan, zoom
+// and move/resize handles come from the kit's `design` surface. Layout
+// input is the flat `Node` list built from the decoded widget tree. Edits
+// come back out as rectangle changes.
 use super::UiEditor;
 use gpui_editor_kit::{
     design::{Design, Guide, Handle},
@@ -1036,7 +1037,7 @@ impl crate::editor::Editor {
     }
 }
 
-/// A small dark caption at pane position `p`./// A small dark caption at pane position `p`.
+/// A small dark caption at pane position `p`.
 fn tag(p: Point<Pixels>, text: String, color: Rgba) -> AnyElement {
     div()
         .absolute()
@@ -1057,11 +1058,11 @@ fn tag(p: Point<Pixels>, text: String, color: Rgba) -> AnyElement {
 /// absolutely positioned elements of the canvas pane. `drag` is the
 /// rectangle a move or resize in progress shows for its node. `region`
 /// (design pixels) is what the pane shows; nodes outside it are skipped.
-/// `on_handle(node, handle, position)` starts a resize of the selection;
-/// without it the nodes are context only (other screens of the game view)
-/// and get no handles. Returns the drawn widgets' elements and the
-/// handles, which go over the page's clip. Picking is not done per
-/// element: the pane's own pointer handlers ask [`UiEditor::press`].
+/// `on_handle(node, handle, position)` starts a resize of the selection.
+/// Without it the nodes are context only (other screens of the game view)
+/// and get no handles. The caller gets the drawn widgets' elements and the
+/// handles, which go over the page's clip. The pane does not pick per
+/// element. Its own pointer handlers ask [`UiEditor::press`].
 pub fn render(
     canvas: &Canvas,
     nodes: &[Node],

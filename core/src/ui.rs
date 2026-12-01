@@ -1,7 +1,7 @@
-// What a game's UI screens need from the editor: where the compiled
-// screens and their textures live, the HUD the game view stacks, and the
-// values the game's own assets give the preview's sample data. Which files
-// open in the UI editor is the game's file kinds' (`files::View::Screen`).
+// What a game's UI screens need from the editor: where compiled screens
+// and textures live, the HUD the game view stacks, and sample-data values
+// from the game's own assets. `files::View::Screen` picks which files
+// open in the UI editor.
 
 use anno_formats::assets::Assets;
 use anno_formats::phx::{DataFields, DefaultValue, SourceDirs};
@@ -37,14 +37,14 @@ pub struct Screens {
     pub sources: SourceDirs,
     /// The game-object field ids its screens' data paths name.
     pub data_fields: &'static DataFields,
-    /// UI assets without type information are editable: the editor knows
-    /// 117's whole Phoenix schema, 1800 assets only when typed.
+    /// UI assets without type information are editable. The editor knows
+    /// 117's whole Phoenix schema. It knows 1800 assets only when typed.
     pub untyped_editable: bool,
     /// Reads what the game's own assets put where the preview has only
     /// sample data; `None` for a game whose assets give none.
     pub sample_data: Option<ReadSamples>,
     /// The image game-object icon fields (`Data.Icon`) show with sample
-    /// data, so icon slots aren't empty; none leaves them empty.
+    /// data, so icon slots are not empty. None leaves them empty.
     pub sample_icon: Option<&'static str>,
     /// What player-colour layers show with sample data, sRGB.
     pub sample_player_color: [u8; 3],

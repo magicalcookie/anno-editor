@@ -225,7 +225,7 @@ impl WgpuContext {
                     return Ok(made);
                 }
                 Err(error) => {
-                    log::info!("No usable adapter on {backends:?}: {error:#}");
+                    log::warn!("No usable adapter on {backends:?}, trying the next backend: {error:#}");
                     failed = error;
                 }
             }
@@ -670,6 +670,7 @@ impl WgpuContext {
         }
 
         // Test each adapter by creating a device and configuring the surface
+        let mut failures = Vec::new();
         for adapter in adapters {
             let info = adapter.get_info();
 
@@ -706,11 +707,15 @@ impl WgpuContext {
                         info.backend,
                         e
                     );
+                    failures.push(format!("{} ({:?}): {e:#}", info.name, info.backend));
                 }
             }
         }
 
-        anyhow::bail!("No GPU adapter found that can configure the display surface")
+        anyhow::bail!(
+            "No GPU adapter found that can configure the display surface: {}",
+            failures.join("; ")
+        )
     }
 
     /// Sort adapters into a single priority order. Tiers (from highest to lowest):

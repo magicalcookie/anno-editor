@@ -1,14 +1,15 @@
-// Owns the particle effects the Model workspace edits: an `.rdp` read from
-// the project or the game, changed through its typed fields and a few
-// whole-run operations (speed, size, colour); a 2070 `.efc`'s emitters,
-// changed number by number and baked to play; a copy of either for one
-// model; and new 117 and 1800 effects baked from 2070's emitter. Edited
-// effects ride in the same undo snapshots as the cfg and save beside it.
+// Owns the particle effects the Model workspace edits. An `.rdp` comes
+// from the project or the game. It changes through its typed fields and a
+// few whole-run operations: speed, size and colour. A 2070 `.efc` changes
+// number by number through its emitters, then bakes to play. Either kind
+// can copy itself for one model. New 117 and 1800 effects bake from 2070's
+// emitter. Edited effects ride in the cfg's undo snapshots. They save
+// beside the cfg.
 //
-// An `.rdp` is a baked simulation, not emitter rules, so a shipped effect
-// can be retimed, resized, recoloured and re-textured but not re-simulated.
-// Effects made here keep their emitter in the project's settings and bake
-// again on every change.
+// An `.rdp` is a baked simulation. It holds no emitter rules. So a shipped
+// effect can change its timing, size, colour and texture, but it cannot
+// run again as a simulation. Effects made here keep their emitter in the
+// project's settings. They bake again on every change.
 
 use super::ModelEditor;
 use anno_formats::efc::{self, BILLBOARD, Curve, Efc, FLAME, Launch, PARTICLE};
@@ -18,9 +19,9 @@ use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-/// What New particle effect shapes: 2070's emitter (`formats::efc`), a
-/// launch and gravity it lacks, and a flipbook. The effect's `texture` is
-/// the sprite.
+/// Shapes a new particle effect. It holds 2070's emitter
+/// (`formats::efc`). It adds the launch and gravity that emitter lacks. It
+/// can also hold a flipbook. The effect's `texture` is the sprite.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Emitter {
     pub effect: efc::Effect,
@@ -28,9 +29,9 @@ pub struct Emitter {
     pub flipbook: Option<Flipbook>,
 }
 
-/// A flipbook the texture holds: columns, rows and frames (as the cfg's
-/// `SubImageSize`), and frames a second, 0 playing it once over each
-/// particle's life.
+/// Holds a texture's flipbook grid. It stores columns, rows and frames,
+/// as the cfg's `SubImageSize` does. It also stores frames a second. 0
+/// plays the book once over each particle's life.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Flipbook {
     pub grid: [u32; 3],
@@ -38,8 +39,8 @@ pub struct Flipbook {
 }
 
 impl Default for Emitter {
-    /// A small warm plume about a brazier's size: 2070's plume launched at
-    /// 1.2 m/s within 20° of up and lifting at 0.6 m/s².
+    /// Starts as a small warm plume, about a brazier's size. It launches
+    /// 2070's plume at 1.2 m/s, within 20° of up. It lifts at 0.6 m/s².
     fn default() -> Emitter {
         Emitter {
             effect: efc::Effect::plume(),
@@ -54,9 +55,10 @@ impl Default for Emitter {
 }
 
 impl Emitter {
-    /// The effect as an `.rdp`: without a flipbook its material crops the
-    /// header's texture by the effect's atlas, as the game draws a
-    /// `MovieFPS` of -1; with one it plays the texture's frames.
+    /// Bakes the effect to an `.rdp`. Without a flipbook, its material
+    /// crops the header texture by the effect's atlas. The game draws that
+    /// as a `MovieFPS` of -1. With a flipbook, it plays the texture's
+    /// frames.
     pub fn bake(&self) -> Result<Rdp> {
         let mut rdp = (self.effect.bake(&self.launch, 1))
             .context("only particle, billboard and flame emitters bake")?;
@@ -71,8 +73,8 @@ impl Emitter {
     }
 }
 
-/// An effect made in the editor, kept in the project's settings so its
-/// emitter stays editable after the editor closes.
+/// Holds an effect made in the editor. The project's settings keep it,
+/// so its emitter stays editable after the editor closes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(from = "Saved")]
 pub struct Authored {
@@ -81,9 +83,9 @@ pub struct Authored {
     pub emitter: Emitter,
 }
 
-// Settings as projects hold them: the emitter now, or the plume of the
-// first New particle effect, which projects saved before 2070's emitter
-// came in still name.
+// Reads settings as projects hold them. New projects hold the emitter.
+// Projects saved before 2070's emitter arrived still hold the first
+// plume shape.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Saved {
@@ -114,9 +116,9 @@ impl From<Saved> for Authored {
     }
 }
 
-// The first emitter: particles born evenly over a run of 30 fps frames,
-// thrown up in a cone, pulled by gravity, size and colour from birth to
-// death.
+// Holds the first emitter shape. Its particles are born evenly over a
+// run of 30 fps frames. They fly up in a cone. Gravity pulls them. Size
+// and colour run from birth to death.
 #[derive(Deserialize)]
 struct Plume {
     frames: u32,
@@ -175,8 +177,9 @@ impl Plume {
     }
 }
 
-/// One number of an emitter the inspector edits, as it shows it: sizes
-/// across in metres, turns in degrees, rates a second.
+/// Names one emitter number the inspector edits. It uses the units the
+/// inspector shows. Sizes are metres across. Turns are degrees. Rates are
+/// per second.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Knob {
     Life,
@@ -186,8 +189,8 @@ pub enum Knob {
     Rate(bool),
     /// The birth ring's radius at the start or end of the duration.
     Ring(bool),
-    /// Metres from the birth point at the end of a life, by axis: 2070's
-    /// `Velocity` curves.
+    /// Metres from the birth point at the end of a life, by axis. 2070
+    /// stores these as its `Velocity` curves.
     Path(usize),
     PathSpread,
     Size(bool),
@@ -288,8 +291,9 @@ impl Knob {
         }
     }
 
-    /// Whether an effect of `kind` reads it: the launch and flipbook only
-    /// effects made for 117 and 1800 (`authored`), which 2070 cannot hold.
+    /// Says whether an effect of `kind` reads this knob. Only effects made
+    /// for 117 and 1800 read the launch and flipbook (`authored`). 2070
+    /// cannot hold those values.
     pub fn applies(self, kind: u32, authored: bool) -> bool {
         match self {
             Knob::Speed | Knob::Cone | Knob::Gravity | Knob::Book(_) => authored,
@@ -369,7 +373,8 @@ impl Knob {
                     3 => book.fps = v.max(0.),
                     _ => book.grid[i] = v.clamp(1., 64.) as u32,
                 }
-                // It plays every cell of its grid; one cell is no flipbook.
+                // The book plays every cell of its grid. One cell is no
+                // flipbook at all.
                 book.grid[2] = book.grid[0] * book.grid[1];
                 e.flipbook = (book.grid[2] > 1).then_some(book);
             }
@@ -377,15 +382,15 @@ impl Knob {
     }
 }
 
-/// The effect's curve `name`, added as shipped effects write it when
-/// missing.
+/// Gives the effect's curve `name`. A missing curve goes in as shipped
+/// effects write it.
 fn curve<'a>(fx: &'a mut efc::Effect, name: &str) -> &'a mut Curve {
     fx.curve_mut(name, || default_curve(name))
 }
 
 const PATH: [&str; 3] = ["VelocityX", "VelocityY", "VelocityZ"];
 
-/// The curve a kind turns its sprites by.
+/// Names the curve a kind uses to turn its sprites.
 fn turn(kind: u32) -> &'static str {
     match kind {
         BILLBOARD => "RotationZ",
@@ -393,8 +398,9 @@ fn turn(kind: u32) -> &'static str {
     }
 }
 
-/// A curve an effect lacks, as most shipped effects write it: the path
-/// ±1 m, size 0.5, turns ±2 rad, an emission every 100 ms, white.
+/// Builds a curve an effect lacks, as most shipped effects write it. The
+/// path spans ±1 m. Size is 0.5. Turns span ±2 rad. It emits every 100 ms.
+/// Colour is white.
 fn default_curve(name: &str) -> Curve {
     match name {
         "VelocityX" | "VelocityY" | "VelocityZ" => Curve::constant(-1., 1., 0.),
@@ -406,10 +412,10 @@ fn default_curve(name: &str) -> Curve {
     }
 }
 
-/// A whole-run change the inspector offers for any `.rdp`.
+/// Names a whole-run change. The inspector offers these for any `.rdp`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Change {
-    /// Milliseconds a frame lasts: the run's speed.
+    /// Milliseconds a frame lasts. This sets the run's speed.
     FrameTime(f32),
     Looped(bool),
     /// Every quad's size times this.
@@ -418,8 +424,8 @@ pub enum Change {
     Color([f32; 4]),
     /// Material `k` draws additively.
     Additive(usize, bool),
-    /// Material `k` faces the camera (1), stays upright (2) or keeps its
-    /// own rotation (0).
+    /// Material `k`'s facing. 1 faces the camera. 2 stays upright. 0
+    /// keeps its own rotation.
     Facing(usize, u8),
     /// Material `k`'s colour boost byte.
     Boost(usize, u8),
@@ -434,7 +440,8 @@ impl Change {
                 for s in &mut rdp.scales {
                     *s = s.map(|v| v * by);
                 }
-                // Scales quantize to MaxScale / 255: it grows with them.
+                // Scales quantize to MaxScale / 255. MaxScale grows with
+                // them.
                 let top = rdp.scales.iter().flatten().fold(0f32, |m, &v| m.max(v));
                 rdp.max_scale = rdp.max_scale.max(top);
             }
@@ -463,8 +470,8 @@ impl Change {
 }
 
 impl ModelEditor {
-    /// The effect at `path` as the editor has it: this session's edit, else
-    /// the file read once.
+    /// Gives the effect at `path` as the editor has it. This session's
+    /// edit wins. Else it reads the file once.
     pub fn effect(&mut self, path: &str) -> Option<Arc<Rdp>> {
         if let Some((_, e)) = self.effects.iter().find(|(p, _)| p == path) {
             return Some(e.clone());
@@ -472,7 +479,8 @@ impl ModelEditor {
         self.player.effect(&self.install, path)
     }
 
-    /// Applies `change` to the effect at `path`, one undo step.
+    /// Applies `change` to the effect at `path`. The change is one undo
+    /// step.
     pub fn change_effect(&mut self, path: &str, change: Change) -> Result<()> {
         let mut rdp = Rdp::clone(&*self.effect(path).context("the effect does not read")?);
         change.apply(&mut rdp);
@@ -488,7 +496,7 @@ impl ModelEditor {
     }
 
     fn store_effect(&mut self, path: &str, rdp: Rdp) -> Result<()> {
-        // Refused here, not at save: a change the file cannot hold.
+        // Refuse here, not at save. The file cannot hold this change.
         rdp.encode().context("the effect would not write")?;
         self.checkpoint();
         self.put_effect(path, rdp);
@@ -505,8 +513,8 @@ impl ModelEditor {
         self.player.set_effect(path, rdp);
     }
 
-    /// The 2070 `.efc` at `path` as the editor has it: this session's edit,
-    /// else the file read once.
+    /// Gives the 2070 `.efc` at `path` as the editor has it. This
+    /// session's edit wins. Else it reads the file once.
     pub fn efc(&mut self, path: &str) -> Option<Arc<Efc>> {
         if let Some((_, e)) = self.efcs.iter().find(|(p, _)| p == path) {
             return Some(e.clone());
@@ -516,14 +524,14 @@ impl ModelEditor {
             .map(|b| b.efc.clone())
     }
 
-    /// An `.efc`'s emitters and the runs they bake to (`None` for those
-    /// the editor does not draw), read once.
+    /// Gives an `.efc`'s emitters and the runs they bake to. It reads the
+    /// file once. Emitters the editor does not draw give `None` runs.
     pub fn efc_emitters(&mut self, path: &str) -> Option<Arc<super::playback::Baked>> {
         self.player.baked(&self.install, path)
     }
 
-    /// Writes `effect` over emitter `k` of the `.efc` at `path` and plays
-    /// it baked again, one undo step.
+    /// Writes `effect` over emitter `k` of the `.efc` at `path`. It plays
+    /// the result baked again. The write is one undo step.
     pub fn set_efc_effect(&mut self, path: &str, k: usize, effect: &efc::Effect) -> Result<()> {
         let mut efc = Efc::clone(&*self.efc(path).context("the effect does not read")?);
         efc.set(k, effect)?;
@@ -538,8 +546,9 @@ impl ModelEditor {
         Ok(())
     }
 
-    /// Points the particle entry at a copy of its effect beside the cfg, so
-    /// edits change it in this model only, not everywhere the game uses it.
+    /// Points the particle entry at a copy of its effect beside the cfg.
+    /// Edits then change this model only. They leave other uses in the
+    /// game alone.
     pub fn copy_effect(&mut self, entry: Id) -> Result<String> {
         let file = (self.doc.child(entry, "FileName")).context("the entry names no effect")?;
         let from = anno_formats::rda::normalize_path(self.doc.text(file)).into_owned();
@@ -560,14 +569,15 @@ impl ModelEditor {
         Ok(to)
     }
 
-    /// A new effect baked from `emitter`, saved beside the cfg and placed
-    /// at the model's origin. Its emitter stays editable.
+    /// Bakes a new effect from `emitter`. It saves beside the cfg and
+    /// places at the model's origin. Its emitter stays editable.
     pub fn new_effect(&mut self, emitter: Emitter) -> Result<Id> {
         let rdp = emitter.bake()?;
         rdp.encode().context("the effect would not write")?;
         let path = self.fresh_effect_path("effect.rdp");
-        // Playback knows the file before the entry naming it exists; `add`
-        // records the undo step for the entry, the effect and its emitter.
+        // Playback must know the file before the entry naming it exists.
+        // `add` records the undo step. That step covers the entry, the
+        // effect and its emitter.
         let rdp = Arc::new(rdp);
         self.player.set_effect(&path, rdp.clone());
         self.add("Particles", &path)?;
@@ -580,8 +590,8 @@ impl ModelEditor {
         Ok(entry)
     }
 
-    /// Bakes an effect made in the editor again with a changed emitter,
-    /// one undo step; entries playing it take its flipbook grid.
+    /// Bakes an editor-made effect again with a changed emitter. The bake
+    /// is one undo step. Entries that play it take its flipbook grid.
     pub fn rebake(&mut self, path: &str, emitter: Emitter) -> Result<()> {
         ensure!(
             self.emitters.iter().any(|a| a.path == path),
@@ -604,8 +614,8 @@ impl ModelEditor {
         Ok(())
     }
 
-    // The entry's `SubImageSize`: the grid its material's flipbook plays,
-    // removed without one.
+    // Set the entry's `SubImageSize` to the grid its material's flipbook
+    // plays. Remove it when the effect has no flipbook.
     fn set_flipbook(&mut self, entry: Id, book: Option<Flipbook>) {
         let old = self.doc.child(entry, "SubImageSize");
         match (book, old) {
@@ -622,7 +632,7 @@ impl ModelEditor {
         }
     }
 
-    /// The emitter of an effect made in the editor.
+    /// Gives the emitter of an effect made in the editor.
     pub fn emitter(&self, path: &str) -> Option<Emitter> {
         (self.emitters.iter().find(|a| a.path == path)).map(|a| a.emitter.clone())
     }
@@ -643,8 +653,8 @@ impl ModelEditor {
             .expect("some number is free")
     }
 
-    /// Writes every edited effect into the project beside the cfg, and the
-    /// emitters of those made in the editor into its settings.
+    /// Writes every edited effect into the project, beside the cfg. It
+    /// writes editor-made emitters into the project's settings.
     pub(super) fn stage_effects(&mut self, project: &mut crate::project::Project) -> Result<()> {
         let mut files: Vec<(String, Vec<u8>)> = Vec::new();
         for (path, rdp) in &self.effects {
@@ -664,7 +674,7 @@ impl ModelEditor {
             }
             project.stage(&path, bytes);
         }
-        // Edits undone since a save: the project gets back what it held.
+        // An edit undone since a save puts back what the project held.
         for (path, before) in &self.files_before {
             let effect = path.ends_with(".rdp") || path.ends_with(".efc");
             let live = self.effects.iter().any(|(p, _)| p == path)
@@ -698,8 +708,8 @@ mod tests {
     use super::{Authored, Emitter, Knob, Rdp};
     use anno_formats::efc::{BILLBOARD, PARTICLE};
 
-    // A baked plume writes, reads back with its run, and plays: particles
-    // live mid-run and rise against gravity's pull.
+    // A baked plume writes out and reads back with its run intact. It
+    // plays too. Particles live mid-run. They rise against gravity.
     #[test]
     fn an_emitter_bakes_an_effect_the_game_reads() {
         let mut e = Emitter::default();
@@ -717,8 +727,9 @@ mod tests {
         assert!(top > 0.5, "nothing rose: {top}");
     }
 
-    // The inspector's numbers read back what they set, in the units shown;
-    // a flipbook grid makes the material play the texture's frames.
+    // The inspector's numbers read back what they set. They use the units
+    // on show. A flipbook grid makes the material play the texture's
+    // frames.
     #[test]
     fn knobs_set_what_they_read() {
         let mut e = Emitter::default();
@@ -751,8 +762,8 @@ mod tests {
         assert_eq!(rdp.materials[0].movie_tex_path, "data/maps/fire_atlas.psd");
     }
 
-    // A project saved with the first plume still opens, its emitter brought
-    // over: the same rate, life and launch.
+    // A project saved with the first plume still opens. Its emitter comes
+    // over with the same rate, life and launch.
     #[test]
     fn a_saved_plume_opens_as_an_emitter() {
         let json = r#"{"path":"data/x/rdp/effect_01.rdp","texture":"data/maps/spark.psd",

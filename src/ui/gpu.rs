@@ -1,14 +1,15 @@
-// Draws the UI canvas on the GPU into one texture GPUI shows in the same
-// frame (`gpui::TextureHandoff`), recorded on a thread of its own. Images
-// draw the way the game's widget shader does: one quad per image with its
-// affine transform, UV mapping (9-slice, UVScale, UVRotation, UVOffset, wrap
-// or clamp), tint, alpha and blend state, and the mask chain it draws
-// through evaluated per pixel. Labels draw as glyphs from GPUI's own
-// rasterizer, placed where GPUI's elements placed them. The canvas builds a
-// `Scene` as it renders; painting turns it into a `Frame` of texture pixels
-// for the thread. Images and glyphs are one ordered list, so an image after
-// a label covers it, and add and multiply images blend with the labels and
-// the page under them.
+// Draws the UI canvas on the GPU.
+// Output is one texture. GPUI shows it in the same frame
+// (`gpui::TextureHandoff`). A dedicated thread records the work.
+// Images draw as the game's widget shader draws them. Each image is one
+// quad. It carries an affine transform, UV mapping (9-slice, UVScale,
+// UVRotation, UVOffset, wrap or clamp), tint, alpha, and blend state.
+// The shader evaluates the mask chain per pixel.
+// Labels draw as glyphs from GPUI's rasterizer. GPUI elements place them.
+// The canvas builds a `Scene` as it renders. Painting turns the scene
+// into a `Frame` of texture pixels for the thread.
+// Images and glyphs form one ordered list. An image after a label covers
+// it. Add and multiply images blend with the labels and the page below.
 use gpui_editor_kit::{
     gpu::OnDevice,
     gpui::{self, App, Bounds, Hsla, Pixels, Point, Rgba, SharedString, Window, point, px},
@@ -17,13 +18,14 @@ use gpui_editor_kit::{
 };
 use std::sync::{Arc, Mutex};
 
-/// Mask layers one draw evaluates; deeper chains drop the outermost.
+/// Mask layers one draw evaluates. Deeper chains drop the outermost
+/// layer.
 /// TODO(alex): no shipped screen nests deeper than four; count them.
 pub const MAX_MASKS: usize = 6;
 
-/// Whether the canvas draws images here (where GPUI renders with wgpu)
-/// rather than as CPU composites. `ANNO_UI_CPU=1` forces the CPU path;
-/// tests use it unless `ANNO_UI_GPU=1`.
+/// Whether the canvas draws images here instead of as CPU composites.
+/// This path applies where GPUI renders with wgpu. `ANNO_UI_CPU=1`
+/// forces the CPU path. Tests use the CPU path unless `ANNO_UI_GPU=1`.
 pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
@@ -38,19 +40,21 @@ pub fn enabled() -> bool {
     })
 }
 
-/// A texture as the canvas draws it: decoded RGBA, and where the file is
-/// block-compressed its mip chain as stored, which devices that sample BC
-/// take instead. Mips are what the game samples at 1080p from the 4k set:
-/// without them fine detail aliases (the bars' marble veins).
+/// Texture as the canvas draws it.
+/// It holds decoded RGBA. For a block-compressed file it also holds the
+/// mip chain as stored. Devices that sample BC use the chain instead.
+/// Mips matter at 1080p. The game samples them from the 4k set. Without
+/// mips, fine detail aliases. The bars' marble veins show this.
 #[derive(Debug)]
 pub struct Source {
     pub rgba: Arc<Texture>,
     pub bc: Option<Compressed>,
 }
 
-/// How a box maps world (design) pixels to texture UV: the inverse of its
-/// transform, the box offset and the world scale (so 9-slice borders keep
-/// their drawn size), then the image's own UV settings.
+/// How a box maps world (design) pixels to texture UV.
+/// It stores the inverse transform, the box offset, and the world scale.
+/// World scale keeps 9-slice borders at their drawn size. The image UV
+/// settings then apply.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Quad {
     /// World pixels to the widget's own pixels.
@@ -166,10 +170,11 @@ pub struct Sprite {
 }
 
 impl Sprite {
-    /// How opaque the image draws at design point `p` (texture alpha by
-    /// its own alpha; masks not counted): 0 outside its box. The canvas
-    /// hit-tests by it, so a ring's turned wedges and round strokes catch
-    /// the pointer only where they show.
+    /// Opacity of the image at design point `p`.
+    /// The value is texture alpha times the image alpha. Masks do not
+    /// count. Outside the box the value is 0.
+    /// Canvas hit tests use this value. A ring's turned wedges and round
+    /// strokes therefore catch the pointer only where they show.
     pub fn alpha_at(&self, p: [f32; 2]) -> f32 {
         let t = &self.texture.rgba;
         let Some(uv) = self.quad.uv_at(p, [t.width, t.height]) else {
@@ -197,10 +202,12 @@ impl Sprite {
         s
     }
 
-    /// The image moved `d` design pixels, as a move being dragged shows it:
-    /// masks whose provider `carried` says moves along (the dragged
-    /// container's own) go with it, the rest stay where they are. Round 5
-    /// cut the minimap's ring into wedges by leaving its own masks behind.
+    /// Image moved `d` design pixels, as a drag shows it.
+    /// Some masks move with the image. A mask moves when `carried` says
+    /// its provider moves along. The dragged container's own masks are
+    /// one case. Other masks stay where they are.
+    /// Round 5 cut the minimap ring into wedges. It left the ring's own
+    /// masks behind.
     pub fn dragged(&self, d: [f32; 2], carried: impl Fn(usize) -> bool) -> Sprite {
         let mut s = self.clone();
         s.transform[4] += d[0];

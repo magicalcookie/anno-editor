@@ -6,8 +6,8 @@ use anyhow::{Context, Result, bail, ensure};
 use gpui_editor_kit::texture::{Dds, Texture};
 use std::{collections::HashMap, sync::Arc};
 
-/// Cube faces are read at this side or the next mip below; the sky's maps
-/// cannot show more.
+/// The reader loads cube faces at this side or the next mip below. The
+/// sky's maps cannot show more.
 const CUBE_SIDE: u32 = 256;
 
 /// A cube map, linear RGBA per face, in Direct3D's face order and
@@ -27,7 +27,6 @@ impl PartialEq for Cube {
 }
 
 impl Cube {
-    /// Texels per face side.
     pub fn side(&self) -> u32 {
         self.side
     }
@@ -37,8 +36,8 @@ impl Cube {
         &self.faces
     }
 
-    /// Bilinear within the face direction `d` points into, as
-    /// SAMPLETEXTURECUBE with a clamping sampler.
+    /// Samples with bilinear filtering in the face `d` points into. This
+    /// matches SAMPLETEXTURECUBE with a clamping sampler.
     pub fn sample(&self, d: [f32; 3]) -> [f32; 4] {
         let [x, y, z] = d;
         let (ax, ay, az) = (x.abs(), y.abs(), z.abs());

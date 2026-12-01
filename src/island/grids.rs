@@ -587,13 +587,13 @@ pub(super) fn lift_rule(doc: &anno_core::island::Doc) -> bool {
 
 /// Blocks, in `doc`'s path blockers, every 1 m cell of `cells` (cell
 /// coordinates) that a height change took from a buildable band or below
-/// to above it: the land's, and on an island under water the Deep Ocean
-/// plateau's too (`Blockers::under_water`); `was` gives a corner's height before the change. The cells
-/// live in the paint, so undo takes them back with the heights. The
-/// document is what a 2070 save writes, so the save blocks exactly these
-/// and never re-derives them from the file (a Grid stroke may clear them
-/// afterwards). Gives how many cells it blocked; a change that lifts
-/// nothing copies no grid.
+/// to above it. The band is the land's. On an island under water the Deep
+/// Ocean plateau's counts too (`Blockers::under_water`). `was` gives a
+/// corner's height before the change. The cells live in the paint, so
+/// undo takes them back with the heights. The document is what a 2070
+/// save writes. So the save blocks exactly these and never re-derives
+/// them from the file. A Grid stroke may clear them afterwards. Gives how
+/// many cells it blocked. A change that lifts nothing copies no grid.
 pub(super) fn block_lifted(
     doc: &mut anno_core::island::Doc,
     was: impl Fn(usize, usize) -> f32,

@@ -1,5 +1,5 @@
-// Behavioural tests of the PHX reader and editor over synthetic data, the
-// extracted samples and the installed game; each skips what is absent.
+// Behaviour tests for the PHX reader and editor. They run on synthetic
+// data, extracted samples and the installed game. Each skips what is absent.
 use super::binding::{Bindings, NewBinding, NewSlot, Slot};
 use super::*;
 use crate::vfs::Install;
@@ -399,10 +399,10 @@ fn corrupt_input_never_panics() {
     }
 }
 
-// Every extracted sample: byte-exact, rebuilt the same from its records,
-// decoded through the class schema, and what the editor reads off it (the
-// widget tree, labels and images, stack layouts, bindings, clips) holds
-// together.
+// Every extracted sample must hold together. It round-trips byte for
+// byte. Rebuild from records gives the same bytes. The class schema
+// decodes it. Editor reads (widget tree, labels, images, stack layouts,
+// bindings, clips) all resolve.
 #[test]
 fn every_sample_roundtrips_and_reads_whole() {
     let Some(dir) = sample_dir() else { return };

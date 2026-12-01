@@ -64,14 +64,14 @@ const PARAMS: usize = 13;
 
 /// How the sea, rivers and lakes trace reflections of the island, after
 /// psScreenSpaceReflect (40 samples, steps 8 pixel footprints long growing
-/// 1.03 times a step). Its steps follow the pixel's footprint, so the
-/// shader sizes each ray's reach itself (surface.wgsl's ssr_reach) and
-/// `reach` only caps it, for views so flat that the footprint runs off.
-/// The game fades reflections toward the screen's edges as
-/// 1 - |2 uv - 1|^12; the kit fades linearly over `edge`, which at 1 / 13
-/// takes the same share of the screen. TODO: the game tests hits on
-/// depth to the 32nd power, not in world units, so `thickness` and the
-/// cap are tuned by eye against retail screenshots.
+/// 1.03 times a step). Its steps follow the pixel's footprint. So the
+/// shader sizes each ray's reach itself (surface.wgsl's ssr_reach). `reach`
+/// only caps it, for views so flat that the footprint runs off. The game
+/// fades reflections toward the screen's edges as 1 - |2 uv - 1|^12. The
+/// kit fades linearly over `edge`, which at 1 / 13 takes the same share of
+/// the screen. TODO: the game tests hits on depth to the 32nd power, not
+/// in world units, so `thickness` and the cap are tuned by eye against
+/// retail screenshots.
 const REFLECTIONS: gpu::Ssr = gpu::Ssr {
     steps: 40,
     reach: 1500.,
@@ -149,13 +149,13 @@ fn perlin(install: &Install) -> Option<Vec<u16>> {
     )
 }
 
-/// The large waves' H(0) and ω (csInitWaveHeightMap) for `sea`: rows
-/// 0..=N of W entries, K's Y by row and X by column centred on N / 2, in
-/// the game's units (patch PATCH, gravity 981). The simulator's own
-/// spectrum draws its random numbers from the C runtime seeded with
-/// WaveSeed; this follows csInitWaveHeightMap's TeaRand, so the swell is
-/// the game's in kind, not wave for wave.
-/// The large waves' initial heights and dispersion (`large_spectrum`).
+/// The large waves' initial heights and dispersion, as `large_spectrum`
+/// builds them: H(0) and ω (csInitWaveHeightMap) for a sea. Rows 0..=N of
+/// W entries. K's Y by row and X by column, centred on N / 2, in the
+/// game's units (patch PATCH, gravity 981). The simulator's own spectrum
+/// draws its random numbers from the C runtime seeded with WaveSeed. This
+/// follows csInitWaveHeightMap's TeaRand, so the swell is the game's in
+/// kind, not wave for wave.
 type Spectrum = (Vec<[f32; 2]>, Vec<f32>);
 
 pub(crate) fn large_spectrum(sea: &sea::Water) -> Spectrum {
@@ -320,15 +320,15 @@ impl gpu::Pass for Water {
         }
         let surface = surface.get_mut(frame.device).expect("built above");
         let seconds = shown.time.unwrap_or(frame.time);
-        let (device, queue, focus) = (frame.device, frame.queue, frame.focus);
+        let (device, queue, view, focus) = (frame.device, frame.queue, frame.view, frame.focus);
         frame.timed_work("water prepare", |encoder| {
-            surface.prepare(device, queue, encoder, &sea, &shown, seconds, focus)
+            surface.prepare(device, queue, encoder, &sea, &shown, seconds, view, focus)
         })
     }
 
     fn record(&self, frame: &gpu::Record<'_>, pass: &mut wgpu::RenderPass<'_>) {
         if let Some(surface) = self.surface.lock_any().get(frame.device) {
-            surface.draw(frame.device, pass, frame.scene);
+            surface.draw(frame.device, pass, frame.scene, frame.view);
         }
     }
 
@@ -344,6 +344,14 @@ impl gpu::Pass for Water {
     }
 
     // Also while a new coast or maps are made, so they show once they land.
+    fn forget_view(&self, view: usize) {
+        if let Some(surface) = self.surface.lock_any().last_mut()
+            && let Some(v) = surface.views.get_mut(view)
+        {
+            *v = None;
+        }
+    }
+
     fn animating(&self) -> bool {
         let shown = self.shown.lock_any();
         shown.coast.measuring()
@@ -412,10 +420,10 @@ struct Waves {
     /// The large gradients' mips 1.., then the small ones'.
     mips: Vec<wgpu::BindGroup>,
     /// The waves last stepped, those the spectrum on the GPU was built
-    /// for, and the wave time last stepped to.
+    /// for, and the wave time last stepped to with the view it was for.
     spectrum: Option<sea::Water>,
     built_for: Option<sea::Water>,
-    stepped: Option<f32>,
+    stepped: Option<(f32, usize)>,
     /// A spectrum building on a thread, and the waves it is for.
     building: Option<(sea::Water, std::sync::mpsc::Receiver<Spectrum>)>,
     large_map: wgpu::TextureView,
@@ -666,10 +674,15 @@ impl Waves {
     /// 512² random draws held an 1800 island's first frame 20-33 ms.
     fn step(
         &mut self,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         sea: &sea::Water,
         wave_time: f32,
+        // Views draw at clocks of their own and submit on threads of their
+        // own: a view whose commands go first may draw what another
+        // stepped after, so only the view that stepped last skips.
+        view: usize,
     ) -> bool {
         let waves = |s: &sea::Water| (s.amplitude, s.wind_speed, s.damping, s.seed, s.wind);
         if let Some((built, rx)) = &self.building
@@ -702,12 +715,14 @@ impl Waves {
             self.stepped = None;
         }
         self.spectrum = Some(*sea);
-        if self.stepped == Some(wave_time) {
+        if self.stepped == Some((wave_time, view)) {
             return true;
         }
-        self.stepped = Some(wave_time);
+        self.stepped = Some((wave_time, view));
         let grid_len = N as f32 / PATCH;
-        queue.write_buffer(
+        gpu::write_in(
+            device,
+            encoder,
             &self.step,
             0,
             bytemuck::cast_slice(&[wave_time, sea.choppiness, grid_len, 0.]),
@@ -742,7 +757,6 @@ struct Surface {
     waves: Waves,
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
-    params: wgpu::Buffer,
     clamp: wgpu::Sampler,
     perlin: wgpu::TextureView,
     blank: wgpu::TextureView,
@@ -756,6 +770,14 @@ struct Surface {
     /// cWaterInfoMap and cWaterFlowMap, by the maps they were made from.
     painted: Option<PaintedMaps>,
     physical: physical::Physical,
+    /// What follows each view's camera, by `gpu::Prepare::view`. Two panes
+    /// on one island prepare in turn, often into one submission where
+    /// every queue write lands before either draws: shared, the second
+    /// moved the first's physical waves and overwrote its uniforms. Made
+    /// on a view's first prepare and let go when the view goes unused
+    /// (`Pass::forget_view`); view indices are a pane's, so a handful at
+    /// most, each 100 MB of physical map.
+    views: Vec<Option<View>>,
     inland: Option<inland::Pass>,
     /// What `prepare` was last given to draw: rivers and lakes or none.
     shows_inland: bool,
@@ -892,12 +914,6 @@ impl Surface {
                 cache: None,
             })
         });
-        let params = d.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("1800 sea"),
-            size: PARAMS as u64 * 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let blank = d
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("1800 blank"),
@@ -925,7 +941,6 @@ impl Surface {
             waves,
             layout,
             pipeline,
-            params,
             clamp,
             perlin,
             blank,
@@ -936,14 +951,15 @@ impl Surface {
             noise3d,
             painted: None,
             physical,
+            views: Vec::new(),
             inland,
             shows_inland: false,
         }
     }
 
-    /// Steps the waves of `sea` to `seconds` and writes the surface's
-    /// uniforms, with what else `shown` holds: the coast and the rivers and
-    /// lakes.
+    /// Steps the waves of `sea` to `seconds` and writes `view`'s uniforms,
+    /// with what else `shown` holds: the coast and the rivers and lakes.
+    /// The physical waves follow `focus`, `view`'s own.
     fn prepare(
         &mut self,
         d: &wgpu::Device,
@@ -952,6 +968,7 @@ impl Surface {
         sea: &sea::Water,
         shown: &Shown,
         seconds: f32,
+        view: usize,
         focus: [f32; 2],
     ) -> bool {
         let coast = shown.coast.coast();
@@ -970,10 +987,24 @@ impl Surface {
             self.coast = coast.map(|c| (Arc::as_ptr(c) as usize, upload_coast(d, queue, c)));
         }
         let wave_time = seconds * WAVE_TIME_RATE;
-        // The sea joins once its first spectrum is in.
-        if !self.waves.step(queue, encoder, sea, wave_time) {
+        // The sea joins once its first spectrum is in. The waves are one
+        // function of time for every view, stepped again for another time
+        // or view.
+        if !self.waves.step(d, queue, encoder, sea, wave_time, view) {
             return false;
         }
+        if self.views.len() <= view {
+            self.views.resize_with(view + 1, || None);
+        }
+        let own = self.views[view].get_or_insert_with(|| View {
+            params: d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("1800 sea"),
+                size: PARAMS as u64 * 16,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            physical: self.physical.map(d),
+        });
         let depth_scale = coast.map_or(0., |c| c.depth_scale);
         let coast4 = coast.map_or([0.; 4], |c| {
             [c.origin[0], c.origin[1], 1. / c.size[0], 1. / c.size[1]]
@@ -1034,9 +1065,9 @@ impl Surface {
             } else {
                 [0.; 4]
             },
-            self.physical.uniforms(),
+            own.physical.uniforms(),
         ];
-        queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&uniforms));
+        queue.write_buffer(&own.params, 0, bytemuck::cast_slice(&uniforms));
         // The physical waves read the uniforms written above: queue writes
         // land before the encoder runs.
         let view = wgpu::BindingResource::TextureView;
@@ -1045,7 +1076,7 @@ impl Surface {
         let infos = self.painted.as_ref().map_or(&self.blank, |p| &p.infos);
         let flow = self.painted.as_ref().map_or(&self.blank, |p| &p.flow);
         let sea_entries = [
-            entry(0, self.params.as_entire_binding()),
+            entry(0, own.params.as_entire_binding()),
             entry(1, view(&waves.large_map)),
             entry(2, view(&waves.large_gradients)),
             entry(3, view(&waves.small_gradients)),
@@ -1058,7 +1089,8 @@ impl Surface {
             entry(17, view(infos)),
             entry(18, view(flow)),
         ];
-        self.physical.step(
+        own.physical.step(
+            &self.physical,
             d,
             queue,
             encoder,
@@ -1070,20 +1102,30 @@ impl Surface {
         );
         // The window may have moved with that step.
         queue.write_buffer(
-            &self.params,
+            &own.params,
             (PARAMS as u64 - 1) * 16,
-            bytemuck::cast_slice(&self.physical.uniforms()),
+            bytemuck::cast_slice(&own.physical.uniforms()),
         );
         true
     }
 
-    fn draw(&self, d: &wgpu::Device, pass: &mut wgpu::RenderPass<'_>, scene: &wgpu::TextureView) {
+    fn draw(
+        &self,
+        d: &wgpu::Device,
+        pass: &mut wgpu::RenderPass<'_>,
+        scene: &wgpu::TextureView,
+        view: usize,
+    ) {
+        // A view that has not prepared a ready sea draws none.
+        let Some(Some(own)) = self.views.get(view) else {
+            return;
+        };
         let view = wgpu::BindingResource::TextureView;
         let waves = &self.waves;
         let coast = self.coast.as_ref().map_or(&self.blank, |c| &c.1);
-        let physical = self.physical.state();
+        let physical = own.physical.state();
         let entries = vec![
-            entry(0, self.params.as_entire_binding()),
+            entry(0, own.params.as_entire_binding()),
             entry(1, view(&waves.large_map)),
             entry(2, view(&waves.large_gradients)),
             entry(3, view(&waves.small_gradients)),
@@ -1107,7 +1149,7 @@ impl Surface {
             ),
             entry(20, view(&self.noise3d)),
             entry(23, view(&physical)),
-            entry(24, view(&self.physical.normals)),
+            entry(24, view(&own.physical.normals)),
         ];
         let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("1800 sea"),
@@ -1122,6 +1164,13 @@ impl Surface {
             inland.draw(d, pass, entries);
         }
     }
+}
+
+/// What of the surface follows one view's camera: its uniforms (the
+/// physical map's corner among them) and its physical waves.
+struct View {
+    params: wgpu::Buffer,
+    physical: physical::Map,
 }
 
 /// The small waves as two 48-layer arrays: block compressed as shipped
@@ -1519,7 +1568,7 @@ mod tests {
         let seconds = 7.;
         let mut encoder = d.create_command_encoder(&Default::default());
         waves.set_spectrum(queue, &sea);
-        assert!(waves.step(queue, &mut encoder, &sea, seconds * WAVE_TIME_RATE));
+        assert!(waves.step(d, queue, &mut encoder, &sea, seconds * WAVE_TIME_RATE, 0));
         queue.submit([encoder.finish()]);
         let got = waves.read_displacement(d, queue);
         let (h0, omega) = large_spectrum(&sea);

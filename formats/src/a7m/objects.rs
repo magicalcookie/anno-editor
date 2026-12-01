@@ -1,8 +1,8 @@
 // The objects 117's and 1800's islands place, as their gamedata records
 // them: buildings, units, quest objects, editor decorations and
-// object-props, in one nested ADF per area inside
+// object-props. They sit in one nested ADF per area inside
 // `GameSessionManager/AreaManagerData`. This module decodes the fields the
-// editor edits and writes edits back without touching anything else; the
+// editor edits and writes edits back without touching anything else. The
 // editor's own object model is core's (`anno_core::island::objects`).
 
 use std::collections::{HashMap, HashSet};
@@ -605,7 +605,8 @@ fn put(
     }
 }
 
-// Writes the editable fields; returns whether anything changed.
+// Writes the editable fields. Gives whether anything changed, so the
+// caller can leave an untouched record's bytes alone.
 fn write_fields(adf: &mut Adf, e: ItemId, o: &Object) -> Result<bool> {
     let mut changed = false;
     changed |= put(adf, e, "guid", &o.guid.to_le_bytes(), None)?;

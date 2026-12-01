@@ -58,7 +58,7 @@ fn slot(at: [i32; 2], source: u16) -> Slot {
     }
 }
 
-/// Two variants of three slots each, from the same three elements.
+/// Builds a map with two variants. Each holds the same three slots.
 fn map() -> MapEditor {
     let variant = |setup| Variant {
         setup,
@@ -99,7 +99,7 @@ fn a_selection_holds_slots_past_one_word() {
 #[test]
 fn a_press_selects_the_topmost_slot_and_shift_adds() {
     let mut m = map();
-    // A Medium slot is 272 m a side: (100, 100) is in the first.
+    // A Medium slot spans 272 m per side. Point (100, 100) falls in slot 0.
     let hit = m.hit([100., 100.], &RULES);
     assert_eq!(hit, Some(0));
     m.select(hit, false);
@@ -242,8 +242,8 @@ fn undo_back_to_the_save_is_clean_and_a_new_layout_stays_unsaved() {
     assert!(m.undo(true));
     assert!(m.dirty());
     assert!(m.undo(false));
-    // A press on a slot or a start that never moves, and a typed value
-    // entered as it was, are no edits.
+    // A press that never moves makes no edit. A typed value set to its old
+    // value makes no edit either.
     m.begin_move([100., 100.]);
     m.drag_to([101., 99.], RULES.grid);
     m.drag = None;
@@ -311,8 +311,8 @@ fn snapping_and_classes() {
     assert_eq!(RULES.class_for(900), 2);
 }
 
-/// Layouts take GUIDs from the top of the islands' span, keep them across
-/// saves, and islands numbered after them skip them.
+/// Layouts take GUIDs from the top of the island span. They keep those GUIDs
+/// across saves. Later islands skip the taken range.
 #[test]
 fn layouts_hold_guids_from_the_top_and_reopen_with_them() {
     let module: &'static dyn anno_core::game::Module = &anno117::MODULE;
@@ -363,7 +363,7 @@ fn layouts_hold_guids_from_the_top_and_reopen_with_them() {
     assert_eq!(back.layouts, project.layouts);
 }
 
-/// The texts name each registered layout's map type, escaped.
+/// Text files name each layout's map type. The name goes in escaped.
 #[test]
 fn a_layout_names_its_map_type_in_every_language() {
     let module: &'static dyn anno_core::game::Module = &anno117::MODULE;
@@ -393,15 +393,13 @@ fn a_layout_names_its_map_type_in_every_language() {
     assert!(texts.contains(&format!("<LineId>{ty}</LineId>")), "{texts}");
     assert!(texts.contains("Rocks &amp; Reefs"), "{texts}");
 }
-/// The design's save and reopen test, in the editor: New map on the game's
-/// default base, a start, a pool and a fixed slot (2070: a start island, an
-/// island and an ark, having no pool), Ctrl S, then the project opened
-/// again lists the layout with its GUIDs and reads back the same layout.
-/// The editor on a new project in a fresh config folder, so no thumbnail
-/// is cached, with the New map dialog open on the game's default base and
-/// the island list loaded. None without the game's install. Bind `app` and
-/// `_config` by name: a field left to `..` drops with the pattern, which
-/// ends the app and deletes the folder.
+/// Test editor for the save and reopen flows. Those flows make a map on the
+/// game's default base, add starts and slots, save with Ctrl S, then reopen
+/// the project. 2070 has no pool. It uses a start island, an island, and an
+/// ark. A fresh config folder keeps thumbnails uncached. `open` returns
+/// `None` with no game install. Bind `app` and `_config` by name in tests. A
+/// field left to `..` drops with the pattern. That ends the app and deletes
+/// the folder.
 struct Session {
     app: gpui::TestApp,
     w: gpui::TestAppWindow<crate::editor::Editor>,
@@ -425,8 +423,7 @@ impl Session {
             Editor::new(project, cfg, Some(dir.clone()), None, window, cx)
         });
         app.run_until_parked();
-        // The shipped maps for the dialog, and the island list the slots
-        // take their islands' sides from.
+        // Load shipped maps for the dialog. Load island sizes for the slots.
         w.update(|ed, _, cx| {
             ed.open_new_map(cx);
             ed.map_facts_need_list(cx);
@@ -441,8 +438,8 @@ impl Session {
     }
 }
 
-/// New map on the dialog's base, named `name` (the name its files take,
-/// so the map read back names itself the same).
+/// Creates a map on the dialog's base with name `name`. Its files take that
+/// name. A map read back then names itself the same way.
 fn create_map(
     ed: &mut crate::editor::Editor,
     name: &str,
@@ -477,7 +474,7 @@ fn a_new_map_saves_and_reopens(var: &str, module: &'static dyn anno_core::game::
         create_map(ed, "test_straits", cx);
         let islands = module.islands().unwrap();
         let shipped = islands.shipped(&install, ed.assets.as_deref());
-        // The smallest, so a row of them keeps the game's gaps.
+        // Pick the smallest pool island. A row of them then keeps game gaps.
         let island = (shipped.iter())
             .filter(|s| s.pool && s.world[0] <= rules_largest(islands.rules().size_classes))
             .min_by_key(|s| s.world[0])
@@ -492,15 +489,14 @@ fn a_new_map_saves_and_reopens(var: &str, module: &'static dyn anno_core::game::
         let m = ed.map.as_mut().expect("the map opened");
         assert!(m.dirty(), "a new map opens unsaved");
         assert!(m.slots().is_empty(), "an empty sea");
-        // In every variant at its own size (1800's worlds differ): as many
-        // starts as the game's maps have at least, then a pool and a fixed
-        // slot, each centred in a cell of a square grid, so no two come
-        // closer than the game allows.
+        // Fill each variant at its own size. 1800 worlds differ by variant.
+        // Add the game's least start count, then a pool slot and a fixed slot.
+        // A square grid centres each one. No pair breaks the game's gap rule.
         let starts = usize::from(rules.min_starts.max(1));
         let cols = ((starts + 2) as f32).sqrt().ceil();
         for v in 0..m.map.variants.len() {
             m.show_variant(v);
-            // Inside the playable area, which 1800 keeps well within the map.
+            // Stay in the playable area. 1800 keeps it well inside the map.
             let [x0, y0, x1, y1] = m.playable().map(|v| v as f32);
             let cell = |n: usize| {
                 let (c, r) = ((n as f32) % cols, (n as f32 / cols).floor());
@@ -578,9 +574,9 @@ fn a_new_2070_map_saves_and_reopens() {
     a_new_map_saves_and_reopens("ANNO2070_DIR", &anno2070::MODULE);
 }
 
-/// What a problem names is what a click on it shows: its slots selected in
-/// their variant, a variant shown with nothing selected, or for the whole
-/// map nothing selected; its words name the variants or setups.
+/// A click on a problem shows what the problem names. Slot problems select
+/// those slots in their variant. Variant and map problems select nothing.
+/// Problem text names the variant or setup where that helps.
 #[test]
 fn a_problem_shows_the_slots_variant_or_map_it_names() {
     use anno_core::island::{Level, Names, Problem};
@@ -659,10 +655,10 @@ fn a_problem_shows_the_slots_variant_or_map_it_names() {
     );
 }
 
-/// 1800's Plays as is the project's to choose after New map: a layout made
-/// on one Archipelago map plays as another of its region and setup instead,
-/// saves, reopens playing as it, and registers as a redirect of that map
-/// alone. Undo takes the choice back.
+/// In 1800 the project picks Plays as after New map. A layout built on one
+/// Archipelago map can play as another map of the same region and setup. It
+/// saves, reopens with that target, and registers a redirect for that map
+/// alone. Undo removes the choice.
 #[test]
 fn an_1800_layout_plays_as_another_map_after_saving_and_reopening() {
     let Some(Session {
@@ -694,7 +690,7 @@ fn an_1800_layout_plays_as_another_map_after_saving_and_reopening() {
         }
         m.set_plays_as(new, true);
         assert_eq!(m.map.variants[0].replaces, [new]);
-        // Each click is one step: undo takes back the last.
+        // Each click forms one undo step. Undo removes the last click only.
         assert!(m.undo(false));
         assert!(m.map.variants[0].replaces.is_empty(), "undo");
         assert!(m.undo(true));
@@ -721,9 +717,8 @@ fn an_1800_layout_plays_as_another_map_after_saving_and_reopening() {
     });
 }
 
-/// The Islands tab draws its islands' pictures without the Library ever
-/// opening: it starts the Library's worker, whose cache both share, and
-/// asks for the rows it shows.
+/// The Islands tab shows island pictures with the Library still closed. It
+/// starts the shared Library worker and asks for the rows it draws.
 #[test]
 fn the_islands_tab_has_thumbnails_without_the_library() {
     let Some(Session {
@@ -737,8 +732,8 @@ fn the_islands_tab_has_thumbnails_without_the_library() {
     };
     let first = w.update(|ed, window, cx| {
         create_map(ed, "test_thumbs", cx);
-        // As if no pane had started the worker (the project overview may
-        // have, in drawing the first frame).
+        // Reset to a cold start. The project overview may have started the
+        // worker in the first frame.
         ed.thumbs = None;
         let region = ed.map.as_ref().unwrap().map.region.to_ascii_lowercase();
         let first = (ed
@@ -754,8 +749,8 @@ fn the_islands_tab_has_thumbnails_without_the_library() {
         assert!(ed.thumbs.is_some(), "the tab started the worker");
         first
     });
-    // The worker reads each island's map picture: no GPU, a few ms each,
-    // and the rows shown ask first.
+    // The worker reads island map pictures with no GPU. Each takes a few ms.
+    // Rows on screen ask first.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         let got = w.update(|ed, _, _| {
@@ -774,7 +769,7 @@ fn the_islands_tab_has_thumbnails_without_the_library() {
     }
 }
 
-/// The first shipped map the game lists, by path.
+/// Returns the first shipped map in the game list, by path.
 fn first_shipped(ed: &crate::editor::Editor) -> String {
     let list = ed
         .shipped_maps
@@ -783,8 +778,8 @@ fn first_shipped(ed: &crate::editor::Editor) -> String {
     list.first().expect("a shipped map").path.clone()
 }
 
-/// An edit any layout takes: the shown variant's first slot a grid step
-/// east, or on an empty sea a new pool slot in the middle.
+/// Makes one edit that any layout accepts. It moves the first slot one grid
+/// step east. On an empty sea it adds a pool slot in the centre.
 fn nudge(ed: &mut crate::editor::Editor) {
     let rules = ed.maps().unwrap().rules();
     let m = ed.map.as_mut().expect("a map is open");
@@ -799,16 +794,16 @@ fn nudge(ed: &mut crate::editor::Editor) {
     assert!(m.dirty());
 }
 
-/// Session::open with its New map dialog closed again.
+/// Opens a 117 session, then closes the New map dialog.
 fn session_117() -> Option<Session> {
     let mut s = Session::open("ANNO117_DIR", &anno117::MODULE)?;
     s.w.update(|ed, _, _| ed.map_dialog = None);
     Some(s)
 }
 
-// L1: New map layout over a map with unsaved edits asks first. Cancel, and
-// Discard followed by cancelling the dialog, keep the map with its undo;
-// Save writes it, then opens the dialog.
+// L1: New map over unsaved edits asks first. Cancel keeps the map. Discard
+// plus a cancelled dialog keeps it too, with undo intact. Save writes the
+// map, then opens the dialog.
 #[test]
 fn a_new_map_over_an_edited_one_asks_and_keeps_it_until_create() {
     use crate::editor::{Answer, Leave};
@@ -858,10 +853,10 @@ fn a_new_map_over_an_edited_one_asks_and_keeps_it_until_create() {
     assert_eq!(back.layouts[0].name, "Twin Straits");
 }
 
-// L2: Save and switch on an edited shipped map waits for the question of
-// how it saves, writes it once answered and only then switches; switching
-// project leaves no question behind. Save and quit, with the question
-// cancelled, quits nothing and keeps the edits.
+// L2: Save and switch on an edited shipped map waits for the save question.
+// The write runs after the answer. The switch runs after the write. A project
+// switch leaves no question behind. Save and quit with a cancelled question
+// quits nothing and keeps the edits.
 #[test]
 fn save_and_go_on_a_shipped_map_waits_for_its_question() {
     use crate::editor::{Answer, Leave};
@@ -904,7 +899,7 @@ fn save_and_go_on_a_shipped_map_waits_for_its_question() {
         ed.answer_leave(Answer::Save, cx);
         assert_eq!(ed.project.folder(), folder, "not switched yet");
     });
-    // Enter answers Save as new layout, under the name it offers.
+    // Enter accepts Save as new layout with the offered name.
     w.simulate_keystrokes("enter");
     w.read(|ed, _| {
         assert_eq!(ed.project.folder(), other, "{:?}", ed.status_line());
@@ -919,10 +914,9 @@ fn save_and_go_on_a_shipped_map_waits_for_its_question() {
     );
 }
 
-// L3: no save replaces another layout: two names that make one stem are
-// refused at New, a second Save as new layout of the same shipped map
-// offers a free name and refuses the taken one, and a reopened layout
-// shows the name it was saved under.
+// L3: No save replaces another layout. New rejects two names with one stem.
+// A second Save as new layout offers a free name and rejects a taken one.
+// A reopened layout shows the name it saved under.
 #[test]
 fn no_layout_replaces_another() {
     use gpui_editor_kit::field::{Filter, TextEdit};
@@ -995,9 +989,9 @@ fn no_layout_replaces_another() {
     assert_eq!(paths.len(), 3, "three layouts, three files");
 }
 
-// L4: a value typed into X but not entered counts as an edit when leaving:
-// it is applied, so the ask comes. One that isn't a number stops the leave
-// and stays typed.
+// L4: A value typed into X but not entered still counts on leave. The editor
+// applies it, so the unsaved ask appears. A non-number blocks the leave and
+// stays in the field.
 #[test]
 fn a_typed_slot_value_is_applied_before_leaving() {
     use crate::editor::Leave;
@@ -1035,9 +1029,8 @@ fn a_typed_slot_value_is_applied_before_leaving() {
     });
 }
 
-// Open another map, close, and a map that doesn't read: each asks about
-// the edited map, and Cancel, Discard and Save do what they say. The same
-// map opens with no ask, edits and all.
+// Open, close, and a bad read each ask about unsaved edits. Cancel, Discard,
+// and Save act as named. The same map reopens with no ask. Its edits stay.
 #[test]
 fn opening_or_closing_over_an_edited_map_asks() {
     use crate::editor::{Answer, Leave, Workspace};
@@ -1056,7 +1049,7 @@ fn opening_or_closing_over_an_edited_map_asks() {
         ed.switch(Workspace::Project);
         let shipped = first_shipped(ed);
 
-        // A new layout has no path to open again; save it, then edit.
+        // A new layout has no path yet. Save it first, then edit again.
         assert_eq!(ed.save(), crate::editor::Saved::Written);
         nudge(ed);
         let own = ed.map.as_ref().unwrap().path.clone().unwrap();
@@ -1099,9 +1092,9 @@ fn opening_or_closing_over_an_edited_map_asks() {
     });
 }
 
-// One Open dialog: every project layout first, the open one marked, then
-// the shipped maps by region. Typing filters with the field focused from
-// the start; Down and Enter open the row picked.
+// The Open dialog lists project layouts first. It marks the open layout.
+// Shipped maps follow by region. The filter field starts focused. Typing
+// filters. Down and Enter open the picked row.
 #[test]
 fn the_open_dialog_lists_layouts_first_and_filters_by_typing() {
     let Some(Session {
@@ -1147,8 +1140,8 @@ fn the_open_dialog_lists_layouts_first_and_filters_by_typing() {
             .count();
         assert_eq!(maps, 1, "only Twin Straits is left");
     });
-    // Back to "twin": both layouts. Down twice stops on the last, Up
-    // picks the first, which isn't the open one.
+    // The filter returns to "twin". Both layouts show. Down twice stops on
+    // the last row. Up picks the first, which is not the open one.
     w.simulate_keystrokes("backspace backspace backspace backspace down down");
     w.read(|ed, _| match &ed.map_dialog {
         Some(super::panels::Dialog::Open(d)) => assert_eq!(d.at, 1),
@@ -1166,8 +1159,8 @@ fn the_open_dialog_lists_layouts_first_and_filters_by_typing() {
     });
 }
 
-// Assets opens a map as it does an island or a screen: a double-click or
-// the preview's action goes through the same dispatch.
+// Assets opens a map through the same path as an island or a screen. A
+// double-click and the preview action share that path.
 #[test]
 fn assets_open_a_map() {
     use crate::editor::Workspace;
@@ -1195,7 +1188,7 @@ fn assets_open_a_map() {
     });
 }
 
-// A save that only warns says so in one message, not as an error.
+// A save with only a warning reports one message. It is not an error.
 #[test]
 fn a_save_that_warns_says_saved_once() {
     let Some(Session {
@@ -1208,7 +1201,7 @@ fn a_save_that_warns_says_saved_once() {
         return;
     };
     w.update(|ed, _, cx| {
-        // An empty sea: no starts, which the game can't load.
+        // An empty sea has no starts. The game cannot load it yet.
         create_map(ed, "Empty Sea", cx);
         assert_eq!(ed.save(), crate::editor::Saved::Written);
         let (status, error) = ed.status_line();

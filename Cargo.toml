@@ -32,6 +32,8 @@ ttf-parser = "0.25"
 # revision, so the device types are GPUI's own.
 wgpu = { git = "https://github.com/gfx-rs/wgpu", rev = "cddb2f5d80dc0009b2ef6767635140cacf90a007", default-features = false, features = ["vulkan", "wgsl", "std"] }
 bytemuck = { version = "1", features = ["derive"] }
+# Prints GPUI's warnings and errors, wgpu validation among them (main.rs).
+log = "0.4"
 # Plays the sounds a model's sequences trigger (src/model/sound.rs).
 cpal = "0.16"
 # The sampling heap profiler's stacks (src/heap.rs).
@@ -43,7 +45,10 @@ backtrace = { version = "0.3", optional = true }
 heap-profile = ["dep:backtrace"]
 
 [target.'cfg(target_os = "windows")'.dependencies]
-wgpu = { git = "https://github.com/gfx-rs/wgpu", rev = "cddb2f5d80dc0009b2ef6767635140cacf90a007", default-features = false, features = ["dx12"] }
+# static-dxc: DX12 compiles shaders with DXC linked in. Without DXC wgpu
+# falls back to FXC, which fails the ground and impostor shaders (loops
+# over dynamically indexed local arrays) and leaves islands undrawn.
+wgpu = { git = "https://github.com/gfx-rs/wgpu", rev = "cddb2f5d80dc0009b2ef6767635140cacf90a007", default-features = false, features = ["dx12", "static-dxc"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 wgpu = { git = "https://github.com/gfx-rs/wgpu", rev = "cddb2f5d80dc0009b2ef6767635140cacf90a007", default-features = false, features = ["metal"] }

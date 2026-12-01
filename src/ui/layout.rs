@@ -1,9 +1,9 @@
-// Owns the layout evaluator for Phoenix screens: the layout components the
-// game applies at runtime (StackLayout with its Padding/Alignment utilities,
-// BackgroundLayout, ProportionalPivotPoint, lists and radial lists), template
-// expansion across files (scene → container → template) with its cache,
-// played clips and simulated states. Semantics come from the native
-// component code; bindings evaluate in `evaluate`.
+// The layout evaluator for Phoenix screens: the layout components the
+// game applies at runtime (StackLayout, BackgroundLayout,
+// ProportionalPivotPoint, lists and radial lists), template expansion
+// across files (scene → container → template) with its cache, played
+// clips and simulated states. Semantics come from the native
+// component code. Bindings evaluate in `evaluate`.
 
 use std::{collections::HashMap, sync::Arc};
 

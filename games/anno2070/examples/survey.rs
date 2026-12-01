@@ -1,12 +1,15 @@
-// Shipped-data surveys behind 2070's object tools, over every island the
-// install ships:
+// Shipped-data surveys behind 2070's object tools. Each runs over every
+// island the install ships:
 // - `turns`: how buildings, walls and props are turned (`m_Direction` and
 //   the drawn rotation), per list and asset template
-// - `templates`: the assets each list places, with counts, to find the
-//   harbour pieces
+// - `templates`: the assets each list places, with counts. Finds the
+//   harbour pieces.
 // - `index`: how long reading the shipped-record index takes
-// - `harbour <guid>...`: how those pieces are laid: spacing to the next
-//   piece, turn, and which side the sea is on
+// - `asset <guid>...`: each asset's name, template, and cfgs
+// - `perguid`: records per asset, and how many stand off a quarter turn
+// - `offturn <template>...`: records of those templates off quarter turns
+// - `harbour <guid>...`: how those pieces are laid. Spacing to the next
+//   piece, turn, and which side the sea is on.
 //
 //   ANNO2070_DIR=... cargo run --release -p anno2070 --example survey -- turns
 

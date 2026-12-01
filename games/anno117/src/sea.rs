@@ -1,7 +1,7 @@
-// Owns the sea around an island as Anno 117 draws it: an ambient preset's
-// `<Water>` and the textures the water draws with, put together with the
-// coast map (anno_core::water::coast) into the ocean the water pass draws
-// (crate::water).
+// The sea around an island, as Anno 117 draws it.
+// It combines an ambient preset's `<Water>`, the water textures, and the
+// coast map (anno_core::water::coast). The result is the ocean the water
+// pass draws (crate::water).
 use crate::water::{Ocean, RiverWaves, Seasons, Waves};
 use anno_core::ambient::Sea;
 use anno_core::water::Coast;
@@ -9,8 +9,8 @@ use anno_formats::{vfs::Install, xml::tag};
 use gpui_editor_kit::texture::{Dds, Image};
 use std::sync::Arc;
 
-/// A preset's `<Water>` (and `AmbientLightFactorOcean` beside it). Depths
-/// and distances are world units; the waves' fetch and depth metres.
+/// A preset's `<Water>`, plus `AmbientLightFactorOcean` beside it.
+/// Depths and distances are world units. Wave fetch and depth are metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Water {
     coastal: Waves,
@@ -89,8 +89,8 @@ impl Sea for Water {
 }
 
 impl Water {
-    /// The ocean for this water along `coast`: waves on the clock, or held
-    /// at `time` seconds.
+    /// Ocean for this water along `coast`.
+    /// Waves run on the clock, or hold at `time` seconds.
     pub(crate) fn ocean(
         &self,
         coast: Option<Arc<Coast>>,
@@ -191,9 +191,10 @@ pub fn egypt_flow(install: &Install, path: &str) -> Option<Image> {
         .ok()
 }
 
-/// Where Egypt's islands lie in its session: the province templates' size
-/// and their fixed islands' corners. The session's flow map spans the map
-/// from (0, 0) to `size` (Anno117.exe build 26607411 0x142516BC0 sets it so).
+/// Where Egypt's islands lie in its session.
+/// It holds the province templates' size and their fixed islands'
+/// corners. The session flow map spans the map from (0, 0) to `size`.
+/// Anno117.exe build 26607411 0x142516BC0 sets it so.
 pub struct EgyptMap {
     pub size: [u32; 2],
     corners: Vec<(String, [u32; 2])>,

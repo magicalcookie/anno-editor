@@ -1,7 +1,7 @@
-// The placeable library: every prop model and every object the shipped
+// The placeable library: every prop model and object the shipped
 // islands use, with a shipped island to copy each object's record from.
-// Built once from the install off the UI thread (a few seconds) and cached
-// in the config folder, as are the thumbnails rendered for it.
+// It builds once from the install, off the UI thread (a few seconds).
+// The config folder caches it and its thumbnails.
 use super::models::{self, Cache};
 use anno_core::files::ModelLook;
 use anno_core::game::IslandRules;
@@ -485,7 +485,7 @@ impl Look {
     }
 }
 
-/// sRGB 0..255 to CIELAB (D65), so color distances follow what eyes see.
+/// sRGB 0..255 to CIELAB (D65), so colour distances follow what eyes see.
 fn lab(rgb: [f32; 3]) -> [f32; 3] {
     let lin = rgb.map(|v| {
         let v = v / 255.;
@@ -529,12 +529,12 @@ pub struct Thumbs {
     dir: PathBuf,
 }
 
-// Dropping closes both queues and does not wait: the worker ends after the
-// render it is on, when its answer finds nobody listening. Joining it here
-// held the dropping thread, the UI's on a game switch, for that render:
-// 0.45 s for a first one, which also builds its pipelines. Exit still
-// waits for it (gpu::join_at_exit): a worker ending while exit tore the GPU
-// driver down crashed the process.
+// Dropping closes both queues and does not wait. The worker ends after
+// its current render, when its answer finds nobody listening. Joining it
+// here held the dropping thread for that render. On a game switch that
+// thread is the UI's. A first render takes 0.45 s and also builds its
+// pipelines. Exit still waits for it (gpu::join_at_exit). A worker that
+// ended while exit tore the GPU driver down crashed the process.
 impl Drop for Thumbs {
     fn drop(&mut self) {
         if let Some(worker) = self.worker.take() {
@@ -910,13 +910,14 @@ pub(crate) fn land_image(install: &Install, path: &str, edge: u32) -> Option<ima
     Some(img)
 }
 
-/// Clears what is not land from a minimap picture: Anno 1800's drop
-/// shadow, pure black with its alpha fading out from the coast and opaque
-/// right at it, and the near-black blocks some DLC 3 quadrant pictures
-/// have where they were never drawn. Both touch the clear sea; dark land
-/// does not, so the sea grows from the clear texels through dark ones
-/// only. Black inside the land stays, as the game draws it: a long strip
-/// across the Arctic's colony03_a03_01.
+/// Clears what is not land from a minimap picture. That covers Anno
+/// 1800's drop shadow and the near-black blocks in some DLC 3 quadrant
+/// pictures. The shadow is pure black. Its alpha fades out from the coast
+/// and stays opaque right at it. The blocks sit where the picture was
+/// never drawn. Both touch the clear sea and dark land does not, so the
+/// sea grows from clear texels through dark ones only. Black inside the
+/// land stays, as the game draws it: a long strip across the Arctic's
+/// colony03_a03_01.
 fn land_alpha(img: &mut image::RgbaImage) {
     // Below this in every channel a texel is shadow, if the sea reaches it.
     const DARK: u8 = 8;

@@ -1,8 +1,10 @@
-// Cloth: what a cfg's `<Clothes>` entries name and how the game moves it.
-// Owns the entries' fields, the simulated mesh built from a cloth rdm, and
-// a CPU step that follows the game's `CClothSimulation` (build 26043928):
-// Verlet integration, tethers to the pinned vertices, Jacobi distance
-// constraints over the mesh edges. docs/cloth-format.md has the evidence.
+// Cloth. This file defines what a cfg's `<Clothes>` entries name and how
+// the game moves cloth.
+// It holds the entry fields and the simulated mesh built from a cloth
+// rdm. It also holds a CPU step that follows the game's
+// `CClothSimulation` (build 26043928). The step uses Verlet integration,
+// tethers to pinned vertices, and Jacobi distance constraints over mesh
+// edges. docs/cloth-format.md has the evidence.
 use std::collections::BinaryHeap;
 
 use crate::model::{BoneLink, Transform, mesh_path, placement, texture_path};
@@ -241,12 +243,13 @@ fn vertex_flags(c: [u8; 4]) -> u32 {
     f | (b3 as u32) << 7
 }
 
-/// The simulated form of one cloth rdm: the game's LOD 0, the authored
-/// mesh. (Near the camera the game also builds finer LODs by splitting
-/// edges longer than `0.5 / 1.3^n` metres; this mesh does not.)
+/// Simulated form of one cloth rdm.
+/// This is the game's LOD 0, the authored mesh. Near the camera the game
+/// also builds finer LODs. It splits edges longer than `0.5 / 1.3^n`
+/// metres. This mesh does not split edges.
 ///
-/// Drawn vertices are the rdm's own; vertices at one position weld into one
-/// particle. All arrays are flat and indexed by `u32`.
+/// Drawn vertices are the rdm's own. Vertices at one position weld into
+/// one particle. All arrays are flat and indexed by `u32`.
 #[derive(Debug, Clone, Default)]
 pub struct ClothMesh {
     /// Drawn (rdm) vertex to particle.
@@ -273,10 +276,11 @@ pub struct ClothMesh {
 
 impl ClothMesh {
     /// Builds the simulated mesh the way the game's loader does
-    /// (0x142308980): flags from the first vertex colour, rope ribbons
-    /// merged to lines, coincident vertices welded, the unique edges as
-    /// constraints and tethers from every particle to its nearest pin.
-    /// A mesh without vertex colours is pinned everywhere and stays still.
+    /// (0x142308980).
+    /// Flags come from the first vertex colour. Rope ribbons merge to
+    /// lines. Coincident vertices weld. Unique edges become constraints.
+    /// Each particle tethers to its nearest pin.
+    /// A mesh without vertex colours is pinned everywhere. It stays still.
     pub fn build(rdm: &Rdm) -> ClothMesh {
         let n = rdm.positions.len();
         let mut flags: Vec<u32> = match &rdm.colors {
@@ -498,11 +502,12 @@ const TETHER_SLACK: f32 = 1.2;
 /// touches, so [`ClothState::step`] does not allocate.
 #[derive(Debug, Clone)]
 pub struct ClothState {
-    /// Rdm space to the space `wind` and the colliders are in (the cfg's
-    /// model space): [`Cloth::transform`], composed with a joint's pose
-    /// for a linked cloth. Its rotation turns forces into the cloth's
-    /// space and its position sets the phase of the gusts. The cloth
-    /// moves with it rigidly, as in the game.
+    /// Transform from rdm space to the space that holds `wind` and the
+    /// colliders. That space is the cfg model space.
+    /// The base value is [`Cloth::transform`]. A linked cloth composes it
+    /// with the joint pose.
+    /// Rotation turns forces into cloth space. Position sets gust phase.
+    /// The cloth moves with this transform as a rigid body, as in game.
     pub placement: Transform,
     /// Blow along [`Cloth::local_wind_direction`] instead of the world
     /// wind, without gravity. The game does this for instances with a

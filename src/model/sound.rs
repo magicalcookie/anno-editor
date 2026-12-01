@@ -1,9 +1,9 @@
-// Owns the Model workspace's sound: the game's Wwise library, loaded once
-// per install off the UI thread (formats::audio), decoded media kept by id,
-// and an output stream that mixes the sounds a sequence's clips start as
-// the playhead crosses them, each panned and attenuated by where its clip
-// plays against the viewport camera. Looped clips run until playback
-// stops. What Looped and the joint fields mean: docs/audio-format.md.
+// Owns sound for the Model workspace. It loads the game's Wwise library
+// once per install, off the UI thread (formats::audio). It keeps decoded
+// media by id. Its output stream mixes the sounds a sequence's clips start
+// as the playhead crosses them. Each sound pans and fades by where its
+// clip plays against the viewport camera. Looped clips run until playback
+// stops. docs/audio-format.md says what Looped and the joint fields mean.
 
 use super::ModelEditor;
 use super::playback::{self, Source};
@@ -55,10 +55,11 @@ struct Mixer {
 }
 
 impl Mixer {
-    /// Mixes the voices into `out` (`channels` interleaved), resampled by
-    /// nearest frame: a voice's left and right channels (its only one when
-    /// mono) to the first two outputs at its gains, a mono output gets
-    /// their mean. Looped voices wrap, the others drop when finished.
+    /// Mixes the voices into `out` (`channels` interleaved). It resamples
+    /// by nearest frame. A voice's left and right channels go to the first
+    /// two outputs at its gains. A mono voice sends its one channel to
+    /// both. A mono output gets their mean. Looped voices wrap. The others
+    /// drop when they finish.
     fn fill(&mut self, out: &mut [f32], channels: usize) {
         out.fill(0.);
         for v in &mut self.voices {
@@ -297,13 +298,13 @@ impl Sound {
     }
 }
 
-/// Left and right gain of a sound `pan` across the view (-1 its left edge,
-/// 1 its right) and `distance` from the listener, heard to `reach` (the
-/// event's MaxAttenuation; 0 for a sound without position, which stays
-/// centred and whole). Balance, not equal power, so a centred sound keeps
-/// the level it always had. The game's attenuation curves are in its
-/// banks' type 14 objects, which are not read: the square of the share of
-/// the reach left is an estimate.
+/// Left and right gain for a sound at `pan` across the view (-1 at its
+/// left edge, 1 at its right) and `distance` from the listener. `reach`
+/// is the event's MaxAttenuation. A reach of 0 means the sound has no
+/// position. It stays centred and whole. This uses balance, not equal
+/// power. A centred sound keeps the level it always had. The game keeps
+/// its attenuation curves in its banks' type 14 objects. This code does
+/// not read them. The square of the share of the reach left is an estimate.
 fn gain(pan: f32, distance: f32, reach: f32) -> [f32; 2] {
     if reach <= 0. {
         return [1.; 2];
@@ -486,13 +487,13 @@ impl Editor {
         }
     }
 
-    /// A frame of playback's sound, after the tick advanced the playhead
-    /// from `before` (source and time) and crossed the clips `crossed`.
-    /// Stops what clips started when the playhead had moved since the last
-    /// frame other than by playing (a rewind, a scrub, another source) or
-    /// playback stopped or went quiet; starts the crossed clips, and the
-    /// looping ones behind `before` when sound starts afresh; places every
-    /// clip's sound from where it is now.
+    /// Runs one frame of playback sound. The tick has moved the playhead
+    /// from `before` (source and time) and crossed the clips in `crossed`.
+    /// It stops clip sounds when the playhead moved by more than playing
+    /// (a rewind, a scrub, another source), or when playback stopped or
+    /// went quiet. It starts the crossed clips. When sound starts afresh
+    /// it also starts the looping clips behind `before`. It then places
+    /// every clip's sound from where it is now.
     pub(crate) fn model_sound_frame(&mut self, before: (Source, f32), crossed: Vec<(Id, Clip)>) {
         let Some(m) = &mut self.model else {
             self.model_sound.stop_clips();

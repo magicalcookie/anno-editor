@@ -426,9 +426,9 @@ impl Preset {
     }
 
     /// The cloud cube toward `at` as psSkyBox lays it over the sky, before
-    /// its fade toward the horizon: ComputeCloudBoxColor through the day's
-    /// turn, darkened by night, lit through the front and at rims around
-    /// the sun, cut by the cloud density, with the stars behind thin cloud
+    /// its fade toward the horizon. ComputeCloudBoxColor through the day's
+    /// turn. Darkened by night. Lit through the front and at rims around
+    /// the sun. Cut by the cloud density. The stars sit behind thin cloud
     /// by night. Only `at`'s direction matters.
     fn cloud_layer(&self, clouds: &Cube, sky: &Scattering, at: Rgb) -> [f32; 4] {
         let day = sky.day;
@@ -496,14 +496,14 @@ fn sky_turn_night(v: Rgb, t: f32) -> Rgb {
 /// (SKY_SCATTERING_OPTIMIZATION_FACTOR: camera height times 0.0008), and
 /// cScatteringRelativeCameraHeight and CameraHeightFactor from the
 /// camera's height over its far plane.
-/// The baked map, which lights the island, takes a camera 100 m up with a
-/// 2 km far plane; `pass` draws the seen sky from the camera's own height
+/// The baked map lights the island. It takes a camera 100 m up with a
+/// 2 km far plane. `pass` draws the seen sky from the camera's own height
 /// against the same far plane. TODO: the far plane the haze runs to is not
 /// traced. Cameras default to a FarClip of 1000 (Anno1800.exe 0x140b50f84,
-/// 0x141c6d1f0), but with the presets' haze start and intensity that
-/// hazes Moderate 01 warm at dusk two thirds over at the top zoom's look
-/// point, which the game does not show; what the game camera sets at
-/// runtime, or how the engine scales ScatteringStart, is still to find.
+/// 0x141c6d1f0). With the presets' haze start and intensity that hazes
+/// Moderate 01 warm at dusk, two thirds over at the top zoom's look point.
+/// The game does not show that. What the game camera sets at runtime, or
+/// how the engine scales ScatteringStart, is still to find.
 const CAMERA_HEIGHT: f32 = 100.;
 const CAMERA_FAR: f32 = 2000.;
 

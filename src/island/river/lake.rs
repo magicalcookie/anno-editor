@@ -1,6 +1,6 @@
-// Owns a lake's basin: its shore filed for inside and nearest-edge lookups,
-// carving the basin and banks, the region an outline edit can change, and
-// filling the basin an edit moved away from.
+// Owns a lake's basin. It files the shore for inside and nearest-edge
+// lookups. It carves the basin and banks. It works out what region an
+// outline edit can change. It fills the basin an edit moved away from.
 use super::{Lattice, Sample, mark, segment_distance, steps};
 use anno_formats::a7m::{
     grids::{Grids, Kind},
@@ -274,17 +274,18 @@ impl Region {
     }
 }
 
-/// What an edit changed of a lake's outline: the shore edges of curve
-/// segments not stored as they are now, on the old shore and the new, and
-/// the region that can change with them.
+/// What an edit changed in a lake's outline. It holds the changed shore
+/// edges on the old shore and the new one. Those edges come from curve
+/// segments the other curve does not store as they now stand. It also
+/// holds the region that can change with them.
 ///
-/// Segments both curves hold between the same two points are sampled
-/// identically, so the shores share those edges exactly. Where shores
-/// differ, the old and new changed edges together close loops; a point
-/// outside every loop's box is inside both shores or neither, and a point
-/// more than `BANK_MAX` from every changed edge measures the same nearest
-/// edge on both (or none that the carve reads). So past the boxes padded
-/// by `BANK_MAX` the basin a whole carve makes is the one already there.
+/// Both curves sample a shared segment the same way. The shores share
+/// those edges exactly. Where shores differ, the old and new changed edges
+/// close loops together. A point outside every loop's box sits inside both
+/// shores or neither. A point more than `BANK_MAX` from every changed edge
+/// measures the same nearest edge on both shores. It may measure none that
+/// the carve reads. Past the boxes padded by `BANK_MAX`, a whole carve
+/// therefore makes the basin already there.
 pub(super) struct Edit {
     pub old: Bits,
     pub new: Bits,
@@ -406,13 +407,13 @@ pub(super) fn carve(field: &mut Heightfield, shore: &Shore, level: f32, region: 
     });
 }
 
-/// Fills what an edit moved the lake away from, so a shrunk or moved lake
-/// leaves no empty basin behind: ground inside `old` but not `new`, and
-/// the old banks cut past changed edges, rises (never falls) to the ground
-/// just past where the old carve stopped cutting, along each changed
-/// edge's outward normal. The ground from before the first carve is kept
-/// nowhere; this is the best guess level ground allows. Carve the new
-/// shore after.
+/// Fills what an edit moved the lake away from. A shrunk or moved lake
+/// then leaves no empty basin behind. Ground inside `old` but not `new`
+/// rises to the ground just past where the old carve stopped cutting. So
+/// do the old banks past changed edges. The fill never lowers ground. It
+/// reads the target along each changed edge's outward normal. Nothing
+/// keeps the ground from before the first carve. This is the best guess
+/// level ground allows. Carve the new shore after this.
 pub(super) fn fill(field: &mut Heightfield, old: &Shore, level: f32, new: &Shore, edit: &Edit) {
     let n = old.poly.len();
     let changed: Vec<usize> = (0..n).filter(|&k| edit.old.get(k)).collect();

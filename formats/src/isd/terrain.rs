@@ -1,10 +1,10 @@
 // An island's `Terrain` as typed 16 m chunks: native heights, `Flags` and
-// paint layers, read in place from an `isd::Doc` and checked against the
-// rules every shipped island keeps. Edits go through two owned forms, the
-// heights as one grid of 1 m corners and the paint as per-chunk layers, and
-// each writes back only what it changed plus what the game derives from it.
-// Also owns the ground texture registry (`groundtextures.xml`), where a
-// paint layer's draw rank comes from.
+// paint layers. Reads in place from an `isd::Doc`. Checks against the
+// rules every shipped island keeps. Edits go through two owned forms: the
+// heights as one grid of 1 m corners, the paint as per-chunk layers. Each
+// writes back only what it changed, plus what the game derives from it.
+// Also owns the ground texture registry (`groundtextures.xml`). A paint
+// layer's draw rank comes from it.
 // Engine addresses here are Anno5.exe build 11514956 (Steam).
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -31,7 +31,7 @@ impl Layout {
         resolution: -1,
         side: 0,
     };
-    // A sample a metre: the form a chunk a sculpt creates takes.
+    // A sample a metre: the form a sculpt-created chunk takes.
     const METRE: Layout = Layout {
         resolution: 4,
         side: Terrain::CHUNK as u8 + 1,
@@ -79,10 +79,10 @@ const SAMPLE: usize = size_of::<f32>();
 // corners as they are and a created chunk takes that form.
 const _: () = assert!(Layout::METRE.side as usize == Terrain::PLANE_SIDE);
 
-// `Flags` bit 0: on most chunks, "has heights, all above `ABOVE` metres";
-// 1,290 shipped chunks disagree, so a write flips it only when that
-// predicate changes. A chunk a sculpt creates takes `CREATED_FLAGS` and
-// the bit by the predicate, as shipped chunks with heights hold them.
+// `Flags` bit 0: on most chunks, "has heights, all above `ABOVE` metres".
+// 1,290 shipped chunks disagree. A write flips it only when that
+// predicate changes. A sculpt-created chunk takes `CREATED_FLAGS`. It
+// takes the bit by the predicate, as shipped chunks with heights do.
 const FLAG_ABOVE: u32 = 1;
 const ABOVE: f32 = 0.25;
 const CREATED_FLAGS: u32 = 0x20000;
@@ -144,9 +144,9 @@ impl Terrain<'_> {
     pub const PLANE_SIDE: usize = Terrain::CHUNK + 1;
     /// Bytes in one paint layer's coverage plane.
     pub const PLANE: usize = Terrain::PLANE_SIDE * Terrain::PLANE_SIDE;
-    /// Most paint layers one chunk holds: the most any shipped chunk has. The
-    /// shader's own 24 is a commented-out default (terrain.fx:8-9), so this
-    /// is a content limit, not an engine one.
+    /// Most paint layers one chunk holds: the most any shipped chunk has.
+    /// The shader's own 24 is a commented-out default (terrain.fx:8-9).
+    /// This is a content limit, not an engine one.
     pub const MAX_LAYERS: usize = 24;
 }
 
@@ -471,10 +471,10 @@ impl Corners {
     }
 
     /// Moves corner (x, z) to `height` metres. A corner in empty ocean
-    /// gives every chunk around it heights; the write puts their other
-    /// corners at the sculpt's seabed unless a neighbour holds them, and
-    /// makes their records. A corner a chunk already holds changes in that
-    /// chunk only.
+    /// gives every chunk around it heights. The write puts their other
+    /// corners at the sculpt's seabed unless a neighbour holds them. It
+    /// makes their records. A corner a chunk already holds changes in
+    /// that chunk only.
     pub fn set(&mut self, x: usize, z: usize, height: f32) {
         assert!(x < self.width && z < self.height, "corner {x},{z}");
         let i = z * self.width + x;
@@ -749,9 +749,9 @@ fn in_chunks(doc: &Doc, name: &str) -> Option<NodeId> {
 }
 
 /// An island's paint in 2070's own form, owned, to change chunk by chunk
-/// with [`set`](Self::set): per chunk an ascending list of layer ids and a
-/// 17×17 coverage plane for each. Chunks
-/// and planes are laid out as in [`Terrain`].
+/// with [`set`](Self::set). Per chunk: an ascending list of layer ids and
+/// a 17×17 coverage plane for each. Chunks and planes lay out as in
+/// [`Terrain`].
 pub struct Layers {
     width: u32,
     height: u32,

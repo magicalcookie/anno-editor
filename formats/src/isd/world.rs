@@ -1,8 +1,8 @@
-// A world's (`.www`) island list: which island files it places, where and
-// how turned, read in place from an `isd::Doc`, and rewritten as a new list
-// on the same world; also its size and ark slots (start points). Everything
-// else the world holds (areas, light profiles, player setup) stays as it
-// was.
+// A world's (`.www`) island list. Reads which island files it places,
+// where, and how turned, in place from an `isd::Doc`. Rewrites the list
+// on the same world. Also owns the world's size and ark slots (start
+// points). Everything else stays as it was: areas, light profiles, and
+// player setup.
 //
 // Every shipped world (all 57, 2026-11-19 census) lists its islands in
 // `WorldConfig/Islands` as `<k>` key and `<v>` value pairs, each value
@@ -130,15 +130,15 @@ pub fn write(doc: &mut Doc, islands: &[Placed]) -> Result<()> {
     Ok(())
 }
 
-/// Rewrites `doc`'s island list to place `islands`, each with the entry it
-/// came from: `Some(n)`, entry n of the list as read, keeps that entry's key
-/// and everything the list doesn't name, losing its `OWN_CHILDREN` and
-/// `MissionID` only where its file changes, as [`write`]; `None` is a new
-/// entry, a copy of the document's last one keyed after the largest key,
-/// with those cleared. Entries no one names go. Unlike
-/// [`write`], which goes by position, a removal in the middle leaves every
-/// later entry's carried children with its island. Kept entries come in
-/// their order, before every new one.
+/// Rewrites `doc`'s island list to place `islands`. Each island names
+/// the entry it came from. `Some(n)` keeps entry n's key and everything
+/// the list doesn't name. It loses `OWN_CHILDREN` and `MissionID` only
+/// where its file changes, as in [`write`]. `None` adds a new entry. It
+/// copies the document's last entry, takes a key after the largest key,
+/// and clears those fields. Entries no one names go. [`write`] goes by
+/// position instead. Here a removal in the middle keeps each later
+/// entry's carried children with its island. Kept entries come first, in
+/// their order. New entries follow.
 pub fn write_by_source(doc: &mut Doc, islands: &[(Option<usize>, Placed)]) -> Result<()> {
     islands.iter().try_for_each(|(_, p)| check(p))?;
     let had = entries(doc)?;

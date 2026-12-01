@@ -1,12 +1,13 @@
-// Decodes what an audio asset plays and writes each clip to a 16-bit .wav,
-// to check the Wwise decode by ear or by its numbers: prints the event's
-// tree, then per clip its length and peak and RMS level.
+// Decodes what an audio asset plays. It writes each clip to a 16-bit
+// .wav. Use it to check the Wwise decode by ear or by its numbers. It
+// prints the event's tree first. Then it prints each clip's length, peak
+// and RMS level.
 //
 //   cargo run -p anno-formats --release --example audio_dump -- [<guid>] [<out dir>]
 //
 // The default is 51235 (`evt_fba_resident_sweeping`, the broom a resident
-// sweeps with in a sequence), written to anno-audio/ in the system's temp
-// folder.
+// sweeps with in a sequence). It writes to anno-audio/
+// in the system's temp folder.
 
 use std::io::Write;
 

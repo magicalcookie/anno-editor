@@ -1,7 +1,8 @@
-// The Project workspace's Models pane: every model the project carries
-// (ported from the other game, or added from disk) and every model its
-// dependencies provide, with which project islands use them. Adding,
-// removing and placing them; the Library's "This mod" tab lists the same.
+// Owns the Project workspace's Models pane. It lists every model the
+// project carries. A model can come from the other game by port, or from
+// disk. It lists every model the dependencies provide too. Each entry
+// says which project islands use it. The pane adds, removes and places
+// models. The Library's "This mod" tab lists the same models.
 use super::Project;
 use crate::editor::{Editor, Workspace};
 use crate::island::{catalog, port};
@@ -13,11 +14,11 @@ use gpui_editor_kit::{
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// A Models card: its entry, its picture once rendered, and whether its
-/// file is missing.
+/// One Models card. It holds the entry, its picture once rendered, and a
+/// flag for a missing file.
 type Card = (Entry, Option<Arc<RenderImage>>, bool);
 
-/// Which models the pane shows.
+/// Names the source group the pane shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Filter {
     #[default]
@@ -26,12 +27,12 @@ pub enum Filter {
     Dependencies,
 }
 
-/// Where a listed model comes from.
+/// Names the source a listed model comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
     Ported,
     Custom,
-    /// A game model the mod replaces: edited in the Model workspace.
+    /// A game model the mod replaces. The Model workspace edits it.
     Edited,
     /// A dependency's name.
     Mod(String),
@@ -63,28 +64,29 @@ pub struct Entry {
     pub source: Source,
 }
 
-/// Model files (cfg, prp) staged in the project.
+/// Lists the model files staged in the project. Each model's cfg and
+/// prp files count, with the files they name.
 pub fn project_cfg_files(project: &Project) -> Vec<String> {
     project.models().into_iter().flat_map(|m| m.files).collect()
 }
 
-/// The model's name: its file name without extension.
+/// Gives a model's name. It is the cfg's file name without its
+/// extension.
 pub fn model_name(cfg: &str) -> &str {
     let name = cfg.rsplit('/').next().unwrap_or(cfg);
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 
 impl Editor {
-    /// The two ways to get a model, side by side with what each needs said
-    /// under it, and where models from other mods come from. Shared by the
-    /// Models page and the Library's This mod tab, so the one empty state
-    /// reads the same in both.
+    /// Renders the two ways to get a model, side by side. Each way carries
+    /// the note it needs under it. A line below says where models from
+    /// other mods come from. The Models page and the Library's This mod
+    /// tab share this block. Their empty states then read the same.
     pub(crate) fn model_ways(&self, in_library: bool, cx: &mut Context<Self>) -> Div {
-        // Two equal framed tiles, side by side: as bare buttons over
-        // captions of different widths they sat 440 px apart and read as
-        // two unrelated buttons, not one choice. The whole tile answers the
-        // pointer and the click: a frame that ignored them read as
-        // decoration around a button.
+        // Use two equal framed tiles, side by side. Bare buttons over
+        // captions of unlike widths sat 440 px apart. They read as two
+        // stray buttons, not one choice. The whole tile takes the pointer
+        // and the click. A frame that ignored both read as decoration.
         let choice = |id: &'static str,
                       button: Stateful<Div>,
                       caption: &str,
@@ -106,20 +108,20 @@ impl Editor {
                 .child(button)
                 .child(hint(caption.to_owned()).text_center())
         };
-        // "From disk": beside Browse game models, a bare "Add model" could
-        // mean adding one of the game's.
+        // Say "from disk" in the label. Beside Browse game models, a bare
+        // "Add model" could mean a game model.
         let add = action("Add model from disk…", Tone::Primary)
             .tooltip(Tooltip::text("Add model", "", self.module.text().add_model))
-            // Its own click only: inside a tile that takes clicks too, the
-            // picker would open twice.
+            // Stop the click here. The tile around the button takes
+            // clicks too, so the picker would open twice.
             .on_click(cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
                 this.add_model(cx)
             }));
-        // The game's own models, where they can be previewed and placed:
-        // Assets on its Models type. Routed through the Islands list (props
-        // come from a region) it read as a detour for someone on a Models
-        // page, and its label changed with whether an island was open.
+        // Send the user to the game's own models in Assets, on its Models
+        // type. Previews and placing live there. A route through the
+        // Islands list read as a detour from a Models page. Props there
+        // come from a region. Its label also changed with the open island.
         let browse = action("Browse game models →", Tone::Secondary).on_click(cx.listener(
             |this, _, _, cx| {
                 cx.stop_propagation();
@@ -143,10 +145,11 @@ impl Editor {
             }))
         };
         if in_library {
-            // In a dock one card row deep: the button alone (the formats on
-            // its tooltip), and where else models come from on one line.
-            // Not the game's props: the Props tab sits beside This mod, and
-            // the Place strip above already names it.
+            // The Library dock is one card row deep. Show the button
+            // alone here. Its tooltip names the formats. One line below
+            // says where else models come from. Skip the game's props. The
+            // Props tab sits beside This mod, and the Place strip above
+            // names it already.
             return div()
                 .flex()
                 .flex_col()
@@ -183,7 +186,7 @@ impl Editor {
                         |this, cx| this.browse_game_models(cx),
                     )),
             )
-            // The tab's name as the link, in the sentence.
+            // Use the tab's own name as the link text, inside the sentence.
             .child(
                 div()
                     .pt_2()
@@ -194,17 +197,20 @@ impl Editor {
             )
     }
 
-    /// Project models, then each dependency's, in dependency order.
+    /// Lists the project's models first. Each dependency's models follow,
+    /// in dependency order.
     pub fn model_entries(&self) -> Vec<Entry> {
         let mut out: Vec<Entry> = self
             .project
             .models()
             .into_iter()
-            // The source first: it reads the cfg's path before it moves.
+            // Work out the source first. It reads the cfg path before the
+            // path moves into the entry.
             .map(|m| Entry {
                 source: match m.kind {
                     port::ModelKind::Ported => Source::Ported,
-                    // The game ships one at the path: the mod replaces it.
+                    // The game ships a model at this path. The mod's copy
+                    // replaces it.
                     port::ModelKind::Custom
                         if (self.install.as_ref()).is_some_and(|i| i.file(&m.cfg).is_some()) =>
                     {
@@ -235,8 +241,8 @@ impl Editor {
         out
     }
 
-    /// Scans the project's islands for the models they place, off the UI
-    /// thread, once per change to the project.
+    /// Starts a scan of the project's islands for the models they place.
+    /// The scan runs off the UI thread. It runs once per project change.
     fn ensure_usage(&mut self, cx: &mut Context<Self>) {
         if self.project_ui.usage.is_some() || self.project_ui.usage_loading {
             return;
@@ -279,8 +285,8 @@ impl Editor {
         .detach();
     }
 
-    /// Project islands placing `cfg`, as saved, plus the open island's
-    /// unsaved state.
+    /// Lists the project islands that place `cfg`. Saved islands read as
+    /// saved. The open island counts in its unsaved state.
     fn used_by(&self, cfg: &str) -> Vec<String> {
         let mut out: Vec<String> = (self.project_ui.usage.as_ref())
             .and_then(|u| u.get(cfg).cloned())
@@ -295,7 +301,7 @@ impl Editor {
         out
     }
 
-    /// Models → Add model…
+    /// Runs Models → Add model. It asks for a file, then imports it.
     pub fn add_model(&mut self, cx: &mut Context<Self>) {
         self.pick_path(
             "Add a model (.cfg, .prp, or a .rdm with its textures beside it)",
@@ -362,7 +368,7 @@ impl Editor {
         ));
     }
 
-    /// Arms the open island's Place tool with `cfg`.
+    /// Puts `cfg` on the open island's Place tool.
     fn place_model(&mut self, cfg: &str) {
         let Some(island) = &mut self.island else {
             return self.message("Open an island to place models on", true);
@@ -385,7 +391,8 @@ impl Editor {
         self.start_thumbs();
         let all = self.model_entries();
         let filter = self.project_ui.model_filter;
-        // As typed, as the Library's search filters: by shown name or path.
+        // Filter as the user types. Match the shown name or the path, as
+        // the Library search does.
         let query = match &self.project_ui.editing {
             Some(e) if e.field == super::overview::Field::ModelSearch => e.text.clone(),
             _ => self.project_ui.model_query.clone(),
@@ -395,7 +402,8 @@ impl Editor {
         let (own, deps) = all
             .iter()
             .partition::<Vec<&Entry>, _>(|e| !matches!(e.source, Source::Mod(_)));
-        // Without dependency models "All" is "This mod": shown as it.
+        // With no dependency models, "All" means "This mod". Show it under
+        // that name.
         let filter = if deps.is_empty() && filter == Filter::All {
             Filter::Project
         } else {
@@ -408,9 +416,10 @@ impl Editor {
                 Filter::Project => !matches!(e.source, Source::Mod(_)),
                 Filter::Dependencies => matches!(e.source, Source::Mod(_)),
             })
-            // This mod's models no project island places, the ones safe to
-            // remove: a check beside the search, as the Library's "Only on
-            // this island", not a third source segment.
+            // The unused filter keeps this mod's models that no project
+            // island places. Those are safe to remove. It sits as a check
+            // beside the search. The Library's "Only on this island" works
+            // the same way. A third source segment would mix two axes.
             .filter(|e| {
                 !self.project_ui.models_unused_only
                     || !matches!(e.source, Source::Mod(_))
@@ -426,8 +435,9 @@ impl Editor {
             })
             .cloned()
             .collect();
-        // By the shown name, this mod's before its dependencies': in file
-        // order "Factory, Wall lamp, Pebbles, Bush" read as no order at all.
+        // Sort by shown name. This mod's models come before its
+        // dependencies'. File order gave "Factory, Wall lamp, Pebbles,
+        // Bush". That read as no order at all.
         let mut shown = shown;
         shown.sort_by_cached_key(|e| {
             (
@@ -440,25 +450,25 @@ impl Editor {
         }
         self.poll_thumbs(cx);
 
-        // Unused: removing an import meant opening each card to see its
-        // islands. From dependencies only once a dependency brings any: "0"
-        // sat as live as "This mod 25".
+        // Count this mod's unused models here. The count drives the
+        // unused check below. Before it, a removal meant opening each
+        // card to see its islands.
         let unused = own
             .iter()
             .filter(|e| self.project_ui.usage.is_some() && self.used_by(&e.cfg).is_empty())
             .count();
         let all_unused = unused == own.len() && !own.is_empty();
-        // Filters on the left, actions on the right, as Assets and the
-        // Library lay them out: a status sentence between the button and
-        // the search read as the search's label.
+        // Put filters on the left and actions on the right. Assets and
+        // the Library use the same layout. A status sentence between the
+        // button and the search read as the search's label.
         let toolbar = div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap_2()
             .py_1()
-            // The Library's search for the same models: finding one meant
-            // scanning every tile.
+            // Give these models the Library's search. Without it, a find
+            // meant scanning every tile.
             .child(self.detail_field(
                 super::overview::Field::ModelSearch,
                 &self.project_ui.model_query.clone(),
@@ -466,8 +476,9 @@ impl Editor {
                 cx,
             ))
             .child({
-                // "All" only beside dependencies: without them it was a
-                // second "This mod" with the same count.
+                // Show "All" only beside dependency models. Without them
+                // it duplicated "This mod" at the same count. A lone "From
+                // dependencies 0" also sat as live as "This mod 25".
                 let mut options: Vec<(Filter, SharedString)> = Vec::new();
                 if !deps.is_empty() {
                     options.push((Filter::All, format!("All {}", all.len()).into()));
@@ -479,15 +490,16 @@ impl Editor {
                         format!("From dependencies {}", deps.len()).into(),
                     ));
                 }
-                // One segment says nothing; the source shows on the tiles.
+                // A single segment says nothing. Hide it. The tiles show
+                // the source.
                 let sources = (options.len() > 1).then(|| {
                     segmented("model-filter", options, &filter, cx, |this, f, _, _| {
                         this.project_ui.model_filter = f
                     })
                 });
                 let on = self.project_ui.models_unused_only;
-                // All of them unused, the heading's line says so and a
-                // filter would change nothing.
+                // When all models are unused, the heading line says so.
+                // The filter would change nothing then. Hide it.
                 div().flex().items_center().gap_2().children(sources).when(
                     (unused > 0 && !all_unused) || on,
                     |d| {
@@ -504,8 +516,8 @@ impl Editor {
                 )
             })
             .child(div().flex_1())
-            // The game's own models stay a click away once the mod has
-            // some: the empty state's link went with it.
+            // Keep the game's models one click away after the mod gains
+            // models. The empty state's link goes away at that point.
             .child(
                 div()
                     .id("models-browse-game")
@@ -520,8 +532,8 @@ impl Editor {
                     })),
             )
             .child(
-                // The page's one action, filled: beside a link it read
-                // quieter than the link.
+                // Fill the page's one main action. In outline, beside a
+                // link, it read quieter than the link.
                 action("Add model from disk…", Tone::Primary)
                     .tooltip(Tooltip::text(
                         "Add model",
@@ -547,8 +559,9 @@ impl Editor {
         } else {
             let thumb = catalog::THUMB as f32;
             let selected = self.project_ui.model.clone();
-            // The source badge only where sources differ: on a page of 25
-            // ported models, 25 lavender pills outweighed the models.
+            // Show the source badge only where sources differ. On a page
+            // of 25 ported models, 25 lavender pills outweighed the
+            // models.
             let mixed = shown.windows(2).any(|w| w[0].source != w[1].source);
             let cards: Arc<Vec<Card>> = Arc::new(
                 shown
@@ -578,8 +591,9 @@ impl Editor {
                         ("project-model", n),
                         image.clone(),
                         thumb,
-                        // The Library's names: "Tree dead jungle 02", not the
-                        // file name broken mid-word across two lines.
+                        // Use the Library's display names. "Tree dead
+                        // jungle 02" reads better than a file name split
+                        // mid-word over two lines.
                         crate::island::pretty(words, model_name(&entry.cfg)),
                         &card_query,
                         if *missing { "No preview" } else { "…" },
@@ -609,12 +623,12 @@ impl Editor {
             )
         };
 
-        // A mod with no models at all: one card in the Overview's column,
-        // titled as the tab, with the two ways to get one.
+        // A mod with no models gets one card in the Overview column. It
+        // carries the tab's title and the two ways to get a model.
         if all.is_empty() {
-            // Unframed, a fixed step under the page's heading: centred in
-            // the page it floated far from its title and read as a second
-            // screen; in a card pinned top left it left the page blank.
+            // Keep the empty state unframed, a fixed step under the
+            // heading. Centred in the page, it floated far from its title.
+            // In a top-left card, it left the page blank.
             let body = div().w_full().pt(px(96.)).flex().justify_center().child(
                 widgets::empty_state_icon(
                     gpui_editor_kit::icon::Icon::CUBE,
@@ -624,9 +638,10 @@ impl Editor {
                 .child(self.model_ways(false, cx)),
             );
             let page = super::overview::page(window).child(
-                // The heading where the Overview's starts, so switching tabs
-                // does not move it; the card spans the column with its
-                // contents centred, as the Overview's banner spans it.
+                // Start the heading where the Overview's starts. Tab
+                // switches then keep it in place. The card spans the
+                // column and centres its contents. The Overview banner
+                // does the same.
                 super::overview::page_column(window)
                     .child(super::overview::page_header(
                         "Models",
@@ -641,9 +656,9 @@ impl Editor {
                 .into_any_element();
         }
         let detail = self.model_detail(&all, window, cx);
-        // In the Overview's column under the same heading, as the empty
-        // page is: full-bleed from the pane's edge, switching tabs moved the
-        // content's left edge from 230 px to 10 and back.
+        // Keep the page in the Overview column, under the same heading as
+        // the empty page. A full-bleed layout moved the left edge from
+        // 230 px to 10 px on each tab switch.
         div()
             .size_full()
             .flex()
@@ -654,14 +669,16 @@ impl Editor {
                     super::overview::page_column(window)
                         .h_full()
                         .min_h_0()
-                        // Counted, as the Overview's "Islands · 1".
+                        // Count the models in the title. The Overview's
+                        // "Islands · 1" does the same.
                         .child(super::overview::page_header(
                             format!("Models · {}", all.len()),
                             "Models this mod ships, and those from the mods it depends on.",
                         ))
-                        // Usage as a fact under the heading, and the verbs
-                        // the selected model offers: the page read as a
-                        // gallery with nothing to do until a click.
+                        // State usage as a fact under the heading. Name
+                        // the actions a selected model offers. Without
+                        // this line, the page read as a gallery with
+                        // nothing to do before a click.
                         .when(self.project_ui.model.is_none() || all_unused, |d| {
                             d.child(
                                 hint(if all_unused {
@@ -673,8 +690,9 @@ impl Editor {
                             )
                         })
                         .child(toolbar)
-                        // Out by the grid's own inset and the cards' padding,
-                        // so the tiles line up with the heading and toolbar.
+                        // Pull the grid out by its own inset and the
+                        // cards' padding. The tiles then line up with the
+                        // heading and the toolbar.
                         .child(div().flex_1().min_h_0().relative().mx(px(-8.)).child(body))
                         .children(detail),
                 ),

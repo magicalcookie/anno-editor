@@ -1,7 +1,7 @@
-// Owns how a 1800 project reaches the game: its mod loader's packaging, its
-// maps, and Test in game's maps. 1800's map types are an engine enum, so a
-// mod can't add one: layouts and test maps are copies of shipped map
-// templates, and the shipped map assets are redirected to them.
+// Owns how a 1800 project reaches the game. It covers the mod loader's
+// packaging, its maps, and Test in game's maps. 1800's map types form an
+// engine enum. A mod cannot add one. Layouts and test maps therefore copy
+// shipped map templates. The shipped map assets point at those copies.
 
 use anno_core::fertility;
 use anno_core::map::{
@@ -375,11 +375,11 @@ impl Maps for Redirect {
         map.emptied(name, &setups)
     }
 
-    /// The `MapTemplate` assets of the map's region and the variant's
-    /// setup, pool maps first. The variant's base sea fixes its world size
-    /// and the region's look, and its slot classes were made for its
-    /// island size, so a map of another size or region isn't offered;
-    /// `register` would redirect any GUID listed.
+    /// The `MapTemplate` assets for the map's region and the variant's
+    /// setup. Pool maps come first. The variant's base sea fixes its world
+    /// size and the region's look. Its makers chose its slot classes for
+    /// its island size. A map of another size or region does not fit, so
+    /// this list omits it. `register` redirects any GUID listed here.
     fn plays_as(&self, assets: &Assets, map: &Map, variant: &Variant) -> Vec<PlaysAs> {
         let setup = variant.setup;
         // An asset that leaves a size out takes the template's, Small:
@@ -415,9 +415,9 @@ impl Maps for Redirect {
         out.into_iter().map(|(_, p)| p).collect()
     }
 
-    /// Each redirected map asset's templates point at its copy, a test
-    /// map's or a layout variant's, and with an Old World test map the
-    /// Archipelago type shows our label.
+    /// Points each redirected map asset's templates at its copy. The copy
+    /// is a test map's or a layout variant's. With an Old World test map,
+    /// the Archipelago type shows our label.
     fn register(&self, layouts: &[LayoutEntry], tests: &[MapEntry], test_guid: u32) -> String {
         let mut xml = String::new();
         // A map without the GUIDs it replaces redirects nothing; `plan`
@@ -558,9 +558,10 @@ impl Maps for Redirect {
     }
 }
 
-/// Writes `island` into slot `n`: its random slots get the assigned
-/// deposits (else the first the slot allows), checked against the slot
-/// assets, and a fixed fertility list replaces the generator's when set.
+/// Writes `island` into slot `n`. Its random slots get the assigned
+/// deposits. A slot with no assignment gets the first deposit it allows.
+/// This checks each choice against the slot assets. A fixed fertility list
+/// replaces the generator's list when the island sets one.
 fn fix(
     install: &Install,
     assets: &Assets,

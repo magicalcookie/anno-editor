@@ -1044,7 +1044,7 @@ pub(super) struct Arena {
 /// `cutout.y`: how the mesh bends to the terrain, which stretches it by
 /// the ground's slope, past what its UVs say: 0 never, 1 where the
 /// placement allows (`adapting`), 2 always (draped decals). Bent
-/// placements want every level.
+/// placements want levels finer (cull.wgsl `BEND_LEVELS`).
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct GpuTexels {
@@ -1889,6 +1889,39 @@ impl Placed {
         self.stale || !self.moved.is_empty()
     }
 
+    /// Each piece's first level mesh, for tests.
+    #[cfg(test)]
+    pub(super) fn pieces_meshes(&self) -> Vec<Arc<Mesh>> {
+        self.pieces.iter().map(|p| p.levels[0].0.clone()).collect()
+    }
+
+    /// An empty piece list to stage a new one in while this one draws
+    /// (`Assets::placed_next`): the same families and residency settings,
+    /// and versions on from this one's, so what keys on them sees it new.
+    pub(super) fn staged(&self) -> Self {
+        Self {
+            families: self.families.clone(),
+            residency: self.residency.fresh(),
+            version: self.version + 1,
+            ..Self::default()
+        }
+    }
+
+    /// Whether its arena and table are up, so it can draw in place of the
+    /// placements drawing now. Texels may still be streaming in. An empty
+    /// list, or one whose arena could not be made, draws nothing either
+    /// way, and takes the old one's place as soon as its table is up.
+    pub(super) fn drawable(&self) -> bool {
+        let arena = self.arena.is_some()
+            || self.pieces.is_empty()
+            || (self.arena_tried && self.upload.is_none());
+        arena
+            && self.buffers.is_some()
+            && !self.stale
+            && self.moved.is_empty()
+            && self.resident.iter().all(Option::is_some)
+    }
+
     /// Drops the GPU copies, for a new device.
     pub fn release(&mut self) {
         self.buffers = None;
@@ -1909,13 +1942,36 @@ impl Placed {
 
 impl Assets {
     /// Uploads piece meshes within the budget and placement changes since
-    /// the last frame.
+    /// the last frame, for the placements drawn and those staged beside
+    /// them (`Assets::placed_next`), which take their place once they can
+    /// draw.
     pub(super) fn sync_placed(&mut self, gpu: &Gpu, kit: &Kit, budget: &mut Budget) {
+        let mut placed = std::mem::take(&mut self.placed);
+        self.sync_one(&mut placed, gpu, kit, budget);
+        self.placed = placed;
+        let Some(mut next) = self.placed_next.take() else {
+            return;
+        };
+        self.sync_one(&mut next, gpu, kit, budget);
+        if next.drawable() {
+            // Past every version the old list reached while this staged:
+            // kept layers and culls key on it, and an equal one would take
+            // the old arena's for this one's.
+            next.version = next.version.max(self.placed.version) + 1;
+            // What only the old pieces used goes at the next sweep.
+            self.placed = *next;
+            self.collected = None;
+        } else {
+            self.placed_next = Some(next);
+        }
+    }
+
+    fn sync_one(&mut self, placed: &mut Placed, gpu: &Gpu, kit: &Kit, budget: &mut Budget) {
         // Pieces keep no geometry of their own: the arena holds it once
         // and draws them all, so making their meshes is cheap.
         let span = crate::profile::span("gpu sync: placed meshes");
-        for p in 0..self.placed.pieces.len() {
-            if self.placed.resident[p].is_some() {
+        for p in 0..placed.pieces.len() {
+            if placed.resident[p].is_some() {
                 continue;
             }
             // Pieces upload no bytes, but creating 542 models'
@@ -1923,27 +1979,27 @@ impl Assets {
             if budget.spent() {
                 break;
             }
-            let meshes: Vec<Arc<Mesh>> = (self.placed.pieces[p].levels.iter())
+            let meshes: Vec<Arc<Mesh>> = (placed.pieces[p].levels.iter())
                 .map(|(m, _)| m.clone())
                 .collect();
             let resident = (meshes.iter())
                 .map(|mesh| self.mesh_with(gpu, kit, mesh, budget, false))
                 .collect();
-            self.placed.resident[p] = Some(resident);
+            placed.resident[p] = Some(resident);
             budget.charge(0);
-            self.placed.unstreamed.push(p as u32);
-            self.placed.table_dirty = true;
-            self.placed.version += 1;
+            placed.unstreamed.push(p as u32);
+            placed.table_dirty = true;
+            placed.version += 1;
         }
         drop(span);
         // Then their texels, within the budget.
         let span = crate::profile::span("gpu sync: placed texels");
-        let mut unstreamed = std::mem::take(&mut self.placed.unstreamed);
+        let mut unstreamed = std::mem::take(&mut placed.unstreamed);
         unstreamed.retain(|&p| {
             if budget.spent() {
                 return true;
             }
-            let levels = self.placed.resident[p as usize].clone().unwrap_or_default();
+            let levels = placed.resident[p as usize].clone().unwrap_or_default();
             // Every level streams, even after one is unfinished.
             let mut done = true;
             for r in &levels {
@@ -1951,13 +2007,12 @@ impl Assets {
             }
             if done {
                 // Shadows and impostors follow the finished texels.
-                self.placed.version += 1;
+                placed.version += 1;
             }
             !done
         });
-        self.placed.unstreamed = unstreamed;
+        placed.unstreamed = unstreamed;
         drop(span);
-        let placed = &mut self.placed;
         if !placed.arena_tried
             && !placed.pieces.is_empty()
             && placed.resident.iter().all(Option::is_some)
@@ -3263,10 +3318,14 @@ impl Upload {
 }
 
 impl Arena {
-    /// Sets the seconds posed placements play at (placed.wgsl `pose_turn`).
-    pub fn set_clock(&self, gpu: &Gpu, seconds: f32) {
+    /// Sets the seconds posed placements play at (placed.wgsl `pose_turn`)
+    /// for the commands `encoder` records next: views draw at clocks of
+    /// their own (`super::write_in`).
+    pub fn set_clock(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, seconds: f32) {
         if let Some(at) = self.clock {
-            gpu.queue.write_buffer(
+            super::write_in(
+                &gpu.device,
+                encoder,
                 &self.buffers[4],
                 at,
                 bytemuck::bytes_of(&[seconds, 0., 0., 0.]),

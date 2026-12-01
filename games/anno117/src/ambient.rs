@@ -12,11 +12,11 @@ use anno_formats::{
 };
 use std::sync::Arc;
 
-/// The presets an island of `region` can pick: every preset in
-/// `ambientsettings/` but character portraits, UI scenes, benchmarks and
-/// tests, so any region's light, the DLC's interior and event variants and
-/// the generic ones are all on offer. Shipped islands use `amb_roman_01`,
-/// `amb_celtic_01`/`_03` and a few one-offs.
+/// Presets an island of `region` can pick.
+/// This is every preset in `ambientsettings/` except character portraits,
+/// UI scenes, benchmarks, and tests. It includes other regions' light, the
+/// DLC's interior and event variants, and the generic presets. Shipped
+/// islands use `amb_roman_01`, `amb_celtic_01`/`_03`, and a few one-offs.
 pub fn names(install: &Install, region: &str) -> Vec<String> {
     let mut out: Vec<String> = (install.search("config/engine/ambientsettings/", 2000))
         .into_iter()
@@ -32,8 +32,7 @@ pub fn names(install: &Install, region: &str) -> Vec<String> {
     out
 }
 
-/// The presets among `names` that have a file, with defaults for what each
-/// leaves out.
+/// Presets in `names` that have a file. Missing fields take defaults.
 pub fn ambients(install: &Install, names: &[&str]) -> Vec<(String, Ambient)> {
     let files = install.search("config/engine/ambientsettings/", 2000);
     // Presets share their night sky: one read of each cube.
@@ -81,7 +80,7 @@ fn read(
                 min: min_elevation,
                 max: elevation,
                 // The engine's default when a preset has none is not
-                // traced; every shipped preset sets it.
+                // traced. Every shipped preset sets it.
                 turn: number("CamYRotOffset2").unwrap_or(0.),
             },
             ground,

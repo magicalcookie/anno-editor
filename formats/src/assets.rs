@@ -1,5 +1,6 @@
-// Asset database: GUID -> name, template, graphics cfgs and icon, from the
-// game's `assets.xml` (plus English display names from `texts_english.xml`).
+// Asset database. It maps GUID to name, template, graphics cfgs, and
+// icon. Data comes from the game's `assets.xml`. English display names
+// come from `texts_english.xml`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -69,9 +70,10 @@ pub struct IslandSettings {
     pub kind: String,
 }
 
-/// Where one game keeps its assets and texts, and the element paths it
-/// spells each `Field` by; `Module::database` hands it to `Assets::load`.
-/// Plain data: 117 and 1800 differ here only in paths and names.
+/// Where one game keeps its assets and texts.
+/// It also gives the element path for each `Field`. `Module::database`
+/// hands it to `Assets::load`. This is plain data. 117 and 1800 differ
+/// here only in paths and names.
 #[derive(Debug)]
 pub struct Schema {
     /// The assets file, a virtual path.
@@ -314,14 +316,17 @@ impl Assets {
         })
     }
 
-    /// Buildings that can stand on `slot`, GUIDs ascending: those whose
-    /// `Slot/SlotType` is the slot's own or a replacement's (Random mine
-    /// slots become Iron, Coal...). `resource`, a replacement a test map
-    /// picks, narrows them to its type. Prefers what `AssociatedRegions`
-    /// puts in `region`, else takes every one: those tags are not where a
-    /// building stands. Every replacement of 1800's "random slot mining"
-    /// and the Gold Mine itself say `Moderate`, yet New World islands carry
-    /// that slot and mine gold on it.
+    /// Buildings that can stand on `slot`, GUIDs ascending.
+    /// A building fits when its `Slot/SlotType` is the slot's own type or a
+    /// replacement's type. Random mine slots become Iron, Coal, and so on.
+    /// `resource` narrows the list to one replacement type. A test map
+    /// picks that replacement.
+    /// This prefers buildings that `AssociatedRegions` puts in `region`.
+    /// If none fit, it takes every fitting building. Those region tags do
+    /// not say where a building can stand. Every replacement of 1800's
+    /// "random slot mining" says `Moderate`. The Gold Mine itself also
+    /// says `Moderate`. New World islands still carry that slot and mine
+    /// gold on it.
     pub fn slot_buildings(&self, slot: u32, region: &str, resource: Option<u32>) -> Vec<&Asset> {
         let in_region = |a: &Asset| {
             a.associated_regions
@@ -359,12 +364,14 @@ impl Assets {
         }
     }
 
-    /// The model `building` lays along the path of `work_area` (a slot's
-    /// work area, e.g. "slot mining workarea mountain") once it stands on
-    /// the slot: its `Slot/WorkArea` takes over the slot work area of the
-    /// same `SlotType` (mountain or cave), and that work area's
-    /// `AreaPathConfig` is the model. None for the other work area, and for
-    /// buildings that lay none (clay and cement mines).
+    /// Model `building` lays along the path of `work_area` after it stands
+    /// on the slot.
+    /// `work_area` is a slot work area, for example "slot mining workarea
+    /// mountain". The building's `Slot/WorkArea` takes over the slot work
+    /// area with the same `SlotType` (mountain or cave). That work area's
+    /// `AreaPathConfig` is the model. This returns none for the other work
+    /// area. It also returns none for buildings that lay no model, such as
+    /// clay and cement mines.
     pub fn building_work_area_path(&self, building: u32, work_area: u32) -> Option<&str> {
         let kind = |a: &Asset| {
             a.slot_type

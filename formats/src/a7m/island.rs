@@ -995,13 +995,13 @@ impl Island {
         })
     }
 
-    /// Lets the member trees go, keeping `reread`, which must give the
-    /// members this island was parsed from: an editor holds its island for
+    /// Lets the member trees go, keeping `reread`. `reread` must give the
+    /// members this island was parsed from. An editor holds its island for
     /// the session but reads the trees only when it saves. They were 70 MB
     /// on the continental island. Everything that reads the trees
-    /// (`gamedata`, `rd3d`, `info`, `encode`, the mesh and
-    /// page rebuilds, the material level sync) needs [`Island::unpark`]
-    /// first, usually on a clone.
+    /// (`gamedata`, `rd3d`, `info`, `encode`, the mesh and page rebuilds,
+    /// the material level sync) needs [`Island::unpark`] first, usually on
+    /// a clone.
     pub fn park(&mut self, reread: impl Fn() -> Result<Members> + Send + Sync + 'static) {
         self.trees = Trees::Parked(Reread(std::sync::Arc::new(reread)));
     }
@@ -1603,8 +1603,8 @@ pub fn distinct_ids(block: [u8; SLOTS]) -> [u8; SLOTS] {
 }
 
 /// Gives every id block six different ids. A repeated id's weight moves to
-/// its first slot (same material, same total) and the repeat becomes a
-/// spare id with zero weight. Returns how many blocks changed.
+/// its first slot (same material, same total). The repeat becomes a spare
+/// id with zero weight. Gives how many blocks changed.
 fn make_slots_distinct(ids: &mut Grid<u32>, alphas: &mut Grid<u32>) -> usize {
     let per = (alphas.width / ids.width.max(1)).max(1);
     let mut changed = 0;
@@ -1684,7 +1684,7 @@ fn downsample_materials(ids: &Grid<u32>, alphas: &Grid<u32>) -> (Grid<u32>, Grid
 
 impl Island {
     /// Recomputes levels 1..3 from the attached level 0 and makes rd3d's 1 m
-    /// arrays equal level 3. Returns all four levels for the DDS files, or
+    /// arrays equal level 3. Gives all four levels for the DDS files, or
     /// `None` without an attached level 0.
     pub fn sync_material_levels(&mut self) -> Option<[(Grid<u32>, Grid<u32>); 4]> {
         // Whatever painted or imported them, blocks leave with six

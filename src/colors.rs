@@ -1,7 +1,6 @@
 // The editor's own colors on top of the kit's `theme`. `get()` follows
-// `theme::appearance()`, so one switch flips both. The consts at the bottom
-// sit on game content (backdrops, marks in the 3D view and on the UI
-// canvas): that content looks the same in every theme, so they do too.
+// `theme::appearance()`, so one switch flips both. The consts at the
+// bottom sit on game content, which looks the same in every theme.
 use anno_core::game::Game;
 use gpui_editor_kit::gpui::{App, Rgba, Window};
 use gpui_editor_kit::{platform, theme, theme::Appearance};
@@ -116,8 +115,8 @@ pub fn choice() -> Choice {
     }
 }
 
-/// Show `choice` now and on the next start. A failed save keeps the switch
-/// for this run; the theme is not worth an error dialog.
+/// Show `choice` now and on the next start. A failed save keeps it for
+/// this run only. The theme is not worth an error dialog.
 pub fn choose(choice: Choice, window: &Window, cx: &mut App) {
     CHOICE.store(choice as u8, Ordering::Relaxed);
     let dir = platform::config_dir("anno-editor");

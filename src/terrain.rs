@@ -1,14 +1,12 @@
-// Owns how an island looks: the material palette, a baked ground-color
-// texture (material maps × material diffuse textures), the shipped terrain
-// meshes as a read-only reference layer, and the water plane. The heightfield
-// is the terrain; the save path regenerates the meshes from it.
-//
-// The game splats up to six materials per texel in a shader. The editor's
-// renderer takes one texture per mesh, so the splat is baked on the CPU at
-// `BAKE_PER_METRE` and every ground tile samples it through grid UVs.
-//
-// Not used yet: `tintmaps/` (mostly neutral grey with purple/blue fringes, so
-// not a plain color multiplier; encoding unknown) and `normalmaps/*.ctt`.
+// How an island looks: material palette, baked ground-color texture,
+// shipped terrain meshes as a read-only reference, and the water plane.
+// The heightfield is the terrain. Save rebuilds meshes from it.
+// The game splats up to six materials per texel in a shader. The editor
+// renderer takes one texture per mesh. So the splat bakes on the CPU at
+// `BAKE_PER_METRE`. Ground tiles sample it through grid UVs.
+// Not used yet: `tintmaps/` and `normalmaps/*.ctt`. Tint maps are mostly
+// neutral grey with purple/blue fringes. They are not a plain color
+// multiplier. The encoding is unknown.
 use anno_core::island::Stack;
 use anno_formats::{
     a7m::{grids, island, tmc::TileMesh},
@@ -487,15 +485,15 @@ impl Palette {
             })
     }
 
-    /// The GPU splat for the level-0 material maps: palette layers, plus two
-    /// index/weight control pairs holding the six Anno slots per texel
-    /// (slots 0-3 in the first pair, 4-5 in the second), and the set's grit
-    /// over the island's grit map (`GritMap2`) when both exist, blended the
-    /// the way `bake` says the island's game bakes ground.
+    /// GPU splat for the level-0 material maps. It holds the palette
+    /// layers plus two index/weight control pairs. The pairs hold the six
+    /// Anno slots per texel: slots 0-3 first, 4-5 second. It also holds
+    /// the set's grit over the island grit map (`GritMap2`) when both
+    /// exist. `bake` picks how the island's game blends ground.
     ///
-    /// The control maps draw from `ids` and `alphas` (shared, not copied)
-    /// when the renderer reads them; the returned planes take the maps
-    /// again after edits (`Palette::update_splat`).
+    /// Control maps read `ids` and `alphas` shared, not copied, when the
+    /// renderer reads them. After edits the planes take the maps again
+    /// (`Palette::update_splat`).
     pub fn splat<M: MaterialWords + Clone + Send + 'static>(
         &self,
         bake: anno_core::game::Bake,

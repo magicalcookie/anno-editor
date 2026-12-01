@@ -190,12 +190,12 @@ enum Kind {
 }
 
 impl Library {
-    /// Reads the `Audio` assets and every bank (the root folder's, then
-    /// `language`'s, which wins for a bank both ship) and resolves each
-    /// asset, for 117 or 1800, whichever `install` is. 0.2 s for 117, 0.5 s
-    /// for 1800 in a release build; build it once per install, off the UI
-    /// thread. `language` is a folder
-    /// name: `en_us`, `de_de`, `fr_fr`, and `zh_cn` in 117, `ru_ru` in 1800.
+    /// Reads the `Audio` assets and every bank, then resolves each asset.
+    /// Banks come from the root folder first, then `language`'s, which wins
+    /// for a bank both ship. Works for 117 or 1800, whichever `install` is.
+    /// 0.2 s for 117, 0.5 s for 1800 in a release build. Build it once per
+    /// install, off the UI thread. `language` is a folder name: `en_us`,
+    /// `de_de`, `fr_fr`, and `zh_cn` in 117, `ru_ru` in 1800.
     pub fn load(install: &Install, language: &str) -> Result<Library> {
         let game = (GAMES.iter())
             .find(|g| install.exists(g.assets))
@@ -491,8 +491,8 @@ struct Bank {
     media: Vec<(u32, u32, u32)>,
 }
 
-/// Reads a bank's chunks but DATA, which stays in the file and is read per
-/// media: in 1800 it is nearly all of the 535 MB of banks. Chunks: BKHD
+/// Reads a bank's chunks but DATA. DATA stays in the file and is read per
+/// media. In 1800 it is nearly all of the 535 MB of banks. Chunks: BKHD
 /// (version, bank id), DIDX (12-byte entries), DATA, HIRC, and in the Init
 /// bank INIT, STMG, ENVS, PLAT, which are skipped. `None` for a bank of
 /// another version than `version`.

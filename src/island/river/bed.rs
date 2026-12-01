@@ -1,13 +1,13 @@
-// Owns how a river's bed is generated along its curve, shaped as shipped
-// rivers' beds are: a shallow sandy channel whose deepest line swings to the
-// outside of bends (leaving a point bar inside), pools and riffles along it,
-// low banks easing into the ground, and the ground materials each part
-// takes. Measured on five roman pool islands' rivers (median, narrow and
+// Owns how the editor makes a river's bed along its curve. The bed copies
+// shipped rivers. A shallow sandy channel carries its deepest line to the
+// outside of bends and leaves a point bar inside. Pools and riffles run
+// along it. Low banks ease into the ground. Each part takes its own ground
+// materials. Five roman pool islands give the numbers (median, narrow and
 // wide): centre 0.27 m under the water, waterline at about half the width,
-// the curve's edge 0.35-0.5 m above it, banks 0.9 m up four metres out;
-// `beach_04` under three quarters of the bed, `beach_05` along the edges,
-// `cliff_limestone` on steep banks, `river_pebbles_01` down the middle of
-// wide rivers.
+// the curve's edge 0.35-0.5 m above it, banks 0.9 m up four metres out.
+// `beach_04` covers three quarters of the bed. `beach_05` runs along the
+// edges. `cliff_limestone` covers steep banks. `river_pebbles_01` runs down
+// the middle of wide rivers.
 use super::Sample;
 use crate::island::doc::Materials;
 use crate::terrain::Palette;
@@ -251,10 +251,10 @@ impl Bed {
         self.reach * if inner { 1. + k } else { 1. - 0.4 * k }
     }
 
-    /// The bed's height inside the curve's width at `p`: deepest along the
-    /// thalweg, deeper in pools (at bends and every seven widths), rising
-    /// to the edge as shipped profiles do (`u^1.6`, waterline near half
-    /// the width), with ripples in the sand.
+    /// The bed's height inside the curve's width at `p`. It runs deepest
+    /// along the thalweg. Pools deepen it at bends and every seven widths.
+    /// It rises to the edge as shipped profiles do (`u^1.6`, waterline near
+    /// half the width). Ripples cross the sand.
     fn channel(&self, h: &Hit, p: [f32; 2]) -> f32 {
         let edge = self.bank * EDGE_SHARE;
         let o = self.thalweg(h);
@@ -325,12 +325,13 @@ impl Bed {
         }
     }
 
-    /// Fills the bed and banks of `samples`, a river's old course, along
-    /// `only` the stretches an edit moved it away from, so a river moved
-    /// sideways leaves no empty trench behind. The ground from before the
-    /// first carve is kept nowhere: across the old bed it goes to a
-    /// straight line between the ground just past either bank, the best
-    /// guess level ground allows. Carve the new course after.
+    /// Fills the bed and banks of `samples`, a river's old course. It fills
+    /// only the stretches in `only`, which an edit moved the river away
+    /// from. A river moved sideways then leaves no empty trench behind.
+    /// Nothing keeps the ground from before the first carve. Across the old
+    /// bed the fill runs in a straight line between the ground just past
+    /// either bank. That is the best guess level ground allows. Carve the
+    /// new course after this.
     pub(super) fn fill(&self, field: &mut Heightfield, samples: &[Sample], only: &Stretches) {
         let Some(channel) = Channel::new(samples, self.reach * 2.) else {
             return;

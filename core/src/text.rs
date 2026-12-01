@@ -1,15 +1,14 @@
-// The shape of the editor wording that differs per game; each game's crate
-// writes its own `GameText`. The facts the wording rests on (paths, size
-// classes, features) live in its `Profile`; sentences built from those
-// facts stay at their use.
+// Per-game editor wording. Each game's crate writes its own `GameText`.
+// The facts behind the wording (paths, size classes, features) live in
+// its `Profile`. Sentences built from those facts stay at their use site.
 
 pub struct GameText {
     /// Launcher card: the line under the number and the era line over it.
     /// The card's accent colour is `colors::Launcher::accent`.
     pub subtitle: &'static str,
     pub era: &'static str,
-    /// What differs per game, not the same feature list twice: the regions
-    /// its islands come from.
+    /// The regions its islands come from. This is what differs per game,
+    /// not a repeat of the feature list.
     pub regions: &'static str,
     /// Add model's tooltip.
     pub add_model: &'static str,
@@ -21,8 +20,8 @@ pub struct GameText {
     /// The Slot tool's Road button tooltip: how this game lays work areas.
     pub slot_roads: &'static str,
     pub playtest: Playtest,
-    /// Test maps that include the Old World, whose Archipelago map type
-    /// they relabel. `None`: the game has no such case.
+    /// Test maps that include the Old World. They relabel its Archipelago
+    /// map type. `None` when the game has no such case.
     pub playtest_old_world: Option<Playtest>,
     /// Proper names and run-together words in the game's asset ids and
     /// texts, for showing them as words.

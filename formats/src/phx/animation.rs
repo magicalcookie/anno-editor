@@ -1,18 +1,14 @@
-// Timeline animations of a widget template (`AnimationInstances` on the
-// root): named clips of keyframed tracks, and sampling them at a time.
-//
+// Timeline clips on a widget template root (`AnimationInstances`).
 // A clip (AnimationInstance) has a FrameRate, a Duration in frames and
-// tracks (`0x23c12f18`). A track's `0x1935a21e` is a slot of the template's
-// binding table (`binding::Bindings::slots`, all 2,275 installed clips
-// resolve), mostly built-in widget properties: AlphaTint, ColorTint,
-// Visible, Position, Scale, Size. Keys hold a Time in seconds, an easing
+// tracks (`0x23c12f18`). A track's `0x1935a21e` is a binding-table slot
+// (`binding::Bindings::slots`). All 2,275 shipped clips resolve. Most
+// slots are built-in widget properties: AlphaTint, ColorTint, Visible,
+// Position, Scale, Size. A key holds Time in seconds, an easing
 // (`0x8f7aa617`, enum `0x7eead398`) and a Value.
-//
-// Easing values are the Phoenix easing function's cases
-// (Robert Penner's set): 1 Linear, then Sine, Quad, Cubic, Quart, Quint,
-// Expo, Circ, Back, Elastic, Bounce, each In/Out/InOut (2..=31), the same
-// order as the EaseType enum. 0 has no case: the value holds until the next
-// key (boolean keys always use it).
+// Easing uses Robert Penner's set, in EaseType order: 1 Linear, then
+// Sine, Quad, Cubic, Quart, Quint, Expo, Circ, Back, Elastic, Bounce,
+// each In/Out/InOut (2..=31). 0 means hold to the next key. Bool keys
+// always use 0.
 
 use std::collections::HashMap;
 
@@ -90,8 +86,8 @@ fn floats(v: &DefaultValue) -> Option<Vec<f32>> {
     }
 }
 
-/// A track's value at `t` seconds: held before the first key and after the
-/// last, eased between (hold where a key has no easing).
+/// A track's value at `t` seconds. It holds before the first key and
+/// after the last. Between keys it eases, or holds if easing is 0.
 pub fn sample_track(keys: &[Key], t: f32) -> Option<DefaultValue> {
     let first = keys.first()?;
     if t <= first.time {
@@ -198,9 +194,8 @@ pub fn ease(kind: u32, t: f32) -> f32 {
 }
 
 impl Asset {
-    /// The template's timeline clips, in file order.
-    /// Each clip's object id, in [`Asset::clips`] order, without decoding
-    /// its tracks.
+    /// Each clip's object id, in [`Asset::clips`] order.
+    /// Tracks stay undecoded. Callers that only need ids skip that work.
     pub fn clip_ids(&self) -> Vec<Option<super::Guid>> {
         let Some((root, _)) = self.objects().next() else {
             return Vec::new();
@@ -217,6 +212,7 @@ impl Asset {
             .collect()
     }
 
+    /// The template's timeline clips, in file order.
     pub fn clips(&self) -> Vec<Clip> {
         let Some((root, _)) = self.objects().next() else {
             return Vec::new();
@@ -350,7 +346,6 @@ impl Asset {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Authoring: new clips and tracks.
 //
 //   AnimationInstance  02 02 <id16> b03e911f 06 7c  FrameRate Duration(frames)
@@ -459,9 +454,9 @@ impl Asset {
         self.finish(splices, counts, &[Class::CLIP])
     }
 
-    /// Adds a track to clip `clip` (index into [`Asset::clips`]) writing
-    /// `target` (a widget property; its slot is added when the file has
-    /// none), with `keys` in time order.
+    /// Adds a track to clip `clip` (index into [`Asset::clips`]).
+    /// `target` is a widget property. Its slot is added if the file has
+    /// none. `keys` must be in time order.
     pub fn add_track(
         &self,
         widgets: &[super::Widget],

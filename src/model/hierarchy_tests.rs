@@ -1,5 +1,5 @@
-// The Model workspace's hierarchy pane in GPUI's test platform, on the 117 install
-// (see `tests::open`).
+// Tests the Model workspace's hierarchy pane on GPUI's test platform. The
+// models come from the 117 install (see `tests::open`).
 
 use super::Field;
 use super::hierarchy::{Row, visible_rows};
@@ -8,7 +8,8 @@ use anno_formats::model::Model;
 use anno_formats::xml::{Doc, Id};
 use gpui_editor_kit::field::{Filter, TextEdit};
 
-/// What a click in the Hierarchy pane does to the keys: they go to it.
+/// Gives the keys to the Hierarchy pane. A click in the pane does the
+/// same.
 fn focus_hierarchy(w: &mut super::tests::Window) {
     w.update(|ed, _, cx| {
         let i = ed.dock_index();
@@ -17,15 +18,16 @@ fn focus_hierarchy(w: &mut super::tests::Window) {
     });
 }
 
-// Typing in the search narrows the tree to the dog's head joints, under
-// their part, whatever was open; Escape brings the whole tree back.
+// Typing in the search narrows the tree to the dog's head joints. They
+// stay under their part, whatever was open. Escape brings the whole tree
+// back.
 #[test]
 fn search_finds_joints_under_their_part() {
     let Some((app, mut w, _config)) = open(DOG) else {
         return;
     };
     let all = w.read(|ed, _| visible_rows(ed.model.as_ref().unwrap()).len());
-    // What a click on the search field does.
+    // A click on the search field starts this edit.
     w.update(|ed, _, cx| {
         let m = ed.model.as_mut().unwrap();
         m.typing = Some(TextEdit::new(Field::HierarchyFilter, "", Filter::Text));
@@ -73,8 +75,8 @@ fn search_finds_joints_under_their_part() {
     });
 }
 
-// Down moves the selection to the next entry, stepping over a list's
-// header; F2 renames it in place and Enter commits one undo step.
+// Down moves the selection to the next entry. It steps over a list
+// header. F2 renames the entry in place. Enter commits one undo step.
 #[test]
 fn arrows_walk_the_entries_and_f2_renames() {
     let Some((app, mut w, _config)) = open(INSTITUTION) else {
@@ -122,8 +124,9 @@ fn arrows_walk_the_entries_and_f2_renames() {
 /// Pairs of (referring element, the mesh entry it names).
 type Refs = Vec<(Id, Id)>;
 
-/// Every reference by place to a mesh, as the mesh it names: each clip
-/// that plays a part's animation, each entry hung on a part's joint.
+/// Collects every reference by place to a mesh. It resolves each one to
+/// the mesh it names. Clips that play a part's animation count. So do
+/// entries hung on a part's joint.
 fn part_refs(m: &super::ModelEditor) -> (Refs, Refs) {
     use anno_formats::model::Play;
     let part = |k: u32| m.model.parts[k as usize].element;
@@ -142,8 +145,8 @@ fn part_refs(m: &super::ModelEditor) -> (Refs, Refs) {
     (clips, links)
 }
 
-// Dragging the worker's body mesh to the end of its list moves it there,
-// and its sequences and the props on its hands still name the body: their
+// Dragging the worker's body mesh to the end of its list moves it there.
+// Its sequences still name the body. So do the props on its hands. Their
 // ModelIDs follow the new order. One undo puts the file back.
 #[test]
 fn reordering_meshes_keeps_tracks_and_links_on_them() {
@@ -161,7 +164,7 @@ fn reordering_meshes_keeps_tracks_and_links_on_them() {
         m.drop_entry(parts[0], Row::List(list));
         assert_eq!(m.entries("Models").last(), Some(&parts[0]));
         assert_eq!(part_refs(m), (clips, links), "a reference lost its mesh");
-        // The saved file says the same.
+        // The saved file keeps the same part count.
         let again = Model::from_doc(&Doc::parse(&m.doc.write())).unwrap();
         assert_eq!(again.parts.len(), parts.len());
         assert!(m.undo(false));
@@ -172,7 +175,7 @@ fn reordering_meshes_keeps_tracks_and_links_on_them() {
     });
 }
 
-// Dropping a prop on one of the dog's joints hangs it there; another drop
+// Dropping a prop on one of the worker's joints hangs it there. A drop
 // on a mesh row of another list does nothing.
 #[test]
 fn dropping_on_a_joint_hangs_the_entry() {

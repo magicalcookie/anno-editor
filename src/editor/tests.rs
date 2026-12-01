@@ -1,6 +1,6 @@
 // Window tests: the editor in GPUI's test platform, driven by keys as a
-// modder would, each with a config folder of its own. They need the game
-// (ANNO117_DIR).
+// modder would drive it. Each test gets a config folder of its own. They
+// need the game (ANNO117_DIR).
 
 use super::{Editor, Pane};
 use crate::ui::Keys;
@@ -43,9 +43,9 @@ fn maximize(ed: &mut Editor, pane: Pane) {
     ed.docks[i].toggle_maximized(pane);
 }
 
-/// Runs until parked, then draws the frame after the pane's size is known
-/// (the window asks for it on the next frame, which the test platform never
-/// draws by itself): the graph is framed.
+/// Runs until parked, then draws the frame after the pane's size is
+/// known. The window asks for that frame on the next frame, which the test
+/// platform never draws by itself. The draw frames the graph.
 fn draw(app: &mut TestApp, w: &mut Window) {
     app.run_until_parked();
     w.update(|_, _, cx| cx.notify());

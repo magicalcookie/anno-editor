@@ -1,8 +1,8 @@
-// Owns the UI file index and its pane: every compiled UI asset under
-// `data/ui/studio/generated/` with what it is and what it is called, so
-// screens and templates are found by name instead of by guid. Parsing all
-// 4.7k assets takes a few seconds on all cores; the index is cached in the
-// config folder and rebuilt when the install's file count changes.
+// The UI file index and its pane. It lists every compiled UI asset
+// under `data/ui/studio/generated/` by name and kind, so screens and
+// templates are found by name, not guid. Parsing all 4.7k assets takes a
+// few seconds on all cores. The index caches in the config folder and
+// rebuilds when the install's file count changes.
 use crate::editor::{Editor, empty_pane};
 use anno_formats::{
     phx::{Asset, Value},

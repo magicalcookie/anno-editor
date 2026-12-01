@@ -81,7 +81,7 @@ fn titled<'a>(g: &'a Graph, part: &str) -> &'a Node {
         .unwrap_or_else(|| panic!("no node {part}"))
 }
 
-/// The drop onto input `pin` of the first node titled `part`'s.
+/// The drop onto input `pin` of the first node whose title holds `part`.
 fn arg(g: &Graph, part: &str, pin: usize) -> Drop {
     let (binding, k) = titled(g, part).ins[pin]
         .arg

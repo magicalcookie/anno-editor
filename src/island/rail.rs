@@ -1,7 +1,7 @@
 // Models laid along work areas' paths (1800's mine rails and river
-// channels, `WorkAreaPath/AreaPathConfig`), bent the way the engine bends
-// models along Bezier paths. Path rules from Anno 117's
-// BezierPath class (build 26043928; the 1800 engine shares it):
+// channels, `WorkAreaPath/AreaPathConfig`). The engine bends them along
+// Bezier paths. Path rules come from Anno 117's BezierPath class (build
+// 26043928; the 1800 engine shares it):
 //
 // - Tangents are rebuilt from the points (`sub_14227E690`): an inner point's
 //   handles run along `next - prev`, `i` scaled to `TangentScale` times the
@@ -20,9 +20,9 @@
 //   and 117's spline shader `BezierSplineWorldMatrix`). So a bent rail's
 //   track follows the curve while its legs stay plumb.
 //
-// How many copies of the model the engine lays along a path is in 1800's
-// renderer, which we have not read: here `round(length / model length)`
-// copies stretched to fit.
+// How many copies the engine lays along a path is in 1800's renderer,
+// which we have not read. Here: `round(length / model length)` copies,
+// stretched to fit.
 use anno_core::island::objects::PathPoint;
 use gpui_editor_kit::{
     gpu::{Mesh, MeshData},
@@ -258,8 +258,8 @@ impl Rails {
                 (id, cfg, template, path, meshes)
             })
             .collect();
-        // Bent across cores: opening an 1800 island bent its rails in
-        // 68 ms on the UI thread one after another.
+        // Bent across cores. Opening an 1800 island took 68 ms to bend
+        // its rails one after another on the UI thread.
         self.built = gpui_editor_kit::task::interactive(|| {
             (wanted.into_par_iter())
                 .map(|(id, cfg, template, path, meshes)| Built {

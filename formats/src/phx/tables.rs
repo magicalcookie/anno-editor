@@ -1,13 +1,11 @@
-// Owns the exes' class registries (formats/data/<game>/classes.tsv) and the
-// reader of the game-object field tables a game hands in (`DataFields`). The
-// files are embedded and parsed on first use; names borrow the embedded text.
-//
-// Format: UTF-8, one row per line, tab-separated; `#` lines are comments and
-// each file's header names its columns. Hex columns carry `0x`. An empty
-// column is a missing name or an unknown value; a missing trailing column
-// reads as empty, so an editor that strips trailing tabs does no harm. A bad
-// row panics with its file and line: the data ships with the code, so it is
-// a programmer mistake.
+// The exes' class registries (formats/data/<game>/classes.tsv) and the
+// game-object field tables (`DataFields`). Files embed in the binary and
+// parse on first use. Names borrow the embedded text.
+// Format: UTF-8, one row per line, tab-separated. `#` lines are comments.
+// The header names the columns. Hex carries `0x`. An empty column means a
+// missing name or an unknown value. A missing trailing column reads as
+// empty, so stripped tabs do no harm. A bad row panics with file and line.
+// The data ships with the code, so a bad row is a programmer mistake.
 
 use std::fmt::Display;
 use std::ops::Range;
@@ -24,10 +22,10 @@ macro_rules! embed {
     };
 }
 
-/// One game's class registry, as its `classes.tsv` lists it. Every version
-/// is a [`Class`] row with its own props: the exe's current ones and the
-/// older ones found in installed assets alike, so a version is found by
-/// (crc, schema hash) and decoded one way.
+/// One game's class registry, as its `classes.tsv` lists it.
+/// Each version is a [`Class`] row with its own props. That covers the
+/// exe's current versions and older ones from shipped assets alike.
+/// Lookup keys on (crc, schema hash). Decode then works one way.
 #[derive(Debug)]
 pub(super) struct Registry {
     /// The exe's current versions, sorted by crc.
@@ -51,14 +49,13 @@ impl Registry {
     }
 }
 
-/// The exes' class registries, searched in this order. The UI format is
-/// one across the games, so these are the codec's tables, not a game's: a
-/// file's class table names each class's schema hash, and that version is
-/// found in whichever registry has it, whichever game ships the file (117
-/// kept 1800 screens and their classes). Only `class`, the current version
-/// for what the editor writes and for a class with no hash to go by, takes
-/// the first registry that has the class: 117's exe is the newer. A game
-/// with classes of its own adds its `classes.tsv` here.
+/// The exes' class registries, in search order. The UI format is the same
+/// in both games, so these tables belong to the codec, not to a game.
+/// A file's class table names each class by schema hash. Lookup finds that
+/// version in either registry (117 kept 1800 screens and their classes).
+/// Only `class` takes the first registry with the class. It gives the
+/// current version for writes and for classes with no hash. 117 comes
+/// first because its exe is newer. A new game adds its `classes.tsv` here.
 static REGISTRIES: [ClassFile; 2] = [
     ClassFile::new(embed!("anno117/classes.tsv")),
     ClassFile::new(embed!("anno1800/classes.tsv")),
@@ -89,8 +86,8 @@ pub(super) fn removed_base(crc: u32) -> Option<u32> {
         .map(|r| r.1)
 }
 
-// `Class::props` are `'static` slices, so the flat rows they point into get
-// a static of their own, filled before the registry that borrows them.
+// `Class::props` are `'static` slices. So the flat rows they point into
+// need a static home too, filled before the registry borrows them.
 struct ClassFile {
     file: (&'static str, &'static str),
     /// Current versions' prop rows, then each older version's resolved list.
@@ -236,9 +233,8 @@ impl ClassFile {
     }
 }
 
-/// A game's game-object field ids, which the data paths of its screens'
-/// bindings name (`TextData`, `Text`). Two tables in the layout above, which
-/// the game embeds:
+/// Game-object field ids for one game. Screen binding paths name these
+/// (`TextData`, `Text`). The game embeds two tables in the layout above:
 /// - `fields`: its exe's property rows, `id name kind`, sorted by id; kind is
 ///   the PropertyType code (0 bool, 1 int, 3 float, 4 string…), empty for
 ///   objects and unknown types.
@@ -337,10 +333,10 @@ impl DataFields {
         Some((fields[i].1, fields[i].2))
     }
 
-    /// A game-object field's, event's or action's name by its property id:
-    /// the exe's property rows, then the other ids its files use (the scene
-    /// transition's ShowSingle, the construction bar's ConstructionBarData
-    /// in files kept from an older game).
+    /// Name of a field, event or action by property id.
+    /// It checks the exe's rows first, then the other ids its files use.
+    /// That covers the scene transition's ShowSingle and the construction
+    /// bar's ConstructionBarData in files kept from an older game.
     pub fn name(&self, id: u32) -> Option<&'static str> {
         self.field(id).map(|f| f.0).or_else(|| {
             let objects = &self.parsed().objects;

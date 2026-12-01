@@ -1,7 +1,7 @@
-// RDA archives: walking the block chain and reading entry payloads of v2.2
-// ("Resource File V2.2", Anno 1800 and 117) and v2.0 (Anno 2070, encrypted),
-// and packing new archives in either version for mods and nested `.a7m`
-// islands.
+// Owns RDA archives. It walks the block chain and reads entry payloads.
+// It reads v2.2 ("Resource File V2.2", Anno 1800 and 117). It reads v2.0
+// (Anno 2070, encrypted). It also packs new archives in either version,
+// for mods and for nested `.a7m` islands.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -15,41 +15,43 @@ use flate2::Compression;
 use flate2::read::ZlibDecoder;
 use flate2::write::DeflateEncoder;
 
-// ------------------------------------------------------------------ layout
-//
-// Both versions: a header ending in the first block's offset, then blocks
-// chained back to front of each other. A block's member bytes (or a memres
-// block's one section) come first, then its header table of file headers,
-// a memres block's two section sizes, and last its block header, which
-// points at the next block header; the last points at the end of the file.
-// Paths are 520 bytes of UTF-16LE. What differs is in each `Layout`.
+// Layout shared by both versions. A header ends with the first block's
+// offset. Blocks then chain back to front. Each block puts its member
+// bytes first. A memres block puts its one section there instead. The
+// header table of file headers follows. A memres block adds its two
+// section sizes next. The block header comes last. It points at the next
+// block header. The last header points at the end of the file. Paths take
+// 520 bytes of UTF-16LE. Each `Layout` holds the points that differ.
 
-/// A block header's fixed start in both versions: flags and file count as
-/// u32. Three words follow: the header table's stored and raw size and the
-/// next block header's offset.
+/// Offsets in a block header's fixed start. Both versions share it. Flags
+/// and file count are u32 values. Three words follow them: the header
+/// table's stored size, its raw size, and the next block header's offset.
 const BLOCK_FLAGS_AT: usize = 0;
 const BLOCK_FILES_AT: usize = 4;
 const BLOCK_COUNTS: usize = 8;
 const BLOCK_WORDS: usize = 3;
-/// A file header in both versions: the path, then five words: data offset,
-/// stored size, raw size, timestamp and a word every shipped archive leaves 0.
+/// Sizes for a file header. Both versions share the shape. The path comes
+/// first. Five words follow: data offset, stored size, raw size,
+/// timestamp, and one word every shipped archive leaves at 0.
 const PATH_BYTES: usize = 520;
 const FILE_WORDS: usize = 5;
-/// A memres block's section sizes, stored then raw, before its block header.
+/// Word count for a memres block's section sizes. They sit before its
+/// block header, stored size first, then raw size.
 const MEMRES_WORDS: usize = 2;
-// 520 bytes of UTF-16 including the NUL terminator.
+// A path has 520 bytes of UTF-16, NUL terminator included. That leaves
+// 259 code units for text.
 const MAX_PATH_UNITS: usize = 259;
 
-// Reader policy.
-// The engine's chain walker rejects blocks above this.
+// Reader limits. The engine's chain walker rejects a block above this
+// file count.
 const MAX_FILES_PER_BLOCK: u32 = 10_000_000;
-// Deflate cannot expand more than ~1032:1; caps the up-front allocation when
-// a header claims a huge raw size.
+// Deflate expands at most about 1032:1. This ratio caps the first
+// allocation when a header claims a huge raw size.
 const MAX_ZLIB_RATIO: u64 = 1032;
 
-/// The archive versions: v2.0 is Anno 2070's, v2.2 Anno 1800's and 117's.
-/// A reader takes either; [`PackOptions::version`] picks what a packer
-/// writes.
+/// Names an archive version. v2.0 is Anno 2070's. v2.2 is Anno 1800's
+/// and 117's. A reader takes either one. [`PackOptions::version`] picks
+/// the version a packer writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Version {
     V20,
@@ -59,7 +61,8 @@ pub enum Version {
 impl Version {
     const ALL: [Version; 2] = [Version::V20, Version::V22];
 
-    /// The version `head` (the file's first bytes) starts with.
+    /// Gives the version `head` starts with. `head` holds a file's first
+    /// bytes.
     fn of(head: &[u8]) -> Option<Version> {
         Version::ALL
             .into_iter()
@@ -74,28 +77,32 @@ impl Version {
     }
 }
 
-/// Where one version's bytes differ from the other's.
+/// Holds the byte layout points where one version differs from the
+/// other.
 #[derive(Debug)]
 pub(crate) struct Layout {
-    /// `Resource File V2.x` as stored: UTF-16LE in v2.0, ASCII in v2.2.
+    /// `Resource File V2.x` in stored form. v2.0 uses UTF-16LE. v2.2 uses
+    /// ASCII.
     magic: &'static [u8],
-    /// The archive header; the first block's bytes start here.
+    /// Size of the archive header. The first block's bytes start at this
+    /// offset.
     header: u64,
-    /// Where the header keeps the first block header's offset, its last word.
+    /// Offset of the header's last word. That word holds the first block
+    /// header's offset.
     first_block_at: usize,
-    /// Every size and offset: u32 in v2.0, u64 in v2.2.
+    /// Width of each size and offset word. v2.0 uses u32. v2.2 uses u64.
     word: usize,
     block_header: u64,
     file_header: usize,
     memres_info: u64,
-    /// v2.0 blocks may be XOR-encrypted (see [`crypt`]); 2070's own zlib
-    /// blocks all are. v2.2's scheme is not known here, and 1800 and 117
-    /// ship no encrypted block.
+    /// True when blocks can carry XOR encryption. See [`crypt`]. v2.0
+    /// allows it, and all of 2070's own zlib blocks use it. This code does
+    /// not know a v2.2 scheme. 1800 and 117 ship no encrypted block.
     encrypts: bool,
 }
 
 impl Layout {
-    /// v2.0's magic: its text in UTF-16LE.
+    /// v2.0's magic text. The stored form below widens it to UTF-16LE.
     const V20_TEXT: &[u8] = b"Resource File V2.0";
     const V20_MAGIC: [u8; 2 * Layout::V20_TEXT.len()] = {
         let text = Layout::V20_TEXT;
@@ -110,16 +117,16 @@ impl Layout {
     const V20: Layout = Layout::with(&Layout::V20_MAGIC, 1048, size_of::<u32>(), true);
     const V22: Layout = Layout::with(b"Resource File V2.2", 792, size_of::<u64>(), false);
 
-    /// The longer header of the two: enough of a file to tell its version
-    /// and find its first block.
+    /// The longer of the two headers. That many bytes tell a file's
+    /// version and locate its first block.
     const LONGEST_HEADER: usize = if Layout::V20.header > Layout::V22.header {
         Layout::V20.header as usize
     } else {
         Layout::V22.header as usize
     };
 
-    // The record sizes follow from the word width; the header's size and
-    // magic are each version's own.
+    // Record sizes follow from the word width. Header size and magic are
+    // each version's own input.
     const fn with(magic: &'static [u8], header: u64, word: usize, encrypts: bool) -> Layout {
         Layout {
             magic,
@@ -140,7 +147,8 @@ impl Layout {
         }
     }
 
-    /// Writes `v` as the first word of `b`; v2.0 has no room above 4 GiB.
+    /// Writes `v` as the first word of `b`. v2.0 has no room for a value
+    /// above 4 GiB.
     fn put_word(&self, b: &mut [u8], v: u64) -> Result<()> {
         if self.word == size_of::<u32>() {
             let v = u32::try_from(v).with_context(|| format!("{v} does not fit RDA v2.0"))?;
@@ -157,12 +165,12 @@ impl Layout {
         self.put_word(&mut out[at..], v)
     }
 
-    /// The first block header's offset, from the archive header.
+    /// Reads the first block header's offset from an archive header.
     fn first_block(&self, head: &[u8]) -> u64 {
         self.word(&head[self.first_block_at..])
     }
 
-    /// An archive header pointing at `first_block`.
+    /// Builds an archive header that points at `first_block`.
     fn encode_header(&self, first_block: u64) -> Result<Vec<u8>> {
         let mut head = vec![0; self.header as usize];
         head[..self.magic.len()].copy_from_slice(self.magic);
@@ -182,7 +190,7 @@ impl Layout {
         }
     }
 
-    /// Writes `h` over the block header at the start of `b`.
+    /// Writes block header `h` at the start of `b`.
     fn put_block(&self, b: &mut [u8], h: &BlockHeader) -> Result<()> {
         b[BLOCK_FLAGS_AT..BLOCK_FILES_AT].copy_from_slice(&h.flags.0.to_le_bytes());
         b[BLOCK_FILES_AT..BLOCK_COUNTS].copy_from_slice(&h.files.to_le_bytes());
@@ -208,7 +216,8 @@ impl Layout {
         }
     }
 
-    /// Appends a file header: `path` NUL-padded, then the five words.
+    /// Appends one file header. It writes `path` with NUL padding first.
+    /// The five words follow.
     fn push_file(&self, table: &mut Vec<u8>, path: &str, words: [u64; FILE_WORDS]) -> Result<()> {
         let start = table.len();
         for u in path.encode_utf16() {
@@ -225,14 +234,14 @@ impl Layout {
         Ok(())
     }
 
-    /// A memres block's (stored, raw) section sizes from the bytes before
-    /// its block header.
+    /// Reads a memres block's section sizes as (stored, raw). The bytes
+    /// sit just before its block header.
     fn memres(&self, info: &[u8]) -> (u64, u64) {
         (self.word(info), self.word(&info[self.word..]))
     }
 }
 
-/// A block header in either version.
+/// Holds one block header, in terms common to both versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct BlockHeader {
     flags: BlockFlags,
@@ -242,10 +251,11 @@ struct BlockHeader {
     next: u64,
 }
 
-/// v2.0's block encryption, its own inverse: each little-endian 16-bit word
-/// XORed with the next key of an MSVC `rand()` sequence seeded with 666666
-/// (RDAExplorer's reading, checked against Anno 2070's archives). A trailing
-/// odd byte is stored as is.
+/// Applies v2.0 block encryption. The transform is its own inverse. Each
+/// little-endian 16-bit word XORs with the next key from an MSVC `rand()`
+/// sequence. The seed is 666666. RDAExplorer records this scheme. Checks
+/// against Anno 2070 archives confirm it. A trailing odd byte stays as
+/// stored.
 fn crypt(data: &mut [u8]) {
     let mut x: u32 = 666_666;
     for w in data.as_chunks_mut::<2>().0 {
@@ -255,8 +265,8 @@ fn crypt(data: &mut [u8]) {
     }
 }
 
-/// Block flags as stored in the block header. Every entry carries the flags
-/// of the block it came from.
+/// Holds block flags in block-header form. Each entry carries the flags
+/// of its source block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct BlockFlags(pub(crate) u32);
 
@@ -275,38 +285,44 @@ impl BlockFlags {
     pub fn memres(self) -> bool {
         self.0 & Self::MEMRES != 0
     }
-    /// Tombstone: the path is deleted from this archive and from every
-    /// archive mounted before it.
+    /// Says whether this flag set marks a tombstone. A tombstone deletes
+    /// its path from this archive. It deletes the path from each archive
+    /// mounted before this one too.
     pub(crate) fn deleted(self) -> bool {
         self.0 & Self::DELETED != 0
     }
 }
 
-/// One file header from the chain, after last-wins resolution.
+/// Holds one resolved file entry from the chain. Last-wins resolution
+/// has run already.
 #[derive(Debug, Clone)]
 pub struct Entry {
-    /// Path exactly as stored (UTF-16 decoded). Use [`Entry::key`] to match.
+    /// Path in stored form, decoded from UTF-16. Match paths through
+    /// [`Entry::key`].
     pub(crate) path: Box<str>,
-    /// Absolute archive offset, or relative to the decoded section for memres.
+    /// Data offset. It is absolute in the archive. For a memres entry, it
+    /// is relative to the decoded section.
     pub(crate) offset: u64,
     pub(crate) compressed_size: u64,
     pub(crate) raw_size: u64,
     pub(crate) flags: BlockFlags,
-    // Index into Archive::memres, u32::MAX when the block is not memres.
+    // Index into `Archive::memres`. It holds u32::MAX outside a memres
+    // block.
     pub(crate) memres: u32,
 }
 
 impl Entry {
-    /// Engine lookup key: `/` separators, ASCII lowercase, no `.` segments.
+    /// Gives the engine lookup key. It uses `/` separators and ASCII
+    /// lowercase. It has no `.` segments.
     pub fn key(&self) -> Cow<'_, str> {
         normalize_path(&self.path)
     }
 }
 
-/// Engine-equivalent path key (rdsdk_VFS_rda_entry_find): `\` becomes `/`,
-/// empty and `.` segments vanish, ASCII letters fold to lowercase. Borrows
-/// when the path is already in that form, which is true for every shipped
-/// entry.
+/// Builds the engine's path key. It matches `rdsdk_VFS_rda_entry_find`.
+/// `\` becomes `/`. Empty segments and `.` segments drop out. ASCII
+/// letters fold to lowercase. The result borrows when the path already has
+/// that form. Every shipped entry has that form.
 pub fn normalize_path(path: &str) -> Cow<'_, str> {
     let clean = !path.bytes().any(|b| b == b'\\' || b.is_ascii_uppercase())
         && !path.starts_with('/')
@@ -330,10 +346,11 @@ pub fn normalize_path(path: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// Appends the [`normalize_path`] key of a stored path (520 bytes of
-/// UTF-16LE up to a NUL) to `out` and returns where its last '/' is, if it
-/// has one. Plain ASCII paths, which is every shipped one, go straight from
-/// the record; the rest through `normalize_path`.
+/// Appends a stored path's [`normalize_path`] key to `out`. The stored
+/// path is 520 bytes of UTF-16LE, up to a NUL. The return gives the last
+/// '/' position, when the key has one. Plain ASCII paths go straight from
+/// the record. Every shipped path is plain ASCII. Other paths go through
+/// `normalize_path`.
 pub(crate) fn push_key(raw: &[u8], out: &mut Vec<u8>) -> Option<usize> {
     let start = out.len();
     if let Some(cut) = push_plain(raw, out) {
@@ -344,22 +361,23 @@ pub(crate) fn push_key(raw: &[u8], out: &mut Vec<u8>) -> Option<usize> {
     out[start..].iter().rposition(|&b| b == b'/')
 }
 
-// `push_key` for keys that are ASCII and have no empty or `.` segments,
-// which normalizing leaves as they are but for case and `\`. None for the
-// rest, and for a few clean ones (".x", "a/.x") the slow path handles too.
-// 16 units a step; 1800's and 117's paths average 70.
+// Fast path for `push_key`. It takes ASCII keys with no empty or `.`
+// segments. Normalizing changes those keys only in case and in `\`. It
+// returns None for other keys. It also returns None for a few clean keys,
+// such as ".x" and "a/.x". The slow path handles those too. Each step
+// reads 16 units. Paths in 1800 and 117 average 70 units.
 #[cfg(target_arch = "x86_64")]
 fn push_plain(raw: &[u8], out: &mut Vec<u8>) -> Option<Option<usize>> {
     use std::arch::x86_64::*;
     assert!(raw.len() >= 512);
     out.reserve(256 + 16);
     let start = out.len();
-    // (n, last '/' + 1, slash or dot pairs, whether the previous step
-    // ended in '/')
+    // State: (bytes written, last '/' + 1, bad slash-dot pairs,
+    // previous step ended in '/').
     let (mut n, mut cut, mut odd, mut prev_slash) = (0usize, 0usize, 0u32, 0u32);
-    // SAFETY: SSE2 is part of x86_64. Loads stay inside the 512 bytes
-    // asserted; stores of 16 bytes at `n` < 256 stay inside the 272
-    // reserved, and only the `n` bytes written are kept.
+    // SAFETY: SSE2 is part of x86_64. Loads stay inside the 512 asserted
+    // bytes. Stores of 16 bytes at `n` < 256 stay inside the 272 reserved
+    // bytes. The caller keeps only the first `n` bytes.
     unsafe {
         let dst = out.as_mut_ptr().add(start);
         let zero = _mm_setzero_si128();
@@ -389,7 +407,8 @@ fn push_plain(raw: &[u8], out: &mut Vec<u8>) -> Option<Option<usize>> {
                 bytes,
                 _mm_and_si128(back, _mm_set1_epi8((b'\\' ^ b'/') as i8)),
             );
-            // 'A'..='Z' moved to the bottom of the signed range.
+            // Shift 'A'..='Z' to the bottom of the signed range. One
+            // signed compare then finds the whole band.
             let shifted = _mm_add_epi8(bytes, _mm_set1_epi8((0x80u8 - b'A') as i8));
             let upper = _mm_cmplt_epi8(shifted, _mm_set1_epi8((0x80u8 + 26) as i8));
             bytes = _mm_or_si128(bytes, _mm_and_si128(upper, _mm_set1_epi8(0x20)));
@@ -398,8 +417,9 @@ fn push_plain(raw: &[u8], out: &mut Vec<u8>) -> Option<Option<usize>> {
                 _mm_movemask_epi8(_mm_cmpeq_epi8(bytes, _mm_set1_epi8(b'/' as i8))) as u32 & valid;
             let dot =
                 _mm_movemask_epi8(_mm_cmpeq_epi8(bytes, _mm_set1_epi8(b'.' as i8))) as u32 & valid;
-            // A '/' followed by '/' or '.', also across steps; a key that
-            // starts with either counts as following one.
+            // Flag a '/' with '/' or '.' after it. The check spans step
+            // edges. A key that starts with either mark counts as a
+            // follow-on too.
             let next = slash | dot;
             odd |= slash & next >> 1 | next & if step == 0 { 1 } else { prev_slash };
             if slash != 0 {
@@ -417,7 +437,7 @@ fn push_plain(raw: &[u8], out: &mut Vec<u8>) -> Option<Option<usize>> {
             }
         }
     }
-    // 256 units without a NUL: the slow way.
+    // 256 units with no NUL in reach. Use the slow path.
     None
 }
 
@@ -447,8 +467,9 @@ fn push_plain_scalar(raw: &[u8], out: &mut Vec<u8>) -> Option<Option<usize>> {
     (!odd).then(|| key.iter().rposition(|&b| b == b'/'))
 }
 
-/// Payload section of a memory-resident block: one stream holding every
-/// member back to back, entry offsets are relative to its decoded bytes.
+/// Holds one memory-resident block's payload section. One stream packs
+/// every member back to back. Entry offsets are relative to its decoded
+/// bytes.
 #[derive(Debug, Clone, Copy)]
 struct Memres {
     start: u64,
@@ -462,7 +483,7 @@ enum Source {
     Memory(Vec<u8>),
 }
 
-/// A byte range of an archive, read as a stream.
+/// Reads one byte range of an archive as a stream.
 struct Section<'a> {
     source: &'a Source,
     at: u64,
@@ -529,8 +550,9 @@ fn read_exact_at(f: &File, mut buf: &mut [u8], mut off: u64) -> std::io::Result<
     Ok(())
 }
 
-/// An opened archive: the resolved entry list and a handle for payload reads.
-/// Opening reads only the archive header, block headers and header tables.
+/// Holds an opened archive. It keeps the resolved entry list and a
+/// source for payload reads. Open reads the archive header, the block
+/// headers and the header tables. It reads no payload bytes.
 pub struct Archive {
     name: String,
     source: Source,
@@ -552,8 +574,8 @@ impl std::fmt::Debug for Archive {
 }
 
 impl Archive {
-    /// Whether `path` starts like an archive of either version: a cheap
-    /// check for discovery, which reads only the header.
+    /// Says whether `path` starts as an archive of either version. This
+    /// cheap check suits discovery scans. It reads the header alone.
     pub fn sniff(path: &Path) -> bool {
         let Ok(mut file) = File::open(path) else {
             return false;
@@ -585,40 +607,42 @@ impl Archive {
         Archive::load(Source::File(file), path.display().to_string())
     }
 
-    /// Archive held in memory, e.g. a nested `.a7m` island read out of a
-    /// province RDA. `name` only labels errors.
+    /// Opens an archive from bytes in memory. A nested `.a7m` island from
+    /// a province RDA is one case. `name` labels errors only.
     pub fn parse(bytes: Vec<u8>, name: impl Into<String>) -> Result<Archive> {
         Archive::load(Source::Memory(bytes), name.into())
     }
 
-    /// Path or label given at open time.
+    /// Gives the path or label from open time.
     #[cfg(test)]
     pub(crate) fn name(&self) -> &str {
         &self.name
     }
 
-    /// Live entries in chain order. Last-wins per key is already applied and
-    /// paths tombstoned later in the chain are gone.
+    /// Lists live entries in chain order. Last-wins per key has run
+    /// already. Paths tombstoned later in the chain are gone.
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
 
-    /// Paths this archive deletes (final state per key is a tombstone). They
-    /// also hide the path in every archive mounted earlier.
+    /// Lists paths this archive deletes. Each key's final state is a
+    /// tombstone. These paths also hide the same path in each archive
+    /// mounted earlier.
     #[cfg(test)]
     pub(crate) fn tombstones(&self) -> &[Entry] {
         &self.tombstones
     }
 
-    /// Linear scan; the install VFS keeps its own index for the big archives.
+    /// Finds an entry by linear scan. The install VFS keeps its own index
+    /// for large archives.
     fn find(&self, path: &str) -> Option<&Entry> {
         let key = normalize_path(path);
         self.entries.iter().find(|e| e.key() == key)
     }
 
-    /// Decoded payload of `entry`, which must come from this archive.
-    /// Up to `len` bytes of `entry` from `start`. Stored entries read only
-    /// those bytes; compressed ones inflate whole first.
+    /// Reads up to `len` decoded bytes of `entry`, from `start`. `entry`
+    /// must come from this archive. A stored entry reads only those bytes.
+    /// A compressed entry inflates in full first.
     pub(crate) fn read_range(&self, entry: &Entry, start: u64, len: u64) -> Result<Vec<u8>> {
         let len = len.min(entry.raw_size.saturating_sub(start));
         let flags = entry.flags;
@@ -635,7 +659,8 @@ impl Archive {
         let flags = entry.flags;
         let ctx = || format!("{}: {}", self.name, entry.path);
         ensure!(!flags.deleted(), "{}: tombstone has no data", ctx());
-        // Encrypted v2.2 blocks were refused at open.
+        // Open refuses encrypted v2.2 blocks. An encrypted flag here means
+        // a v2.0 block.
         let read = |off: u64, len: u64| -> Result<Vec<u8>> {
             let mut stored = self.source.read_at(off, len).with_context(ctx)?;
             if flags.encrypted() {
@@ -647,17 +672,18 @@ impl Archive {
             let Some(m) = self.memres.get(entry.memres as usize) else {
                 bail!("{}: memres entry without a section", ctx());
             };
-            // Bounds checked at open time.
+            // Open checked this entry's bounds against the section.
             let (start, len) = (entry.offset, entry.raw_size);
             if !flags.encrypted() {
                 if !m.zlib {
                     return read(m.start + start, len);
                 }
-                // A memres section packs many small files in one zlib
-                // stream. Inflating it whole for each file held a section
-                // per loader thread at once (1.1 GB loading an 1800
-                // island's models); streamed, a read holds its file and
-                // inflates only up to it.
+                // Stream this read. A memres section packs many small
+                // files in one zlib stream. A full inflate per file held
+                // one section per loader thread at once. That load peaked
+                // at 1.1 GB for an 1800 island's models. A streamed read
+                // holds its own file alone. It inflates only up to that
+                // file.
                 let section = Section {
                     source: &self.source,
                     at: m.start,
@@ -732,8 +758,8 @@ impl Archive {
             Ok(())
         })?;
 
-        // The engine keeps one map slot per key; later blocks overwrite
-        // earlier ones, tombstone blocks included.
+        // The engine keeps one map slot per key. Later blocks overwrite
+        // earlier ones. Tombstone blocks take part in that rule too.
         let mut keep = vec![false; all.len()];
         {
             let mut last: HashMap<Cow<str>, usize> = HashMap::with_capacity(all.len());
@@ -765,27 +791,29 @@ impl Archive {
     }
 }
 
-// Archives are mapped to walk their chains, not read: 1800's patch archives
-// split their header tables over 600k blocks, and a read per block header
-// and per table costs about a microsecond each on Linux's ntfs3 (1.1 s for
-// 1800's chains read, 74 ms mapped, one thread). The map lives only while
-// the chain is walked. A file cut short meanwhile (a game update during the
-// open) faults the process instead of failing the open; that risk is taken.
+// Map an archive to walk its chain. Do not read it block by block. 1800's
+// patch archives split their header tables over 600k blocks. One read per
+// block header and table costs about a microsecond each on Linux ntfs3.
+// That gives 1.1 s for 1800's chains by read, against 74 ms mapped, on one
+// thread. The map lives only for the walk. A file cut short during the
+// walk faults the process. A game update during open can do that. The
+// walk takes that risk in place of a clean open error.
 fn map(file: &File) -> std::io::Result<memmap2::Mmap> {
-    // SAFETY: the map is read-only and dropped after the walk; see above
-    // for what a concurrent truncation does.
+    // SAFETY: The map is read-only. It drops after the walk. The note
+    // above covers a truncation during the walk.
     unsafe { memmap2::Mmap::map(file) }
 }
 
-/// An archive mapped to read its header tables in place, for the install
-/// index, which parses them into its own arrays.
+/// Holds an archive mapped in place for header-table reads. The install
+/// index uses it. The index parses tables into its own arrays.
 pub(crate) struct Mapped {
     file: File,
     map: memmap2::Mmap,
     name: String,
 }
 
-/// The memres sections a walk found; [`Table::memres`] indexes them.
+/// Holds the memres sections one walk found. [`Table::memres`] indexes
+/// into this list.
 pub(crate) struct Sections(Vec<Memres>);
 
 impl Mapped {
@@ -799,12 +827,13 @@ impl Mapped {
         })
     }
 
-    /// Hands every block's header table to `each`, in chain order.
+    /// Passes each block's header table to `each`, in chain order.
     pub(crate) fn walk(&self, each: impl FnMut(Table<'_>) -> Result<()>) -> Result<Sections> {
         Ok(Sections(walk(&self.map, &self.name, each)?))
     }
 
-    /// The archive for payload reads, without an entry list; the map goes.
+    /// Turns this mapped archive into one for payload reads. It carries
+    /// no entry list. The map drops here.
     pub(crate) fn into_archive(self, sections: Sections) -> Archive {
         Archive {
             size: self.map.len() as u64,
@@ -817,30 +846,36 @@ impl Mapped {
     }
 }
 
-/// One block's header table from the chain walk.
+/// Holds one block's header table from a chain walk.
 pub(crate) struct Table<'a> {
     pub flags: BlockFlags,
-    /// Index into the archive's memres sections, `u32::MAX` outside one.
+    /// Index into the archive's memres sections. It holds `u32::MAX`
+    /// outside a memres block.
     pub memres: u32,
     layout: &'static Layout,
-    // nfiles records in stored layout, decrypted and inflated.
+    // File records in stored layout. The walk decrypts and inflates them
+    // before this table exists. The count is the block's file count.
     records: Cow<'a, [u8]>,
-    // Entry data must end by here: the section's raw size, else the file's.
+    // Entry data must end at or before this offset. A memres entry uses
+    // its section's raw size. Other entries use the file size.
     limit: u64,
     header_size: u64,
     name: &'a str,
     ptr: u64,
 }
 
-/// A header table record (a file header), its data range checked.
+/// Holds one header-table record. It is one file header, with its data
+/// range checked.
 pub(crate) struct Record<'a> {
-    /// The path as stored: UTF-16LE up to a NUL, 520 bytes.
+    /// Path bytes in stored form. The field is 520 bytes of UTF-16LE, up
+    /// to a NUL.
     pub path: &'a [u8],
     pub offset: u64,
     pub compressed_size: u64,
     pub raw_size: u64,
-    /// Unix seconds. Only the tests that rewrite shipped archives byte for
-    /// byte read these two.
+    /// Timestamp in Unix seconds. Only tests read this field and
+    /// `unknown` below. Those tests rewrite shipped archives byte for
+    /// byte.
     #[cfg_attr(not(test), expect(dead_code))]
     pub timestamp: u64,
     #[cfg_attr(not(test), expect(dead_code))]
@@ -883,9 +918,10 @@ impl Table<'_> {
     }
 }
 
-// Walks the chain strictly: the engine silently ends the chain on a bogus
-// pointer, we fail so a broken mod archive is noticed before shipping.
-// Returns the memres sections the tables' `memres` index.
+// Walk the chain with strict checks. The engine ends a chain in silence
+// at a bad pointer. This walk fails instead. A broken mod archive then
+// shows up before it ships. The walk returns the memres sections. Each
+// table's `memres` field indexes into that list.
 fn walk<'a>(
     bytes: &'a [u8],
     name: &'a str,
@@ -907,12 +943,13 @@ fn walk<'a>(
         "{name}: {size} B is shorter than the RDA header"
     );
     let first = layout.first_block(head);
-    // Bounds are checked before every slice below.
+    // Check bounds before each slice below. This helper trusts its
+    // caller.
     let at_range = |off: u64, len: u64| &bytes[off as usize..(off + len) as usize];
 
     let mut memres = Vec::new();
-    // Every block costs at least its header, so a longer chain must
-    // contain a cycle.
+    // Each block costs at least one header of file space. A chain longer
+    // than this bound must contain a cycle.
     let max_blocks = (size - header_size) / block_header;
     let mut ptr = first;
     let mut n = 0u64;
@@ -1023,7 +1060,7 @@ fn u32_at(b: &[u8], off: usize) -> u32 {
     u32::from_le_bytes(b[off..off + 4].try_into().unwrap())
 }
 
-// UTF-16LE up to the first NUL; invalid surrogates become U+FFFD.
+// Decode UTF-16LE up to the first NUL. Invalid surrogates become U+FFFD.
 fn decode_path(raw: &[u8]) -> Box<str> {
     let units = raw
         .as_chunks::<2>()
@@ -1052,14 +1089,15 @@ fn inflate(stored: &[u8], raw_size: u64) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-// ------------------------------------------------------------------ writing
+// Writing. The packer below builds new archives in stored layout.
 
-/// When a member is stored as zlib.
+/// Names the rule that decides when a member stores as zlib.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ZlibMode {
-    /// Per file, only when it shrinks (rda_pack.py default).
+    /// Store a file as zlib only when it shrinks. rda_pack.py defaults to
+    /// this rule.
     IfSmaller,
-    /// Every member, like the shipped `.a7m` islands.
+    /// Store every member as zlib. Shipped `.a7m` islands do this.
     Always,
 }
 
@@ -1067,11 +1105,12 @@ enum ZlibMode {
 pub struct PackOptions {
     level: u32,
     zlib: ZlibMode,
-    /// Uncompressed bytes per block before starting a new one. Only the header
-    /// table has to fit u32; 1 GiB keeps blocks a sane size to stream.
+    /// Raw byte cap per block. A new block starts past this size. Only the
+    /// header table must fit a u32. 1 GiB keeps blocks at a size a stream
+    /// read can handle.
     max_block_raw: u64,
     max_block_files: u32,
-    /// Unix seconds stamped on every member.
+    /// Timestamp for each member, in Unix seconds.
     timestamp: u64,
     version: Version,
 }
@@ -1087,21 +1126,23 @@ impl Default for PackOptions {
             max_block_raw: 1 << 30,
             max_block_files: MAX_FILES_PER_BLOCK,
             timestamp: now,
-            // The newest version 1800 and 117 read; 2070 reads only v2.0.
+            // Default to the newest version. 1800 and 117 read it. 2070
+            // reads v2.0 alone.
             version: Version::V22,
         }
     }
 }
 
 impl PackOptions {
-    /// Writes archive `version` instead of v2.2: a mod for 2070, which
-    /// reads only v2.0.
+    /// Sets the archive version to write, in place of the v2.2 default. A
+    /// mod for 2070 needs this call. That game reads v2.0 alone.
     pub fn version(mut self, version: Version) -> PackOptions {
         self.version = version;
         self
     }
 
-    /// Shipped island shape: one zlib member per block, timestamp 0.
+    /// Gives options in shipped island shape. Each block holds one zlib
+    /// member. The timestamp is 0.
     pub fn island() -> Self {
         PackOptions {
             zlib: ZlibMode::Always,
@@ -1119,15 +1160,17 @@ struct PackedFile {
     zlib: bool,
 }
 
-/// Collects members (compressed as they are added) and tombstones, then
-/// writes an archive of `PackOptions::version`. Zero-length files are
-/// refused: the engine reports them NOT FOUND, so shipping one is always a
-/// mistake; delete with `Packer::tombstone` instead.
+/// Collects members and tombstones, then writes one archive. It
+/// compresses each member as the caller adds it. The archive version is
+/// `PackOptions::version`. It refuses zero-length files. The engine
+/// reports such a file as NOT FOUND, so a shipped empty file is always an
+/// error. Use `Packer::tombstone` to delete a path instead.
 pub struct Packer {
     opts: PackOptions,
     files: Vec<PackedFile>,
     tombstones: Vec<String>,
-    // lookup key -> path as added, for case-collision errors
+    // Map each lookup key to the path as added. A second add with a new
+    // case then fails with both spellings in the error.
     keys: HashMap<String, String>,
 }
 
@@ -1158,9 +1201,10 @@ impl Packer {
         Ok(())
     }
 
-    /// Delete `path` from every archive mounted before this one. Written in
-    /// the shipped shape: one flags=8 block per path, raw table, zero fields.
-    /// Only tests write deletions today, to check the readers honour them.
+    /// Marks `path` for deletion from each archive mounted before this
+    /// one. The writer uses shipped shape: one flags=8 block per path, a
+    /// raw table, and zero fields. Only tests write deletions today. They
+    /// check that readers honour them.
     #[cfg(test)]
     pub(crate) fn tombstone(&mut self, path: &str) -> Result<()> {
         let path = self.claim(path)?;
@@ -1178,7 +1222,7 @@ impl Packer {
         Ok(path)
     }
 
-    /// The serialized archive.
+    /// Serializes the collected members and tombstones to archive bytes.
     pub fn encode<'a>(&'a self) -> Result<Vec<u8>> {
         ensure!(
             !self.files.is_empty() || !self.tombstones.is_empty(),
@@ -1193,12 +1237,13 @@ impl Packer {
             timestamp,
             unknown: 0,
         };
-        // Blocks are uniform (all zlib or all raw), like every shipped block.
-        // zlib members go first, then raw ones; input order inside each.
+        // Keep each block uniform: all zlib, or all raw. Shipped blocks
+        // follow that rule. Zlib members go first. Raw members follow.
+        // Each group keeps input order.
         let mut blocks: Vec<Block> = Vec::new();
         for zlib in [true, false] {
             let flags = match zlib {
-                // As 2070's own packer writes its zlib blocks.
+                // 2070's own packer encrypts its zlib blocks. Match it.
                 true if layout.encrypts => BlockFlags::ZLIB | BlockFlags::ENCRYPTED,
                 true => BlockFlags::ZLIB,
                 false => 0,
@@ -1233,21 +1278,24 @@ impl Packer {
     }
 }
 
-/// One block as [`write`] lays it out.
+/// Holds one block in the form [`write`] lays out.
 pub(crate) struct Block<'a> {
     flags: u32,
     members: Vec<Member<'a>>,
-    /// The header table's zlib stream as some archive stores it, written
-    /// instead of deflating the table when it inflates to exactly the table
-    /// written. Deflaters differ, so this keeps a shipped archive's bytes.
+    /// A stored zlib stream for the header table, kept from a source
+    /// archive. The writer reuses it in place of a fresh deflate, but only
+    /// when it inflates to the exact table bytes. Deflaters differ between
+    /// tools. Reuse keeps a shipped archive's bytes intact.
     kept_table: Option<&'a [u8]>,
-    /// The same for a memres block's section.
+    /// A kept zlib stream for a memres block's section. It follows the
+    /// same reuse rule as `kept_table`.
     kept_section: Option<&'a [u8]>,
 }
 
-/// One member of a [`Block`]. Its stored bytes are a zlib stream in a zlib
-/// block and the file itself otherwise, before any encryption; a memres
-/// member's are its file, which the block's section packs.
+/// Holds one member of a [`Block`]. In a zlib block, its stored bytes are
+/// a zlib stream. In a raw block, they are the file bytes. Both forms are
+/// pre-encryption bytes. A memres member holds plain file bytes. The
+/// block section packs those bytes.
 pub(crate) struct Member<'a> {
     path: &'a str,
     stored: &'a [u8],
@@ -1267,9 +1315,10 @@ impl<'a> Block<'a> {
     }
 }
 
-/// Writes `blocks` as a `version` archive, each in order: its member bytes
-/// (or section), header table, memres sizes, then block header. A tombstone
-/// block's members have no bytes and zero offsets and sizes.
+/// Writes `blocks` as one `version` archive. Each block goes out in
+/// order: member bytes or memres section first, then header table, then
+/// memres sizes, then block header. A tombstone block's members carry no
+/// bytes. Their offsets and sizes are zero.
 pub(crate) fn write(version: Version, blocks: &[Block], level: u32) -> Result<Vec<u8>> {
     let l = version.layout();
     ensure!(!blocks.is_empty(), "an archive needs a block");
@@ -1288,7 +1337,8 @@ pub(crate) fn write(version: Version, blocks: &[Block], level: u32) -> Result<Ve
                 crypt(&mut out[at..]);
             }
         };
-        // Deflated, unless what was read inflates to the same bytes.
+        // Deflate fresh bytes here. Reuse a kept stream only when it
+        // inflates to those same bytes.
         let zlib = |raw: &[u8], kept: Option<&[u8]>| -> Result<Vec<u8>> {
             match kept {
                 Some(k) if inflate(k, raw.len() as u64).is_ok_and(|i| i == raw) => Ok(k.to_vec()),
@@ -1302,10 +1352,10 @@ pub(crate) fn write(version: Version, blocks: &[Block], level: u32) -> Result<Ve
                 l.push_file(&mut table, m.path, [0, 0, 0, m.timestamp, m.unknown])?;
             }
         } else if flags.memres() && !b.members.is_empty() {
-            // Offsets count from the section's start; stored and raw size
-            // are both the file's, as 2070's memres records have them. An
-            // empty memres block has no section, nor its sizes (2070's
-            // addon1.rda has three).
+            // Count offsets from the section start. Stored size and raw
+            // size both hold the file size. 2070's memres records do the
+            // same. An empty memres block has no section and no sizes.
+            // 2070's addon1.rda holds three such blocks.
             let mut raw = Vec::new();
             for m in &b.members {
                 let (at, len) = (raw.len() as u64, m.stored.len() as u64);
@@ -1366,10 +1416,10 @@ pub(crate) fn write(version: Version, blocks: &[Block], level: u32) -> Result<Ve
     Ok(out)
 }
 
-/// A zlib stream with the header bytes `78 01`, whatever the level. The
-/// engine's inflater compares the first two bytes against
-/// exactly `78 01` and fails the read otherwise; the level bits are only a
-/// hint, so `78 01` is valid zlib for any level (0x7801 % 31 == 0).
+/// Builds a zlib stream with header bytes `78 01`, at any level. The
+/// engine inflater checks the first two bytes for exactly `78 01`. It
+/// fails the read on any other pair. The level bits are a hint alone, so
+/// `78 01` is valid zlib at any level. The check is `0x7801 % 31 == 0`.
 fn deflate(data: &[u8], level: u32) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(data.len() / 2 + 6);
     out.extend_from_slice(&[0x78, 0x01]);
@@ -1382,7 +1432,8 @@ fn deflate(data: &[u8], level: u32) -> Result<Vec<u8>> {
 
 fn adler32(data: &[u8]) -> u32 {
     const MOD: u32 = 65521;
-    // 5552 bytes is the longest run before `b` can overflow u32.
+    // 5552 bytes is the longest safe run. A longer run can overflow `b`
+    // as u32.
     let (mut a, mut b) = (1u32, 0u32);
     for chunk in data.chunks(5552) {
         for &byte in chunk {
@@ -1395,8 +1446,10 @@ fn adler32(data: &[u8]) -> u32 {
     (b << 16) | a
 }
 
-// Writer-side path rules: `/` form, no `.`/`..`, no drive letter, fits the
-// 520-byte UTF-16 slot. Case is kept; the engine folds it at lookup.
+// Clean a path for the writer. Force `/` form. Drop empty and `.`
+// segments. Reject `..` and drive letters. The result must fit the
+// 520-byte UTF-16 slot. Keep letter case as given. The engine folds case
+// at lookup time.
 fn clean_pack_path(path: &str) -> Result<String> {
     let p = path.trim().replace('\\', "/");
     ensure!(
@@ -1488,8 +1541,8 @@ mod tests {
         }
     }
 
-    // Both fast paths against the slow one, on paths built from the
-    // characters normalizing cares about, with junk after the NUL.
+    // Test both fast paths against the slow path. Build paths from the
+    // characters normalization cares about. Put junk after the NUL.
     #[test]
     fn stored_paths_key_as_normalize_path_does() {
         let alphabet: [u16; 12] = [
@@ -1520,7 +1573,8 @@ mod tests {
                 _ => next() as usize % 40,
             }
             .min(MAX_PATH_UNITS + 1);
-            // Mostly plain paths, so the fast path is what gets tested.
+            // Use plain paths for most cases. The fast path then gets
+            // real coverage.
             let plain = round % 3 != 0;
             let mut raw = vec![0u8; PATH_BYTES];
             for i in 0..len {
@@ -1553,8 +1607,8 @@ mod tests {
         assert!(fast_hits.iter().all(|&h| h > 40_000), "{fast_hits:?}");
     }
 
-    // A 2070 mod packed the way a caller outside formats packs it, through
-    // the public API alone, reads back as v2.0 with every member intact.
+    // Pack a 2070 mod through the public API alone, as an outside caller
+    // does. It must read back as v2.0, with each member intact.
     #[test]
     fn a_mod_packs_as_v20_and_reads_back() {
         let mut p = Packer::new(PackOptions::default().version(Version::V20));
@@ -1618,8 +1672,8 @@ mod tests {
         }
     }
 
-    /// The archive's version and its block headers in chain order, with
-    /// where each sits.
+    /// Gives an archive's version and its block headers in chain order.
+    /// Each header comes with its file offset.
     fn chain(bytes: &[u8]) -> (Version, Vec<(usize, BlockHeader)>) {
         let version = Version::of(bytes).unwrap();
         let l = version.layout();
@@ -1633,7 +1687,8 @@ mod tests {
         (version, out)
     }
 
-    /// Rewrites the block header at `at` as `edit` changes it.
+    /// Rewrites the block header at `at`. The `edit` closure changes it
+    /// first.
     fn patch(bytes: &mut [u8], at: usize, edit: impl FnOnce(&mut BlockHeader)) {
         let l = Version::of(bytes).unwrap().layout();
         let mut h = l.block(&bytes[at..]);
@@ -1641,13 +1696,13 @@ mod tests {
         l.put_block(&mut bytes[at..], &h).unwrap();
     }
 
-    // Two live blocks repeating a path, then a tombstone block, then a block
-    // that brings a tombstoned path back.
+    // Build two live blocks that repeat one path. Add a tombstone block.
+    // Add one more block that brings a tombstoned path back.
     #[test]
     fn last_wins_and_tombstones_within_one_chain() {
         for version in Version::ALL {
             let blocks = [
-                // graphics_ui.rda opens with an empty block
+                // graphics_ui.rda opens with an empty block. Mirror it.
                 Block::new(0, vec![]),
                 Block::new(
                     0,
@@ -1674,11 +1729,12 @@ mod tests {
 
             let (_, headers) = chain(&out);
             assert_eq!(headers.len(), blocks.len());
-            // A pointer past EOF must fail, not end the chain quietly.
+            // A pointer past end of file must fail. It must not end the
+            // chain in silence.
             let mut bad = out.clone();
             patch(&mut bad, headers[1].0, |h| h.next = out.len() as u64 + 1);
             assert!(Archive::parse(bad, "bad").is_err());
-            // So must a cycle.
+            // A cycle must fail the same way.
             let mut cyc = out;
             patch(&mut cyc, headers[2].0, |h| h.next = headers[1].0 as u64);
             assert!(Archive::parse(cyc, "cycle").is_err());
@@ -1689,7 +1745,7 @@ mod tests {
     fn nested_island_shape_parses() {
         let mut p = Packer::new(PackOptions::island());
         p.add("gamedata.data", &text(50_000)).unwrap();
-        p.add("rd3d.data", &noise(1000)).unwrap(); // forced zlib even if it grows
+        p.add("rd3d.data", &noise(1000)).unwrap(); // Island shape forces zlib, even as it grows.
         let a = Archive::parse(p.encode().unwrap(), "island.a7m").unwrap();
         let names: Vec<_> = a.entries().iter().map(|e| &*e.path).collect();
         assert_eq!(names, ["gamedata.data", "rd3d.data"]);
@@ -1699,8 +1755,8 @@ mod tests {
 
     #[test]
     fn zlib_members_carry_the_header_the_engine_accepts() {
-        // The engine fails any read whose stream does not start `78 01`;
-        // standard encoders write `78 9c` at default level.
+        // The engine fails a read when its stream lacks the `78 01`
+        // start. Standard encoders write `78 9c` at default level.
         let mut p = Packer::new(PackOptions::island());
         let data = text(200_000);
         p.add("gamedata.data", &data).unwrap();
@@ -1710,7 +1766,8 @@ mod tests {
         let stream = &bytes[e.offset as usize..(e.offset + e.compressed_size) as usize];
         assert_eq!(stream[..2], [0x78, 0x01]);
         assert!(e.compressed_size < e.raw_size / 10, "still compresses");
-        // ZlibDecoder checks the adler32 trailer.
+        // Decode with the stock decoder here. It checks the adler32
+        // trailer for us.
         let mut back = Vec::new();
         ZlibDecoder::new(stream).read_to_end(&mut back).unwrap();
         assert_eq!(back, data);
@@ -1761,7 +1818,8 @@ mod tests {
         crate::vfs::install_dir("ANNO117_DIR")
     }
 
-    // Independent check: bytes must match what rda.py extracts.
+    // Check reads against an outside tool. The bytes must match rda.py's
+    // extract output.
     #[test]
     fn real_reads_match_python_extract() {
         let Some(game) = game_dir() else { return };
@@ -1831,9 +1889,9 @@ mod tests {
         }
     }
 
-    /// A v2.0 archive as Anno 2070 writes them: one encrypted zlib block of
-    /// `plain` files, then one encrypted zlib memres block of `resident`
-    /// ones.
+    /// Builds a v2.0 archive in Anno 2070's form. One encrypted zlib block
+    /// holds the `plain` files. One encrypted zlib memres block holds the
+    /// `resident` files.
     fn v20(plain: &[(&str, &[u8])], resident: &[(&str, &[u8])]) -> Vec<u8> {
         let zlib: Vec<Vec<u8>> = plain.iter().map(|(_, d)| deflate(d, 6).unwrap()).collect();
         let sealed = BlockFlags::ZLIB | BlockFlags::ENCRYPTED;
@@ -1858,8 +1916,9 @@ mod tests {
         write(Version::V20, &blocks, 6).unwrap()
     }
 
-    // Anno 2070's archives: UTF-16 magic, u32 fields, encrypted tables and
-    // payloads, memres sections; every member reads back as written.
+    // Cover Anno 2070 archive traits here: UTF-16 magic, u32 fields,
+    // encrypted tables and payloads, and memres sections. Each member
+    // must read back as written.
     #[test]
     fn v20_archives_decrypt_and_read() {
         let script = text(3000);
@@ -1885,8 +1944,9 @@ mod tests {
         let path = dir.path().join("maindata/Data0.rda");
         std::fs::write(&path, &bytes).unwrap();
         assert!(Archive::sniff(&path));
-        // As the install index reads it: the tables decrypted in place, the
-        // archive kept for reads with only its section table.
+        // Read it again through the install index. That path decrypts
+        // tables in place. It keeps the archive for payload reads, with
+        // its section table alone.
         let install =
             crate::vfs::Install::open(dir.path(), crate::vfs::Install::DATA_FIRST).unwrap();
         for (path, data) in plain.iter().chain(resident) {
@@ -1898,10 +1958,12 @@ mod tests {
     fn v20_damage_is_refused() {
         let mut bytes = v20(&[("x.txt", b"hello")], &[("y.txt", b"y")]);
         let first = chain(&bytes).1[0].0;
-        // The first block's header table size, past what precedes it.
+        // Break the first block's header table size. Push it past the
+        // bytes before the table.
         patch(&mut bytes, first, |h| h.table_stored = u32::MAX as u64);
         assert!(Archive::parse(bytes, "bad").is_err());
-        // v2.0 has no room for a word above 4 GiB, and v2.2 no encryption.
+        // v2.0 has no room for a word above 4 GiB. v2.2 has no encrypted
+        // blocks in this writer.
         let mut word = vec![0; Layout::V20.word];
         assert!(
             Layout::V20
@@ -1912,8 +1974,9 @@ mod tests {
         assert!(write(Version::V22, &[sealed], 6).is_err());
     }
 
-    /// A shipped archive's chain as blocks for [`write`], each member's
-    /// stored bytes, table and section as the archive stores them.
+    /// Holds a shipped archive's chain as blocks for [`write`]. It keeps
+    /// each member's stored bytes. It keeps each table and section stream
+    /// in stored form too.
     struct Shipped {
         version: Version,
         blocks: Vec<ShippedBlock>,
@@ -2005,22 +2068,24 @@ mod tests {
         }
     }
 
-    // Needs the installs: shipped archives of each version, read into blocks
-    // and written back, come out byte for byte. 2070's zlib streams are kept
-    // as stored (no zlib setting reproduces its packer's), everything around
-    // them is written: header, chain, tables, encryption, memres sections and
-    // tombstones.
+    // This test needs the game installs. It reads shipped archives of
+    // each version into blocks. It writes them back. The result must
+    // match byte for byte. It keeps 2070's zlib streams in stored form.
+    // No zlib setting here matches that packer's output. The writer still
+    // writes all else: header, chain, tables, encryption, memres sections
+    // and tombstones.
     #[test]
     fn shipped_archives_write_back_byte_exact() {
         let goldens: [(&str, &[&str]); 3] = [
-            // empty blocks; tombstones; memres sections and plain blocks
+            // These archives cover empty blocks and tombstones. They
+            // cover memres sections and plain blocks too.
             (
                 "ANNO2070_DIR",
                 &["addon_ger1.rda", "eng8.rda", "patch8.rda"],
             ),
-            // 117's own packer leaves gaps before some blocks (infotips.rda
-            // starts its data at 1024, not 792); the writer packs back to
-            // back, so its goldens are archives without gaps.
+            // 117's packer leaves gaps before some blocks. infotips.rda
+            // starts its data at 1024, not 792. This writer packs blocks
+            // back to back. Its golden archives must have no gaps.
             ("ANNO117_DIR", &["file_browse_patterns.rda"]),
             ("ANNO1800_DIR", &["data5.rda"]),
         ];
@@ -2043,8 +2108,9 @@ mod tests {
         }
     }
 
-    // Needs Anno 2070 (ANNO2070_DIR): every archive in maindata opens, and
-    // files from plain, encrypted and memres blocks read as what they are.
+    // This test needs Anno 2070 through ANNO2070_DIR. Each archive in
+    // maindata must open. Files from plain, encrypted and memres blocks
+    // must read back with the right content marks.
     #[test]
     fn real_2070_archives_read() {
         let Some(dir) = crate::vfs::install_dir("ANNO2070_DIR") else {
@@ -2055,7 +2121,7 @@ mod tests {
         for item in std::fs::read_dir(&maindata).unwrap() {
             let path = item.unwrap().path();
             if !Archive::sniff(&path) {
-                // checksums.rda is a text list, not an archive.
+                // Skip non-archives here. checksums.rda is a text list.
                 continue;
             }
             Archive::open(&path).unwrap();
@@ -2070,7 +2136,8 @@ mod tests {
             .find(|e| e.flags.memres() && e.path.ends_with(".cfg"))
             .unwrap();
         let text = data2.read(cfg).unwrap();
-        // 2070's cfgs are its serializer's XML: every element `m_`-named.
+        // 2070 cfgs use its serializer's XML. Each element name carries
+        // an `m_` prefix.
         assert!(text.starts_with(b"<m_Config>"), "{}", cfg.path);
         let plain = (data2.entries().iter())
             .find(|e| !e.flags.encrypted() && e.path.ends_with(".dds"))
@@ -2082,10 +2149,11 @@ mod tests {
         );
     }
 
-    // Opening an install with its archives' header tables out of the page
-    // cache, as after a restart: only the pages of tables and block headers
-    // are dropped (`posix_fadvise`), not the rest of the archives. Pages
-    // another process maps stay. `cargo test --release -p anno-formats
+    // Open an install with header tables out of the page cache. That
+    // state matches a cold start after a restart. This test drops only
+    // table and block-header pages, through `posix_fadvise`. It leaves
+    // the rest of each archive cached. Pages another process maps stay in
+    // cache too. Run it with `cargo test --release -p anno-formats
     // index_build_cold -- --ignored --nocapture`.
     #[cfg(target_os = "linux")]
     #[test]
@@ -2121,7 +2189,8 @@ mod tests {
                 for (from, to) in spans {
                     let from = from & !4095;
                     dropped += to - from;
-                    // SAFETY: a plain advisory call on an open descriptor.
+                    // SAFETY: This call only advises the kernel. It runs
+                    // on an open file descriptor.
                     let r = unsafe {
                         libc::posix_fadvise(
                             file.as_raw_fd(),
@@ -2135,7 +2204,7 @@ mod tests {
             }
             let majflt = || {
                 let mut u: libc::rusage = unsafe { std::mem::zeroed() };
-                // SAFETY: `u` is a valid out pointer.
+                // SAFETY: `u` is a valid out pointer for this call.
                 unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) };
                 u.ru_majflt
             };

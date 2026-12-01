@@ -1,16 +1,19 @@
-// Converts 117's model cfgs to and from the neutral model (core::neutral).
-// Reading flattens a cfg: every mesh part and decal of it and of its
-// sub-models (houses carry torches, wall ends are stone blocks) becomes a
-// piece at its offset, and its particles, lights and effect sub-models
-// become effects. Decals, particles and lights keep their cfg entry whole.
-// Writing makes one cfg per mesh piece, modelled on a shipped prop: the
-// palm for plants (vertex colours carry wind and AO), a rock otherwise. A
-// decal becomes a decal-only cfg and a particle or light a small effect
-// cfg, each with the game's own entry, so a 117 model written again keeps
-// every field of them.
-// 117 loads 1800's rdm meshes unchanged (it ships 1800's palm,
-// `palm_tree_01_04_lod0.rdm`, byte for byte), so a mesh is copied as it is
-// unless its part placement has to be baked in.
+// Converts 117 model cfgs to and from the neutral model (core::neutral).
+//
+// Reading flattens a cfg. Every mesh part and decal in the cfg and its
+// sub-models becomes a piece at its offset. Houses carry torches. Wall
+// ends are stone blocks. Particles, lights, and effect sub-models become
+// effects. Decals, particles, and lights keep their cfg entry whole.
+//
+// Writing makes one cfg per mesh piece. Each new cfg copies a shipped
+// prop. Plants copy the palm, because vertex colours carry wind and AO.
+// Other pieces copy a rock. A decal becomes a decal-only cfg. A particle
+// or light becomes a small effect cfg. Each keeps the game's own entry,
+// so a 117 model written again keeps every field.
+//
+// 117 loads 1800 rdm meshes unchanged. It ships 1800's palm,
+// `palm_tree_01_04_lod0.rdm`, byte for byte. A mesh therefore copies as
+// it is, unless its part placement must be baked in.
 
 use anno_core::neutral::{
     Effect, Material, Model, Piece, Ported, Shape, Source, texture_files, texture_source,
@@ -777,14 +780,16 @@ mod tests {
             && near(&a.scale, &b.scale)
     }
 
-    // Needs Anno 117. Shipped models with ground decals, particles and
-    // lights, read and written again into a mod folder: each decal comes
-    // back as a decal-only cfg whose entry is the shipped one byte for
-    // byte, each particle and light as an effect cfg whose entry matches
-    // the shipped one but for its placement, which the effect's offset and
-    // the entry's transformer put back where the shipped file has it. The
-    // shipped side is cut from the file and parsed on its own, not through
-    // the reader.
+    // Needs Anno 117.
+    // The test reads shipped models with ground decals, particles, and
+    // lights. It writes them again into a mod folder.
+    // Each decal comes back as a decal-only cfg. Its entry matches the
+    // shipped entry byte for byte.
+    // Each particle and light comes back as an effect cfg. Its entry
+    // matches the shipped entry except for placement. The effect offset
+    // and the entry transformer restore that placement.
+    // The test cuts the shipped side from the file. It parses that side
+    // on its own, not through the reader.
     #[test]
     fn shipped_decals_and_effects_survive_a_write() {
         let Some(install) = install() else { return };

@@ -59,9 +59,9 @@ pub enum Kind {
     /// most islands, painted mostly over marsh on celtic ones. Undecoded.
     Fog,
     /// `IrrigationManager/m_StaticTileGrid`, sparse u8 per 1 m: the marsh
-    /// mask of celtic islands, the game's marsh tile value on marsh ground
-    /// (117's `IslandRules::marsh_tile`). Roman islands
-    /// store only the header (no size) and have no such layer.
+    /// mask of celtic islands. Marsh ground holds the game's marsh tile
+    /// value (117's `IslandRules::marsh_tile`). Roman islands store only
+    /// the header (no size) and have no such layer.
     Marsh,
 }
 
@@ -140,9 +140,9 @@ pub struct Layer {
     pub height: usize,
     /// Edge length of one cell in metres.
     pub cell_metres: f32,
-    /// Copy-on-write, so copies of a `Grids` (undo steps) share every
-    /// layer an edit leaves alone: a sculpt stroke's land sync copied all
-    /// 14 layers and their originals, 20 MB a step on the continental
+    /// Copy-on-write. Copies of a `Grids` (undo steps) share every layer
+    /// an edit leaves alone. A sculpt stroke's land sync once copied all
+    /// 14 layers and their originals: 20 MB a step on the continental
     /// island. Public, with [`Values`], for Track A's undo-memory baseline,
     /// which counts the bytes and whether undo steps share them.
     pub values: Arc<Values>,

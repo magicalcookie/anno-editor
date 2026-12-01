@@ -28,7 +28,7 @@ pub enum View {
     /// A small picture in some other format: the kind's `decode`, or the
     /// shell's Windows cursor reader when it has none.
     Picture,
-    /// Drawn in 3D.
+    /// The viewer draws this in 3D.
     Model,
     /// Opens in the island editor where the game has `islands()`.
     Island,
@@ -49,7 +49,6 @@ pub type Decode = fn(&[u8]) -> anyhow::Result<(Texture, String)>;
 /// meshes, and skips a name with a space in it (one shipped 117 mesh).
 pub type Deps = fn(&[u8]) -> Vec<String>;
 
-/// One kind of file.
 #[derive(Clone, Copy)]
 pub struct Kind {
     pub id: &'static str,
@@ -224,7 +223,7 @@ pub struct Ports {
 }
 
 impl Ports {
-    /// Bringing in no props.
+    /// This value brings in no props.
     pub const NONE: Ports = Ports {
         props_from: &[],
         prop_ext: "",

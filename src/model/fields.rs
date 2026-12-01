@@ -1,9 +1,10 @@
-// Owns the inspector's field grid: an entry's fields grouped by the config
-// they sit in (a material's under its name, folding), each edited by what
-// it holds: a flag as a check box, a number with steps, `.x/.y/.z` siblings
-// as one vector row, `.r/.g/.b` as a colour with its swatch, a file path
-// with the asset picker and drops from the Asset browser, the rest as text.
-// A filter narrows the grid by name.
+// Owns the inspector's field grid. It groups an entry's fields by the
+// config they sit in. A material's fields sit under its name and fold.
+// Each field edits by what it holds. A flag edits as a check box. A number
+// edits with steps. `.x/.y/.z` siblings edit as one vector row. `.r/.g/.b`
+// edits as a colour with its swatch. A file path edits with the asset
+// picker and takes drops from the Asset browser. The rest edit as text. A
+// filter narrows the grid by name.
 
 use super::{Field, ModelEditor, picker::Kind};
 use crate::browser::AssetDrag;
@@ -39,16 +40,18 @@ impl Cell {
     }
 }
 
-/// The leaves of one config: an entry's own, or a nested material's.
+/// Holds the leaves of one config. The config is an entry itself or a
+/// nested material.
 struct Group {
-    /// Unique among the entry's groups: folds by it.
+    /// Unique among the entry's groups. Folding keys on it.
     key: String,
     heading: String,
     cells: Vec<Cell>,
 }
 
-/// Names that read as switches when their value is 0 or 1: the shaders'
-/// `SOMETHING_ENABLED` and the cfgs' `cUseX`, `IsX`, `Looped`, …
+/// Says whether a name reads as a switch when its value is 0 or 1. The
+/// shaders' `SOMETHING_ENABLED` counts. So do the cfgs' `cUseX`, `IsX` and
+/// `Looped`.
 fn flaggy(name: &str) -> bool {
     let caps = name
         .chars()
@@ -60,7 +63,8 @@ fn flaggy(name: &str) -> bool {
     caps || words.iter().any(|w| name.contains(w))
 }
 
-/// What a path field names, by its value's extension and its name.
+/// Works out what a path field names. It reads the value's extension and
+/// the field's name.
 fn path_kind(m: &ModelEditor, leaf: Id, name: &str, text: &str) -> Option<Kind> {
     let lower = text.to_ascii_lowercase();
     let ext = lower.rsplit_once('.').map(|(_, e)| e);
@@ -86,8 +90,8 @@ fn path_kind(m: &ModelEditor, leaf: Id, name: &str, text: &str) -> Option<Kind> 
     }
 }
 
-/// The cells of `id`'s own leaves, siblings folded into vector and colour
-/// rows.
+/// Builds the cells for `id`'s own leaves. It folds siblings into vector
+/// and colour rows.
 fn cells(m: &ModelEditor, id: Id) -> Vec<Cell> {
     let doc = &m.doc;
     let leaves: Vec<Id> = (doc.children(id))
@@ -134,9 +138,10 @@ fn cells(m: &ModelEditor, id: Id) -> Vec<Cell> {
     out
 }
 
-/// `id`'s groups, depth first: its own leaves, then each nested config's
-/// under a heading (its `Name`, else the list it is in). The Transformer
-/// edits as the placement above.
+/// Collects `id`'s groups, depth first. Its own leaves come first. Each
+/// nested config follows under a heading. The heading is its `Name`, else
+/// the list it sits in. The Transformer stays out. It edits as the
+/// placement above the grid.
 fn groups(m: &ModelEditor, id: Id, heading: &str, key: &str, out: &mut Vec<Group>) {
     let doc = &m.doc;
     let own = cells(m, id);
@@ -172,8 +177,8 @@ fn groups(m: &ModelEditor, id: Id, heading: &str, key: &str, out: &mut Vec<Group
     }
 }
 
-/// The value a typed number steps by: whole for whole numbers, else a
-/// tenth of its size's order, at least a hundredth.
+/// Gives the step for a typed number. Whole numbers step by 1. Others
+/// step by a tenth of their size's order, and by at least a hundredth.
 fn step_of(text: &str) -> f32 {
     let v: f32 = text.parse().unwrap_or(0.);
     if !text.contains('.') && !text.contains('e') {
@@ -183,13 +188,14 @@ fn step_of(text: &str) -> f32 {
     (order / 10.).max(0.01)
 }
 
-/// Text without float noise: `1.2000000476837158` as `1.2`.
+/// Formats a number without float noise. `1.2000000476837158` reads as
+/// `1.2`.
 fn number_text(v: f32) -> String {
     let rounded = (v * 1e5).round() / 1e5;
     format!("{rounded}")
 }
 
-/// A click that starts typing into `leaf`.
+/// Builds the click handler that starts typing into `leaf`.
 fn edit(
     leaf: Id,
     filter: Filter,
@@ -204,7 +210,7 @@ fn edit(
     })
 }
 
-/// A click that sets `leaf` to `value`.
+/// Builds the click handler that sets `leaf` to `value`.
 fn set(
     leaf: Id,
     value: String,
@@ -234,7 +240,8 @@ fn row() -> Div {
 }
 
 impl Editor {
-    /// The field grid of `entry`, filtered by the inspector's filter.
+    /// Renders the field grid for `entry`. The inspector's filter narrows
+    /// it.
     pub(super) fn render_fields(
         &mut self,
         entry: Id,
@@ -272,8 +279,9 @@ impl Editor {
             if shown.is_empty() {
                 continue;
             }
-            // An entry's own fields open; nested configs (materials) folded,
-            // a building's twenty would bury the rest. A filter opens all.
+            // An entry's own fields start open. Nested configs start
+            // folded. A building has twenty materials, and they would bury
+            // the rest. A filter opens all groups.
             let mut rows = div().flex().flex_col().gap_1();
             for cell in shown {
                 rows = rows.child(self.render_cell(cell, cx));
@@ -403,7 +411,7 @@ impl Editor {
                                     cx,
                                 )),
                             )
-                            // A file from the Asset browser lands here.
+                            // A drop from the Asset browser sets the field.
                             .on_drop(cx.listener(move |this, drag: &AssetDrag, _, cx| {
                                 if let Some(m) = &mut this.model {
                                     m.set_value(leaf, &kind.cfg_path(&drag.0));
@@ -455,7 +463,7 @@ mod tests {
             (step_of("3"), step_of("0.5"), step_of("12.5")),
             (1., 0.01, 1.)
         );
-        // 1.2 as an f32 is 1.20000005 widened; it reads back as typed.
+        // 1.2 as an f32 widens to 1.20000005. It still reads back as typed.
         assert_eq!(number_text(1.2), "1.2");
     }
 }

@@ -1,6 +1,6 @@
-// The kinds of file 2070 holds beyond core's generic ones: its models and
-// effects, its islands (opened in the island editor) and maps, its many
-// text formats, and its GUI masks (`.abm`), which this file decodes.
+// File kinds 2070 adds to core's generic ones: models and effects,
+// islands (island editor) and maps, many text formats, and GUI masks
+// (`.abm`). This file decodes the masks.
 
 use anno_core::files::{CFG, FC, Group, IFO, Kind, RDM, View};
 use anyhow::{Context, ensure};
@@ -20,7 +20,7 @@ pub static KINDS: &[Kind] = &[
         &["isd"],
         Some(View::Island),
     ),
-    // XML with binary values: a world's island layout, opened in the map
+    // XML with binary values. A world's island layout; opens in the map
     // editor.
     Kind::ext("www", "World", Group::Islands, &["www"], Some(View::Map)),
     Kind {
@@ -47,9 +47,10 @@ pub static KINDS: &[Kind] = &[
     ),
 ];
 
-/// A 1-bit mask, the GUI's, beside its art: "ABM", a version byte, width
-/// and height, then rows of bits, least significant first, each row whole
-/// bytes. Set bits draw white on clear.
+/// Decodes a 1-bit GUI mask stored beside its art. Layout: "ABM", a
+/// version byte, width and height, then bit rows. Bits run least
+/// significant first. Each row pads to whole bytes. Set bits draw white
+/// on clear.
 fn abm(bytes: &[u8]) -> anyhow::Result<(Texture, String)> {
     ensure!(
         bytes.len() >= 12 && bytes.starts_with(b"ABM"),

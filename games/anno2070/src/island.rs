@@ -1,14 +1,13 @@
-// A 2070 island (`.isd`) as the editor's core island. Heights at their 1 m
-// corners, paint in its own `Layers` form and the two authored blocker
-// grids come into the document through the `.isd` codec; they go
-// back through its writers into a fresh parse of the file as loaded: the codec's rules (gameplay
-// heights, `Flags`, the submarine blocker) apply, and everything the document
-// doesn't hold is carried byte for byte. Blocking lifted ground is the
-// editor's: it blocks as the heights change, so the path blockers save as
-// the document shows them. Trees,
-// rocks and grass come in as the document's props and buildings, walls,
-// units and decoration as its objects, and their edits go back into their
-// records (`objects`).
+// A 2070 island (`.isd`) as the editor's core island. Heights at 1 m
+// corners, paint in `Layers` form, and the two authored blocker grids
+// enter the document through the `.isd` codec. They go back through its
+// writers into a fresh parse of the loaded file. The codec's rules then
+// apply: gameplay heights, `Flags`, and the submarine blocker. Anything
+// the document does not hold carries byte for byte. The editor blocks
+// lifted ground itself, as heights change. Path blockers therefore save
+// as the document shows them. Trees, rocks, and grass become props.
+// Buildings, walls, units, and decoration become objects. Their edits go
+// back into their records (`objects`).
 // Engine addresses here are Anno5.exe build 11514956 (Steam).
 
 use std::ops::RangeInclusive;
@@ -64,11 +63,11 @@ pub fn registry(install: &Install) -> Result<Arc<Registry>> {
     Ok(Arc::new(Registry::new(textures, scale)?))
 }
 
-/// Island `path` from `install`, its objects drawn with the models
-/// `assets`, the install's database, names. Without it (the editor's is
-/// still loading, or a tool has none) the open reads the database itself.
-/// The first open starts indexing the install's shipped records, which
-/// Place and conversion copy (`objects::Shipped`).
+/// Opens island `path` from `install`. `assets` names the models its
+/// objects draw with. Without it, the open reads the database itself.
+/// That covers an editor database still loading, and tools with none.
+/// The first open also starts the shipped-record index. Place and
+/// conversion copy from it (`objects::Shipped`).
 pub fn read(
     install: &Install,
     path: &str,

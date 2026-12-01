@@ -496,8 +496,8 @@ fn area_lights_outline_their_shape() {
 
 // A torch the game lights only by night (its DAYNIGHT_TRANSFORM) gives the
 // view no light by day. N turns the view to night and lights it where its
-// marker is; while playback runs its ColorGraph flickers it, and back to
-// day it fades out over its FadeTime.
+// marker is. While playback runs, its ColorGraph flickers it. Back to day
+// it fades out over its FadeTime.
 #[test]
 fn night_lights_the_torch_and_playback_flickers_it() {
     const TORCH: &str = "data/base/graphics/library/effects/fire/fire_torch_daynight_01.cfg";

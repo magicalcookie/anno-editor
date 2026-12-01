@@ -33,6 +33,12 @@ const HOLD: Duration = Duration::from_secs(2);
 /// large: 64² of BC7 with its mips is 5.4 KB, and a placement coming into
 /// view shows that at once.
 const FLOOR_SIDE: u32 = 64;
+/// Texels, mips counted, of the textures shrinks make in one frame: 48 MB
+/// of BC7. Levels let go after one hold all went on one frame: on
+/// the continental island hundreds of textures each made a new texture
+/// and copied across at once, old and new held together, a frame's spike.
+/// The largest go first; the rest wait for the next frames.
+const SHRINK_TEXELS: u64 = 48 << 20;
 
 /// Texel reads from disk for every renderer in the process: a fixed set of
 /// threads, and at most that many reads waiting or running, so a frame that
@@ -253,11 +259,16 @@ impl Residency {
     /// Forgets every arena heard of, for a new device's; the tests'
     /// settings stay.
     pub fn restart(&mut self) {
-        *self = Self {
+        *self = self.fresh();
+    }
+
+    /// A new arena's residency, under the same hold and test settings.
+    pub fn fresh(&self) -> Self {
+        Self {
             hold: self.hold,
             whole: self.whole,
             ..Self::default()
-        };
+        }
     }
 
     /// One frame's residency for the textures `slots` binds (`None`
@@ -307,6 +318,7 @@ impl Residency {
         let heard = self.heard == Some(arena);
         let mut stepped = Stepped::default();
         let mut grow: Vec<(u32, usize, u32)> = Vec::new();
+        let mut shrink: Vec<(u64, usize, u32)> = Vec::new();
         self.due = false;
         let mut floors_met = true;
         for (i, t) in slots.iter().enumerate() {
@@ -346,10 +358,16 @@ impl Residency {
                 continue;
             }
             m.upgrade = None;
-            if kept > base {
-                drop(live);
-                t.shrink(gpu, encoder, kept);
-                stepped.rebind = true;
+            // Not before a view has answered for this arena: until then
+            // the floors are all it hears, and a new arena (a new piece
+            // list) let every texture go to them for a frame.
+            if kept > base && heard {
+                let top = |level: u32| {
+                    let [w, h] = [t.layout.width, t.layout.height].map(|v| u64::from(v >> level));
+                    w.max(1) * h.max(1)
+                };
+                // What letting go frees, and what the new texture holds.
+                shrink.push((top(base) - top(kept), i, kept));
                 continue;
             }
             if finest > base {
@@ -369,6 +387,22 @@ impl Residency {
                     RELEASED.store(true, Ordering::Relaxed);
                 }
             }
+        }
+        shrink.sort_unstable_by_key(|&(freed, ..)| std::cmp::Reverse(freed));
+        let mut made = 0u64;
+        for &(_, i, kept) in &shrink {
+            let t = slots[i].as_ref().expect("shrinks a texture");
+            let texels = (u64::from(t.layout.width >> kept).max(1))
+                * u64::from(t.layout.height >> kept).max(1)
+                * 4
+                / 3;
+            if made > 0 && made + texels > SHRINK_TEXELS {
+                self.due = true;
+                break;
+            }
+            made += texels;
+            t.shrink(gpu, encoder, kept);
+            stepped.rebind = true;
         }
         self.wanted = grow.len();
         self.floors_met = floors_met.then_some(arena);

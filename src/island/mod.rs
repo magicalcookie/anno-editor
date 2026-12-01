@@ -1,10 +1,11 @@
-// Owns the island workspace state: tools, brushes, selection, both viewports
-// and their GPU scenes, and input. The document lives in `doc`, the panes in
-// `panels`, the island's look in `crate::terrain`.
+// Owns the island workspace state. It holds the tools, brushes, selection,
+// both viewports with their GPU scenes, and input. The document lives in
+// `doc`. The panes live in `panels`. The island's look lives in
+// `crate::terrain`.
 //
-// Terrain draws as one mesh per heightfield tile; a dab rebuilds only the
-// tiles it touched and every other tile keeps its GPU buffers. Props draw as
-// markers until model (.rdm) decoding exists.
+// Terrain draws as one mesh per heightfield tile. A dab rebuilds only the
+// tiles it touched. Every other tile keeps its GPU buffers. An item draws
+// as a marker only while its model has not loaded.
 
 /// Problems as a status line names them: "Start island without a harbour
 /// coast; 3 × Props whose model the install lacks".
@@ -132,9 +133,9 @@ pub enum Tool {
     River,
 }
 
-/// How the buildable overlay draws a ground point: unbuildable land hatched
-/// red, the edge of buildable land bright, harbour pads teal, buildable land
-/// left as it is so the ground still reads.
+/// How the buildable overlay draws a ground point. Unbuildable land gets
+/// red hatching. The edge of buildable land draws bright. Harbour pads draw
+/// teal. Buildable land stays as it is, so the ground still reads.
 fn buildable_overlay(layer: &anno_formats::a7m::grids::Layer, p: Vec3) -> Option<([f32; 3], f32)> {
     let rgb = |c: u32| [(c >> 16) & 255, (c >> 8) & 255, c & 255].map(|v| v as f32 / 255.);
     let at = |x: f32, z: f32| grids::value_at(layer, x, z);
@@ -384,15 +385,16 @@ pub enum Shading {
     Materials,
 }
 
-/// Items a gizmo drag moves on the CPU at most; more move on the GPU
-/// (`Renderer::drag_selection`) and reach the document on release. 2k
-/// items take about 0.5 ms a frame on the CPU; 20k took 5 ms.
+/// Most items a gizmo drag moves on the CPU. Larger drags move on the GPU
+/// (`Renderer::drag_selection`) and reach the document on release. 2k items
+/// take about 0.5 ms a frame on the CPU. 20k took 5 ms.
 const GPU_DRAG: usize = 2048;
 
-/// High word of the IDs the editor gives objects it generates (sound spots,
-/// build blockers), so a rerun replaces its own and leaves hand-placed ones.
-/// It is a normal game object ID: bits 50..61 are a per-session editor tag
-/// on shipped objects, and none of the 89 shipped islands uses 0xED1.
+/// High word for IDs the editor gives objects it generates, such as sound
+/// spots and build blockers. A rerun replaces its own objects and leaves
+/// hand-placed ones alone. It is a normal game object ID. Bits 50..61 hold
+/// a per-session editor tag on shipped objects. None of the 89 shipped
+/// islands uses 0xED1.
 const GENERATED_ID_HIGH: u64 = (0x8000_0001 | 0xED1 << 18) << 32;
 
 fn is_generated(id: u64) -> bool {
@@ -1000,11 +1002,11 @@ pub struct IslandEditor {
     stale_colors: Rect,
     dirty: Rect,
     scene_stale: bool,
-    /// One instance at the origin, shared by terrain tiles, water and shipped
-    /// meshes. It must be the same `Arc` every refresh: the renderer keys
-    /// batches by their mesh and instance `Arc`s, and a fresh one made every
-    /// tile look new, so a gizmo drag re-uploaded ~100 tile batches and the
-    /// moved item only showed once the drag stopped.
+    /// One instance at the origin. Terrain tiles, water and shipped meshes
+    /// share it. It must stay the same `Arc` at every refresh. The renderer
+    /// keys batches by their mesh and instance `Arc`s. A fresh one made
+    /// every tile look new. A gizmo drag then re-uploaded ~100 tile batches,
+    /// and the moved item showed only once the drag stopped.
     identity: Arc<Instances>,
     cursor: Option<Vec3>,
     editing: Option<TextEdit<Field>>,
@@ -1034,11 +1036,10 @@ struct Parts {
     own_ground: Option<Box<dyn anno_core::game::IslandGround>>,
 }
 
-/// Rivers and lakes as the scene draws them.
 /// The GPU's view of `map` for the ground's tint (`GroundTint`), keyed by
-/// the map's pointer: a control map drawn from the tint map as the GPU
-/// fills and refreshes it, where an RGBA copy was 36 MB on the continental
-/// island. `None` past the 4096² a control map takes.
+/// the map's pointer. A control map draws from the tint map as the GPU
+/// fills and refreshes it. An RGBA copy took 36 MB on the continental
+/// island. Returns `None` past the 4096² a control map takes.
 fn tint_control(map: &Arc<TintMap>) -> Option<(usize, Arc<gpu::ControlMap>, Arc<TintSource>)> {
     if map.width > 4096 || map.height > 4096 {
         return None;
@@ -1653,7 +1654,14 @@ impl IslandEditor {
                         ..Camera::default()
                     },
                     bounds: Bounds::default(),
-                    viewport: renderer.viewport(),
+                    // The Top view is for finding and measuring: drawn at
+                    // half size without shadows, AO or motion, it holds a
+                    // fraction of the 3D view's video memory.
+                    viewport: {
+                        let top = renderer.viewport();
+                        top.set_quality(gpu::Quality::Reduced);
+                        top
+                    },
                     drag: None,
                 },
             ],
@@ -2441,10 +2449,10 @@ impl IslandEditor {
     }
 
     /// Points every tile, and the shipped meshes' tops, at the current
-    /// ground texture or splat, keeping their geometry: a re-bake changes
-    /// only the material, and re-meshing a 1025² island costs ~50 ms.
-    /// Meshes built without UVs (height shading) are re-meshed when a
-    /// texture now needs them.
+    /// ground texture or splat. Their geometry stays. A re-bake changes only
+    /// the material. Re-meshing a 1025² island costs ~50 ms. Meshes built
+    /// without UVs (height shading) get a re-mesh when a texture now needs
+    /// them.
     fn retexture_tiles(&mut self) {
         let splat = self
             .splat
@@ -2727,11 +2735,11 @@ impl IslandEditor {
         Ok(())
     }
 
-    /// Rebuilds the water render bytes that follow the coast before a save.
-    /// The source keeps the loaded heights that the stored bytes belong to:
-    /// only cells whose derived value changed are
-    /// rewritten, so shipped bytes survive where the terrain did not move.
-    /// New islands rebuild everything, their bytes came from the template.
+    /// Rebuilds the water render bytes that follow the coast, before a save.
+    /// The source keeps the loaded heights the stored bytes belong to. Only
+    /// cells whose derived value changed get new bytes. Shipped bytes
+    /// survive where the terrain did not move. New islands rebuild
+    /// everything. Their bytes came from the template.
     fn derive_water(&mut self) {
         let (Some(g), Some(Native::A7m(source))) =
             (&mut self.island.doc.grids, &self.island.native)
@@ -2884,6 +2892,13 @@ impl IslandEditor {
     /// Marks the start of a window frame: CPU frame time counts from here.
     pub fn mark_frame(&self) {
         self.renderer.mark_frame();
+    }
+
+    /// What marks the frame done (`gpu::Renderer::mark_done`), to run once
+    /// the window's frame callback has returned.
+    pub fn frame_done(&self) -> impl FnOnce() + 'static {
+        let renderer = self.renderer.clone();
+        move || renderer.mark_done()
     }
 
     /// The game's region, from the island path.
@@ -3728,13 +3743,12 @@ impl IslandEditor {
         }
     }
 
-    /// Each placed object's owner colour as its rows' instance words
-    /// (`SceneParts::owner_word`), from the player colour View settings
-    /// picks. Placing rows zeroes the words, so this follows every
-    /// placement change; a pick rebuilds the scene and lands here too. A
-    /// game without owner colours sends nothing. The words ride the
-    /// placements' upload and redraw no more than the placement change
-    /// that comes with them already did.
+    /// Sends each placed object's owner colour as its rows' instance words
+    /// (`SceneParts::owner_word`). View settings picks the player colour.
+    /// Placing rows zeroes the words, so this follows every placement
+    /// change. A pick rebuilds the scene and lands here too. A game without
+    /// owner colours sends nothing. The words ride the placements' upload.
+    /// They redraw no more than the placement change already did.
     fn send_owner_words(&mut self) {
         if let Some(words) = self.owner_words() {
             self.renderer.set_instance_words(0, &words);
@@ -3805,8 +3819,17 @@ impl IslandEditor {
             self.retexture_tiles();
         }
         if Some(self.look()) != self.drawn_look {
-            self.dirty = Rect::default();
-            self.rebuild_tiles(None);
+            if self.gpu_heights.is_some() {
+                // The look alone moved (a tool's overlay, Tint, Shading):
+                // the heights stand, so the GPU's copy of them does too,
+                // and only the colours follow. A new height map from the
+                // same heights made the ground's pages start over.
+                self.drawn_look = Some(self.look());
+                self.recolor_terrain(None);
+            } else {
+                self.dirty = Rect::default();
+                self.rebuild_tiles(None);
+            }
         }
         if !self.dirty.is_empty() {
             let rect = std::mem::take(&mut self.dirty);
@@ -4130,15 +4153,16 @@ impl IslandEditor {
                 ground: ambient.ground,
                 // Both games fit four shadow cascades to what the camera
                 // sees (functions_shadow.fxh, SDSM). The island's 4096² map
-                // (64 MB, shared by viewports) is not redrawn per camera
-                // move and spreads a quarter metre a texel over a 768 m
-                // island, so it shades only past three view cascades of
-                // 2048² (48 MB a viewport), which cover the game's 500 m
-                // shadow distance (1800's MAX_SHADOW_DISTANCE_WS; 117 sets
-                // its own at run time). Filtering is the game's: six taps
-                // 1.5 texels out (BRDF_SHADOW_RADIUS, BRDF_SHADOW_SAMPLES).
-                // High, Graphics' default; the View settings' Shadows
-                // switch still turns them off for this island alone.
+                // takes 64 MB and both viewports share it. A camera move
+                // does not redraw it. It spreads a quarter metre a texel
+                // over a 768 m island. It therefore shades only past three
+                // view cascades of 2048² (48 MB a viewport). Those cover
+                // the game's 500 m shadow distance (1800's
+                // MAX_SHADOW_DISTANCE_WS; 117 sets its own at run time).
+                // Filtering follows the game: six taps 1.5 texels out
+                // (BRDF_SHADOW_RADIUS, BRDF_SHADOW_SAMPLES). High is
+                // Graphics' default. The View settings Shadows switch still
+                // turns them off for this island alone.
                 shadows: graphics.shadow_maps().filter(|_| layers.shadows),
                 // Into the horizon's haze, so the island and the sea
                 // beyond the water quad meet the sky without a line.
@@ -4166,10 +4190,10 @@ impl IslandEditor {
             }),
             // Anno's HBAO+ (ambient_ssao.fx) at the preset's AOIntensity.
             // The engine sets its radius, bias, power, scales and screen
-            // radius bounds at run time; these are HBAO+'s defaults but for
-            // a radius reaching about a tree's foot and a rock's crevices,
-            // and a 32 px floor that keeps it on the ground seen from the
-            // strategy camera (estimates).
+            // radius bounds at run time. These values follow HBAO+'s
+            // defaults, with two changes. The radius reaches about a tree's
+            // foot and a rock's crevices. A 32 px floor keeps it on the
+            // ground from the strategy camera. Both are estimates.
             occlusion: graphics.occlusion.then(|| Occlusion {
                 radius: 2.5,
                 strength: ambient.occlusion,
@@ -5127,12 +5151,11 @@ impl IslandEditor {
         self.tool = Tool::Place;
     }
 
-    /// The Library search field is being typed into.
-    /// The Hierarchy's search. Starting a name search folds every group, so
-    /// the matching groups line up from the top: an open 549-row table kept
-    /// the list scrolled inside one group, with no match on screen. Ending
-    /// it opens the selection's group again and scrolls to it. An id search
-    /// ("#518") opens what it finds on its own.
+    /// Sets the Hierarchy's search. A new name search folds every group.
+    /// Matching groups then line up from the top. An open 549-row table once
+    /// kept the list scrolled inside one group, with no match on screen.
+    /// Ending the search opens the selection's group again and scrolls to
+    /// it. An id search ("#518") opens what it finds on its own.
     pub fn set_filter(&mut self, text: String) {
         let (was, is) = (!self.filter.is_empty(), !text.is_empty());
         self.filter = text;
@@ -5150,6 +5173,7 @@ impl IslandEditor {
         }
     }
 
+    /// The Library search text while the user types into its field.
     pub fn library_editing(&self) -> Option<String> {
         self.library_edit.as_ref().map(|e| e.display())
     }
@@ -5167,10 +5191,8 @@ impl IslandEditor {
             && matches!(self.tool, Tool::Harbour | Tool::Slot | Tool::River)
     }
 
-    /// Says why a tool has no shipped records yet. A failed load is not
-    /// retried, so it must not read as "still loading" forever.
-    /// Says why a harbour or slot was not placed; `no_record` when the
-    /// province ships none of the piece.
+    /// Says why a harbour or slot did not place. It uses `no_record` when
+    /// the province ships none of the piece.
     fn say_unplaced(&mut self, why: anno_core::island::Unplaced, what: &str, no_record: &str) {
         use anno_core::island::Unplaced;
         match why {
@@ -5180,6 +5202,8 @@ impl IslandEditor {
         }
     }
 
+    /// Says why a tool has no shipped records yet. The editor does not retry
+    /// a failed load. The message must not read as "still loading" forever.
     fn say_no_records(&mut self, what: &str) {
         if self.harbour_failed {
             self.say(
@@ -7058,10 +7082,10 @@ impl IslandEditor {
     }
 
     /// Moves a gizmo drag's targets to the newest cursor. Motion events
-    /// arrive one by one, up to a thousand a second from a fast mouse, and
-    /// moving 20k items takes about 5 ms: moving them for every event fell
-    /// seconds behind. The frame (`refresh_scene`) and the release apply the
-    /// newest one only.
+    /// arrive one by one. A fast mouse sends up to a thousand a second.
+    /// Moving 20k items takes about 5 ms. Moving them for every event fell
+    /// seconds behind. The frame (`refresh_scene`) and the release apply
+    /// only the newest one.
     fn apply_gizmo(&mut self, view: usize) {
         // A turn still being read when the drag began: ask again, so the
         // drag snaps from the move it arrives on.
@@ -7789,20 +7813,20 @@ impl IslandEditor {
     }
 }
 
-/// The island's top-down color render, `_gamedata/<name>/mapimage_0.dds`,
-/// covering the height grid exactly. Its rows run north to south, opposite to
-/// the grid, so it is flipped here; alpha is forced opaque because the lit
-/// shader cuts out below 0.5. Missing images just disable the mode.
-/// Swaps a heightfield's rows end for end. Images put north in row 0, but
-/// Anno's +z is north, so grid row 0 is the island's south edge: a field
-/// read from an image row by row is flipped once to sit as the game shows
-/// it, and once more before it is written out as one.
+/// Swaps a heightfield's rows end for end. Images put north in row 0.
+/// Anno's +z is north, so grid row 0 is the island's south edge. A field
+/// read from an image row by row flips once to sit as the game shows it.
+/// It flips again before the editor writes it out as an image.
 pub(super) fn flip_north(field: &mut gpui_editor_kit::heightfield::Heightfield) {
     let w = field.grid.width;
     let rows: Vec<f32> = field.heights.chunks(w).rev().flatten().copied().collect();
     field.heights = rows;
 }
 
+/// The island's top-down color render, `_gamedata/<name>/mapimage_0.dds`.
+/// It covers the height grid exactly. Its rows run north to south, opposite
+/// to the grid, so this flips them. It forces alpha opaque. The lit shader
+/// cuts out below 0.5. A missing image just disables the mode.
 fn load_map_image(install: &Install, path: &str) -> Option<Arc<Texture>> {
     let bytes = install
         .read(&format!("{}/mapimage_0.dds", island_data_dir(path).ok()?))
@@ -9139,6 +9163,165 @@ mod tests {
         }
     }
 
+    // Needs the games: a second pane on the island (the Top view, looking
+    // elsewhere) prepares and draws the sea around its own focus in the
+    // same submission, and leaves the first pane's sea as it drew alone,
+    // with it and after it closes. The waves are held, so frames repeat.
+    #[test]
+    fn a_second_view_leaves_the_first_views_sea_alone() {
+        use anno_core::game::Game;
+        use gpui_editor_kit::gpu::{HELD_CLOCK, Offscreen};
+        let islands = [
+            (Game::Anno117, "ANNO117_DIR", PIRATE),
+            (Game::Anno1800, "ANNO1800_DIR", MODERATE_M_01),
+            (
+                Game::Anno2070,
+                "ANNO2070_DIR",
+                "data/levels/islands/normal/n_m02.isd",
+            ),
+        ];
+        let (w, h) = (480, 270);
+        HELD_CLOCK.store(4f32.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        for (game, var, path) in islands {
+            let Some(dir) = anno_formats::vfs::install_dir(var) else {
+                eprintln!("skip {path}: {var} unset");
+                continue;
+            };
+            let families = crate::games::profile(game).archive_families;
+            let install = Arc::new(Install::open(dir, families).unwrap());
+            let mut editor = IslandEditor::load_with(
+                crate::games::module(crate::games::of(&install)),
+                &install,
+                path,
+                Some((install.clone(), assets(&install))),
+            )
+            .unwrap();
+            editor.layers.waves = false;
+            super::gpu_bench::settle(&mut editor, &install);
+            super::water_shots::show_water_at(&editor, 4.);
+            let extent = editor.extent();
+            let camera = editor.views[0].camera;
+            // The Top view over open sea 150 m off the island's centre.
+            let mut top = editor.views[1].camera;
+            let c = extent.center;
+            top.center = Some([c[0] + 150., 0., c[2] + 90.]);
+            let renderer = editor.renderer.clone();
+            let sky = editor.sky_pass.clone();
+            let mut target = Offscreen::new(w, h).unwrap();
+            target.render(&renderer, camera, extent).unwrap();
+            target.aim_in(&renderer, 1, top, extent);
+            let started = std::time::Instant::now();
+            for k in 0.. {
+                let pages = renderer.drawn().pages;
+                let still = renderer.settled() && sky.as_ref().is_none_or(|s| s.settled());
+                if k >= 3 && still && pages.baked >= pages.wanted {
+                    break;
+                }
+                assert!(started.elapsed().as_secs() < 90, "{path}: still settling");
+                target.frame(&renderer).unwrap();
+            }
+            // Each after a pause, as automatic exposure takes what it
+            // measures at once then (gpu::exposure).
+            let mut shot = |target: &mut Offscreen, beside: bool| {
+                let mut last = Vec::new();
+                for _ in 0..4 {
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                    last = if beside {
+                        target.frame_beside(&renderer, &[1]).unwrap()
+                    } else {
+                        target.frame(&renderer).unwrap()
+                    };
+                }
+                last
+            };
+            let alone = shot(&mut target, false);
+            let beside = shot(&mut target, true);
+            let after = shot(&mut target, false);
+            // Long enough undrawn that the Top view's targets and the
+            // passes' state for it are let go (gpu IDLE_FRAMES and
+            // IDLE_TIME, two seconds), then back.
+            for _ in 0..130 {
+                target.frame(&renderer).unwrap();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2100));
+            target.frame(&renderer).unwrap();
+            let back = shot(&mut target, true);
+            let off = |a: &[u8], b: &[u8]| {
+                let n = a.iter().zip(b).filter(|(x, y)| x.abs_diff(**y) > 2).count();
+                let most = a.iter().zip(b).map(|(x, y)| x.abs_diff(*y)).max();
+                (n, most)
+            };
+            let (with, after_off) = (off(&alone, &beside), off(&alone, &after));
+            let back_off = off(&alone, &back);
+            eprintln!("{path}: beside {with:?}, after {after_off:?}, back {back_off:?} bytes off");
+            assert!(
+                with.0 == 0,
+                "{path}: {} bytes off with the Top view, by up to {:?}",
+                with.0,
+                with.1
+            );
+            assert!(
+                after_off.0 == 0,
+                "{path}: {} bytes off after it, by up to {:?}",
+                after_off.0,
+                after_off.1
+            );
+            assert!(
+                back_off.0 == 0,
+                "{path}: {} bytes off with the Top view back, by up to {:?}",
+                back_off.0,
+                back_off.1
+            );
+
+            // The clock running, the waves and clouds following it, from
+            // low enough to see the sky: what steps by the clock (wave
+            // squares, cloud histories) steps once a frame for the first
+            // view, as its own, with the Top view drawn beside it and after
+            // it closes. Every run starts the clock at 5 s, so that state
+            // starts afresh alike; the clouds' history carries a little
+            // noise from run to run, the most the Top view may add.
+            editor.layers.waves = true;
+            editor.refresh_scene();
+            let mut low = camera;
+            low.tilt = 1.4;
+            target.aim(&renderer, low, extent);
+            let frames = 240;
+            let mut run = |beside: std::ops::Range<usize>| {
+                let mut last = Vec::new();
+                for i in 0..frames {
+                    let t = 5. + i as f32 / 60.;
+                    HELD_CLOCK.store(t.to_bits(), std::sync::atomic::Ordering::Relaxed);
+                    if i + 1 == frames {
+                        std::thread::sleep(std::time::Duration::from_millis(150));
+                    }
+                    last = if beside.contains(&i) {
+                        target.frame_beside(&renderer, &[1]).unwrap()
+                    } else {
+                        target.frame(&renderer).unwrap()
+                    };
+                }
+                last
+            };
+            // The first run catches up from the held clock instead.
+            run(0..0);
+            let alone = run(0..0);
+            let noise = off(&alone, &run(0..0));
+            let with = off(&alone, &run(frames - 40..frames));
+            let closed = off(&alone, &run(frames - 80..frames - 40));
+            eprintln!(
+                "{path} running: alone {noise:?}, beside {with:?}, closed {closed:?} bytes off"
+            );
+            for (what, o) in [("with the Top view", with), ("after it closed", closed)] {
+                assert!(
+                    o.0 <= 2 * noise.0 + 500 && o.1 <= noise.1.map(|m| m + 12),
+                    "{path}, clock running: {} bytes off {what}, by up to {:?}; alone {noise:?}",
+                    o.0,
+                    o.1
+                );
+            }
+        }
+    }
+
     // Needs Anno 2070: an island painted with the developers' magenta
     // stand-in layers says so on opening and again on saving, naming the
     // layers and the ground they cover; the Paint pane marks them, and they
@@ -9441,13 +9624,7 @@ mod tests {
         assert!(back.own_ground.is_some());
     }
 
-    // Needs Anno 2070: n_m02 opens in the island editor through 2070's own
-    // codec, drawing its own ground with a thumbnail per colour layer. A
-    // sculpt and a paint stroke through the shared tools undo exactly; a
-    // save then gives back the shipped file byte for byte. Redone, they
-    // save and reopen with the heights and paint they made, and every chunk
-    // away from them as shipped.
-    // Chunk `k`'s height samples as the file stores them; `None` for an
+    // Chunk `k`'s height samples as the file stores them. `None` for an
     // empty ocean chunk.
     fn chunk_heights(doc: &anno_formats::isd::Doc, k: usize) -> Option<&[u8]> {
         let map = doc.child(doc.root("Terrain")?, "ChunkMap")?;
@@ -9461,6 +9638,12 @@ mod tests {
         }
     }
 
+    // Needs Anno 2070: n_m02 opens in the island editor through 2070's own
+    // codec. It draws its own ground with a thumbnail per colour layer. A
+    // sculpt and a paint stroke through the shared tools undo exactly. A
+    // save then gives back the shipped file byte for byte. Redone, they
+    // save and reopen with the heights and paint they made. Every chunk
+    // away from them stays as shipped.
     #[test]
     fn a_2070_island_sculpts_paints_undoes_saves_and_reopens() {
         use anno_formats::isd::terrain::Terrain;

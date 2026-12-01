@@ -1,9 +1,10 @@
-// Owns editing a model's bone animation: which animation and time the
-// picked joint plays at the playhead, the joint's pose there in its
-// parent's space, keying a pose (from the gizmo or typed numbers) into the
-// animation, removing a key, a copy of the animation for one model, and a
-// new animation in the bind pose. Edited and new animations ride in the
-// cfg's undo snapshots and save beside it.
+// Owns editing of a model's bone animation. It works out which animation
+// the picked joint plays at the playhead and at what time. It gives the
+// joint's pose there in its parent's space. It keys a pose into the
+// animation, from the gizmo or from typed numbers. It removes keys, copies
+// an animation for one model, and makes a new animation in the bind pose.
+// Edited and new animations ride in the cfg's undo snapshots. They save
+// beside the cfg.
 
 use super::{ModelEditor, playback::Source};
 use anno_formats::model::Transform;
@@ -12,8 +13,8 @@ use anyhow::{Context as _, Result};
 use gpui_editor_kit::math::{self, Mat4};
 use std::sync::Arc;
 
-/// What the pose tools key into: the picked joint, the animation its part
-/// plays now, and where in it the playhead is.
+/// Holds what the pose tools key into. It names the picked joint, the
+/// animation its part plays now, and the playhead's place in it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Keying {
     /// Index into `Model::parts`.
@@ -24,8 +25,8 @@ pub struct Keying {
     pub path: String,
     /// Seconds into the animation.
     pub time: f32,
-    /// Seconds on the timeline's clock where the animation starts, and
-    /// timeline seconds per second of it.
+    /// The animation's start in seconds on the timeline's clock. `scale`
+    /// below gives timeline seconds per second of the animation.
     pub offset: f32,
     pub scale: f32,
 }
@@ -44,8 +45,9 @@ fn pose_of(m: &Mat4) -> JointPose {
 }
 
 impl ModelEditor {
-    /// The picked joint and the animation its part plays at the playhead.
-    /// `None` without a picked joint, or while its part plays nothing.
+    /// Gives the picked joint and the animation its part plays at the
+    /// playhead. It returns `None` with no picked joint. It also returns
+    /// `None` while the part plays nothing.
     pub fn keying(&self) -> Option<Keying> {
         let (element, joint) = self.joint?;
         let part = self.model.parts.iter().position(|p| p.element == element)?;
@@ -62,8 +64,8 @@ impl ModelEditor {
         })
     }
 
-    /// The animation at `path` as the editor has it: this session's edit,
-    /// else the file.
+    /// Gives the animation at `path` as the editor has it. This session's
+    /// edit wins. Else it reads the file.
     pub fn animation(&mut self, path: &str) -> Option<Arc<Animation>> {
         if let Some((_, a)) = self.animations.iter().find(|(p, _)| p == path) {
             return Some(a.clone());
@@ -71,8 +73,8 @@ impl ModelEditor {
         self.player.animation(&self.install, path)
     }
 
-    /// The picked joint in model space at the playhead: where the gizmo
-    /// sits while keying.
+    /// Gives the picked joint in model space at the playhead. The gizmo
+    /// sits there while keying.
     pub fn joint_matrix(&self) -> Option<Mat4> {
         let k = self.keying()?;
         let pose = self.player.poses.get(k.part)?.get(k.joint)?;
@@ -80,8 +82,8 @@ impl ModelEditor {
         Some(math::multiply(&host, &pose_matrix(pose)))
     }
 
-    /// The picked joint's pose at the playhead, in its parent's space: what
-    /// a key holds.
+    /// Gives the picked joint's pose at the playhead, in its parent's
+    /// space. A key holds this pose.
     pub fn joint_local(&self) -> Option<JointPose> {
         let k = self.keying()?;
         let poses = self.player.poses.get(k.part)?;
@@ -93,8 +95,9 @@ impl ModelEditor {
         })
     }
 
-    /// Keys the picked joint at the playhead to `world`, its matrix in
-    /// model space (the gizmo's result): turned into the parent's space.
+    /// Keys the picked joint at the playhead to `world`. `world` is its
+    /// matrix in model space, as the gizmo gives it. This turns it into the
+    /// parent's space first.
     pub fn key_joint_at(&mut self, world: &Mat4, record: bool) -> Result<()> {
         let k = self.keying().context("pick a joint of a part that plays")?;
         let host = self.model.parts[k.part].transform.matrix();
@@ -113,8 +116,9 @@ impl ModelEditor {
         self.key_joint(local, record)
     }
 
-    /// Keys the picked joint's pose in its parent's space at the playhead:
-    /// on its track, which is added when the animation has none for it.
+    /// Keys the picked joint's pose at the playhead. The pose is in its
+    /// parent's space. It lands on the joint's track. The track is added
+    /// when the animation has none for the joint.
     pub fn key_joint(&mut self, local: JointPose, record: bool) -> Result<()> {
         let k = self.keying().context("pick a joint of a part that plays")?;
         let mut a = Animation::clone(
@@ -133,7 +137,7 @@ impl ModelEditor {
         self.store_animation(&k.path, a, record)
     }
 
-    /// The key of the picked joint at the playhead, when there is one.
+    /// Finds the picked joint's key at the playhead, when one sits there.
     pub fn joint_key(&mut self) -> Option<(usize, usize)> {
         let k = self.keying()?;
         let a = self.animation(&k.path)?;
@@ -146,8 +150,8 @@ impl ModelEditor {
         Some((track, key))
     }
 
-    /// Key times of the picked joint's track, seconds on the timeline's
-    /// clock: the ruler marks them.
+    /// Lists the key times on the picked joint's track. Times are seconds
+    /// on the timeline's clock. The ruler marks them.
     pub fn joint_key_times(&mut self) -> Vec<f32> {
         let Some(k) = self.keying() else {
             return Vec::new();
@@ -185,7 +189,7 @@ impl ModelEditor {
     }
 
     fn store_animation(&mut self, path: &str, a: Animation, record: bool) -> Result<()> {
-        // Refused here, not at save: an edit the file cannot hold.
+        // Refuse here, not at save. The file cannot hold this edit.
         a.encode().context("the animation would not write")?;
         if record {
             self.checkpoint();
@@ -200,9 +204,9 @@ impl ModelEditor {
         Ok(())
     }
 
-    /// Points part `part`'s animation `animation` at a copy beside the cfg,
-    /// so key edits change it in this model only, not in every model the
-    /// game plays it on.
+    /// Points part `part`'s animation `animation` at a copy beside the cfg.
+    /// Key edits then change this model only. They leave every other model
+    /// the game plays it on alone.
     pub fn copy_animation(&mut self, part: usize, animation: usize) -> Result<String> {
         let entry = self.model.parts.get(part).context("no such part")?.element;
         let list = self
@@ -245,10 +249,11 @@ impl ModelEditor {
             .expect("some number is free")
     }
 
-    /// A new animation of `seconds` for part `part`, holding its skeleton's
-    /// bind pose ([`Animation::bind_pose`]): saved beside the cfg, added
-    /// last to the part's `<Animations>` as one edit, and played alone so
-    /// the pose tools key into it at once. Returns its path.
+    /// Makes a new animation of `seconds` for part `part`. It holds the
+    /// skeleton's bind pose ([`Animation::bind_pose`]). It saves beside the
+    /// cfg and joins the part's `<Animations>` last, as one edit. It then
+    /// plays alone, so the pose tools key into it at once. It returns the
+    /// new path.
     pub fn new_animation(&mut self, part: usize, seconds: f32) -> Result<String> {
         anyhow::ensure!(seconds > 0., "an animation needs a length");
         let p = self.model.parts.get(part).context("no such part")?;
@@ -274,9 +279,9 @@ impl ModelEditor {
         Ok(path)
     }
 
-    /// Writes every edited animation into the project beside the cfg; an
+    /// Writes every edited animation into the project, beside the cfg. An
     /// animation whose edit was undone since a save gets back what the
-    /// project held.
+    /// project held before.
     pub(super) fn stage_animations(&mut self, project: &mut crate::project::Project) -> Result<()> {
         for (path, a) in &self.animations {
             let bytes = a.encode().with_context(|| format!("writing {path}"))?;

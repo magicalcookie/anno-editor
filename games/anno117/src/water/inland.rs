@@ -12,9 +12,9 @@ use anyhow::{Result, ensure};
 use std::borrow::Cow;
 
 /// `waves_small_y.dds`: 48 frames of a looping ripple height field, as the
-/// game ships it. The GPU keeps the blocks and takes the slopes
+/// game ships it. The GPU keeps the blocks. It takes the slopes
 /// csComputeRiverGradients takes of the two frames a frame samples between
-/// (`Pass::prepare`), so sampling them is what the game's per-frame pass
+/// (`Pass::prepare`). Sampling them is what the game's per-frame pass
 /// computes. Every frame's slopes kept as half floats took 48 MB.
 #[derive(Debug)]
 pub struct RiverWaves {
@@ -108,8 +108,9 @@ struct Waves {
     heights: wgpu::BindGroup,
     /// The slopes, two slices of a volume.
     view: wgpu::TextureView,
-    /// The frames `slopes` holds, first slice and second.
-    frames: Option<[u32; 2]>,
+    /// The frames `slopes` holds, first slice and second, and the view
+    /// they were drawn for (`Simulation::step` says why).
+    frames: Option<([u32; 2], usize)>,
 }
 
 impl Waves {
@@ -414,14 +415,14 @@ impl Seasons {
     }
 
     /// The session as it stands `flood` of the way from the dry season (0)
-    /// to the flood (1), whose `RiverHeight`s are `river_heights` (world
-    /// units every River object rises, its CurrentRiverLevelOffset): the
-    /// look USE_GLOBAL_SHADING water takes and how high the rivers stand.
-    /// As CSeasonManager::UpdateSeasonalRiverHeight (Anno117.exe
-    /// 0x142CD3540): the rivers' height moves straight from one season's to
-    /// the other's, and the look follows it as that height's share of the
-    /// highest any season raises them (MaxRiverHeight), so the dry season
-    /// shows a fiftieth of the flood.
+    /// to the flood (1). Gives the look USE_GLOBAL_SHADING water takes and
+    /// how high the rivers stand. `river_heights` are the seasons'
+    /// `RiverHeight`s: world units every River object rises, its
+    /// CurrentRiverLevelOffset. As CSeasonManager::UpdateSeasonalRiverHeight
+    /// (Anno117.exe 0x142CD3540). The rivers' height moves straight from one
+    /// season's to the other's. The look follows it as that height's share
+    /// of the highest any season raises them (MaxRiverHeight). So the dry
+    /// season shows a fiftieth of the flood.
     pub fn state(&self, flood: f32, river_heights: [f32; 2]) -> (SeasonLook, f32) {
         let [dry, wet] = river_heights;
         let height = dry + (wet - dry) * flood.clamp(0., 1.);
@@ -765,6 +766,7 @@ impl Pass {
         encoder: &mut wgpu::CommandEncoder,
         shown: &ocean::InlandShown<'_>,
         time: f32,
+        view: usize,
     ) {
         let (inland, waves) = (shown.inland, shown.waves);
         let rain_key = shown.rain.map_or(0, key);
@@ -806,7 +808,7 @@ impl Pass {
             let at = (0.05 * time).fract() * count - 0.5;
             let first = at.floor();
             let frames = [first, first + 1.].map(|f| f.rem_euclid(count) as u32);
-            if w.frames != Some(frames) {
+            if w.frames != Some((frames, view)) {
                 for (slice, frame) in frames.into_iter().enumerate() {
                     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("river slopes"),
@@ -828,7 +830,7 @@ impl Pass {
                     pass.set_bind_group(0, &w.heights, &[]);
                     pass.draw(0..3, frame..frame + 1);
                 }
-                w.frames = Some(frames);
+                w.frames = Some((frames, view));
             }
             between = 0.25 + 0.5 * (at - first);
         }
@@ -873,8 +875,14 @@ impl Pass {
                 _ => [0.; 4],
             },
         ];
-        gpu.queue
-            .write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
+        // The views' one buffer, each at its own clock.
+        gpui_editor_kit::gpu::write_in(
+            &gpu.device,
+            encoder,
+            &self.params,
+            0,
+            bytemuck::cast_slice(&params),
+        );
     }
 
     /// Draws lakes, then rivers, then lava; `shared` are the ocean's bind

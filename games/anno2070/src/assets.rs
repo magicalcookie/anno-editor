@@ -1,13 +1,14 @@
-// Anno 2070's asset database: `assets.xml`, the add-on's own assets file
-// and the four DLC folders' (`data/config/dlc_0N/assets.xml`), the element
-// paths it spells each field by, and its texts, which are `guid=text`
-// lines keyed by the asset's own GUID. The editor reads it once per
-// install and hands it to island opens (`Islands::read`).
+// Anno 2070's asset database. Owns the schema for `assets.xml`, the
+// add-on's assets file, and the four DLC files
+// (`data/config/dlc_0N/assets.xml`). Texts are `guid=text` lines keyed by
+// asset GUID. The editor reads the database once per install and passes
+// it to island opens (`Islands::read`).
 //
-// An island object's GUID names an asset whose `Object/Variations` list
-// its models, picked by the object's `m_Variation`, as in the later games.
-// The DLC assets are scenario buildings no shipped island places; their
-// display names live in the DLCs' own texts.xml, which aren't read.
+// An island object's GUID names an asset. Its `Object/Variations` lists
+// the models. The object's `m_Variation` picks one, as in later games.
+// DLC assets are scenario buildings. No shipped island places them. Their
+// display names live in the DLCs' own texts.xml, which this file does
+// not read.
 
 use std::cell::Cell;
 
@@ -77,12 +78,12 @@ mod tests {
         Some(Install::open(&dir, crate::ARCHIVE_FAMILIES).unwrap())
     }
 
-    // Needs Anno 2070: the database holds the DLC folders' assets too.
-    // Every object n_m02 places resolves through the
-    // database to a model the install holds; over every shipped island,
-    // the share of objects that do stays at what was recorded. A tree
-    // named in the base file and a street lamp only in the add-on's
-    // both resolve, and the road takes its display name from `guids.txt`.
+    // Needs Anno 2070. The database holds the DLC folders' assets too.
+    // Every object n_m02 places resolves to a model the install holds.
+    // Across all shipped islands, the resolved share stays at the
+    // recorded count. A tree from the base file and a street lamp only
+    // in the add-on's both resolve. The road takes its display name from
+    // `guids.txt`.
     #[test]
     fn shipped_island_objects_resolve_to_models() {
         let Some(install) = install() else {

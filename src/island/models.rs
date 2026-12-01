@@ -1,7 +1,7 @@
-// Owns the island's model library: `.cfg` → GPU meshes (one per part
-// material, nested props flattened in), loaded off the UI thread in batches
-// and instanced across every prop and object that uses them, each with
-// the pose it moves by (motion.rs).
+// The island's model library: `.cfg` to GPU meshes, one per part
+// material, with nested props flattened in. Loads run off the UI thread
+// in batches. Every prop and object that uses a model instances it, each
+// with the pose it moves by (motion.rs).
 use super::motion::{self, Hang, Link};
 use anno_formats::{
     model::{Alpha, Model, Part, Shader, Specular, Transform},
@@ -20,12 +20,13 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-/// Textures upload at about this many texels per metre of the model they
-/// cover as placed, within `TEXTURE_SIZES`: an island references a few
-/// hundred, each with diffuse, normal and metal maps, shipped up to 4096².
-/// A 2 m bush takes 256², an 8 m tree 512², a 30 m rock 2048². Only for
-/// textures residency does not stream (`Textures::whole`, loads without
-/// the app's install); streamed ones start from their shipped top level.
+/// Texels per metre a texture uploads at, for the model it covers as
+/// placed, within `TEXTURE_SIZES`. An island references a few hundred
+/// textures. Each has diffuse, normal and metal maps, shipped up to
+/// 4096². A 2 m bush takes 256², an 8 m tree 512², a 30 m rock 2048².
+/// This sizes only textures residency does not stream
+/// (`Textures::whole`, loads without the app's install). Streamed ones
+/// start from their shipped top level.
 const TEXELS_PER_METRE: f32 = 48.;
 const TEXTURE_SIZES: std::ops::RangeInclusive<u32> = 256..=2048;
 
@@ -79,9 +80,9 @@ fn decal_texture_size(decal: &anno_formats::model::Decal, placed: f32) -> u32 {
 
 /// Nested prop cfgs deeper than this are skipped (guards against cycles).
 const MAX_DEPTH: usize = 4;
-/// Cfgs per background job: every missing one. Each job's models give the
-/// renderer a new piece list, which rebuilds its arena and re-bakes its
-/// impostors; in batches of 96 the continental island's trees vanished
+/// Cfgs per background job: every missing one. Each job gives the
+/// renderer a new piece list. That rebuilds its arena and re-bakes its
+/// impostors. In batches of 96 the continental island's trees vanished
 /// and came back, with a hitch, six times on load.
 pub const BATCH: usize = usize::MAX;
 
@@ -204,12 +205,12 @@ fn lod_error() -> Option<f32> {
     })
 }
 
-/// How foliage thins with distance (`gpu::Thinning`): every leaf clump
-/// draws from 20 pixels per metre up (a 160 px tree), and the share kept
-/// falls with the tree's area on screen down to a fifth, the clumps growing
-/// to keep its coverage. The renderer fades clumps out one by one, so the
-/// thinning does not pop. Fixed levels (half the clumps below 20, a fifth
-/// below 6) drew 22M triangles in a low view over a 768 m island.
+/// How foliage thins with distance (`gpu::Thinning`). Every leaf clump
+/// draws from 20 pixels per metre up (a 160 px tree). Below that the
+/// share kept falls with the tree's screen area, down to a fifth. The
+/// clumps grow to keep coverage. The renderer fades clumps out one by
+/// one, so thinning does not pop. Fixed levels (half the clumps below 20,
+/// a fifth below 6) drew 22M triangles in a low view over a 768 m island.
 const THIN_FULL: f32 = 20.;
 const THIN_LEAST: f32 = 0.2;
 /// Shipped trees are hundreds of separate leaf clumps (laurel: 830–1160);
@@ -298,12 +299,12 @@ fn rank(data: &MeshData) -> Option<MeshData> {
 
 pub type Loaded = Arc<Vec<Piece>>;
 
-/// GPU-ready textures shared across models, each virtual path interned once
-/// into a slot: the side the largest user in the loads so far needs
-/// (`Textures::size`), the side loaded, and the image. A model placed larger
-/// in a later batch loads it again bigger; meshes built earlier keep the
-/// smaller. Block-compressed data goes to the GPU as is, never decoded on
-/// the CPU.
+/// GPU-ready textures shared across models. Each virtual path interns
+/// once into a slot. A slot holds the side its largest user so far needs
+/// (`Textures::size`), the side loaded, and the image. A model placed
+/// larger in a later batch loads it again bigger. Meshes built earlier
+/// keep the smaller side. Block-compressed data goes to the GPU as is.
+/// The CPU never decodes it.
 #[derive(Default)]
 pub struct Textures(Mutex<TextureTable>);
 
@@ -1069,9 +1070,9 @@ fn add_parts(
                     false => gpu::TerrainAdapt::Relative,
                 }
             });
-            // Vertex blue is how rigid a vertex stays (strength 1 - blue);
-            // a local pivot (green) adapts fully. The renderer reads it from
-            // the color's top byte.
+            // Vertex blue sets how rigid a vertex stays (strength
+            // 1 - blue). A local pivot (green) adapts fully. The renderer
+            // reads it from the colour's top byte.
             // TODO(alex): local pivots sample the ground at the vertex, not
             // at the pivot; the unpacking is not in the shipped shaders.
             let rigid = |rdm: &Rdm, i: usize| -> u32 {

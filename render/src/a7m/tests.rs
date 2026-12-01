@@ -1,6 +1,6 @@
-// The a7m ground's behaviour: layers, palettes, relief, grit, gloss, tint
-// and validation, drawn over a terrain as the island draws it, and the
-// frames the kit pinned before the splat moved here.
+// The a7m ground's behaviour: layers, palettes, relief, grit, gloss,
+// tint, and validation. Tests draw it over a terrain as the island draws
+// it. They also check the frames the kit pinned before the splat moved here.
 use super::*;
 use gpui_editor_kit::{
     camera::{Camera, Extent},
@@ -82,8 +82,8 @@ fn flat_scene(splat: &Arc<Splat>, half: f32, light: Light) -> Scene {
     }
 }
 
-/// A renderer shading the ground live at every pixel: no page between the
-/// splat and the pixels these tests read.
+/// A renderer that shades the ground live at every pixel. No page sits
+/// between the splat and the pixels these tests read.
 fn live() -> Renderer {
     let renderer = Renderer::default();
     renderer.set_detail(Detail {
@@ -703,9 +703,9 @@ fn gloss_layers_give_toned_ground_highlights() {
     assert!(glossy > matte + 30, "matte {matte}, glossy {glossy}");
 }
 
-// Control maps stay on the CPU: palettes build from windows of them, a
-// band of rows a frame (PALETTE_BAND). A map taking several bands still
-// shades in every band, and no copy of it stays on the GPU.
+// Control maps stay on the CPU. Palettes build from windows of them, a
+// band of rows a frame (PALETTE_BAND). A map that takes several bands
+// still shades in every band, and no copy of it stays on the GPU.
 #[test]
 fn palettes_build_in_bands_from_cpu_control_maps() {
     let mut target = Offscreen::new(256, 256).unwrap();

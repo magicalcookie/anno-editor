@@ -1,9 +1,10 @@
-// Owns the mod project: one mod-loader mod folder (`modinfo.json`, loose
-// files under `data/`, editor settings in `.anno-editor/`), its edited files
-// by virtual path, and the list of recently opened projects. The game
-// mounts `<install or Documents>/mods/<ModID>/` over its archives and
-// applies ModOps to XML; patch archives in `maindata` are never mounted.
-// Shipped files are never written.
+// Owns the mod project. A project is one mod-loader mod folder. It holds
+// `modinfo.json`, loose files under `data/`, and editor settings in
+// `.anno-editor/`. This file tracks its edited files by virtual path. It
+// also keeps the list of recent projects. The game mounts
+// `<install or Documents>/mods/<ModID>/` over its archives. It applies
+// ModOps to XML. It never mounts patch archives in `maindata`. This code
+// never writes a shipped file.
 pub(crate) mod models;
 mod mods;
 mod overview;
@@ -28,50 +29,56 @@ use std::{
 
 #[cfg(test)]
 const ASSETS_XML: &str = "data/base/config/export/assets.xml";
-/// How a new island is offered to the game. Set in the wizard, edited in
-/// the island's settings, stored per island in project.json.
+/// Holds how a new island goes to the game. The wizard sets it. The
+/// island's settings edit it. project.json stores one per island.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Listing {
-    /// The role's value, one of the game's `IslandRules::roles`.
+    /// The island's role value. It is one of `IslandRules::roles`.
     pub kind: String,
-    /// `IslandPlaceholderSize` when set; else it follows the land.
+    /// `IslandPlaceholderSize`, when set. Without it, the size follows the
+    /// land.
     #[serde(default)]
     pub size_override: Option<String>,
-    /// Registered as a `RandomIsland`, so normal games may pick it.
+    /// True when the island registers as a `RandomIsland`. Normal games
+    /// can then pick it.
     #[serde(default = "yes")]
     pub in_pool: bool,
     /// Placed on the "Editor islands" test maps.
     #[serde(default = "yes")]
     pub on_test_map: bool,
-    /// World Machine export the island imports from.
+    /// The World Machine export this island imports from.
     #[serde(default)]
     pub world_machine: Option<crate::island::WmLink>,
-    /// Deposit (`Fertility` GUID) per slot object ID, for the test map. The
-    /// island file has no field for it: the test map's fixed slot gets the
-    /// island's fertility list with these in it and forces the slots on.
+    /// Deposit per slot object ID, for the test map. Each value is a
+    /// `Fertility` GUID. The island file has no field for this map. The
+    /// test map's fixed slot takes the island's fertility list with these
+    /// values in it. It forces the slots on.
     #[serde(
         default,
         skip_serializing_if = "BTreeMap::is_empty",
         deserialize_with = "read_slot_resources"
     )]
     pub slot_resources: BTreeMap<u64, u32>,
-    /// Where the props Auto cliffs placed stand, so a reopened island still
-    /// knows which ones a rerun replaces. The island file has no field for it.
+    /// Places where Auto cliffs put its props. A reopened island can then
+    /// tell which props a rerun replaces. The island file has no field for
+    /// this list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub auto_cliffs: Vec<[f32; 3]>,
-    /// 1800 test maps: None follows the game generator; Some fixes the whole
-    /// fertility list, including an intentionally empty list.
+    /// Fertilities for 1800 test maps. None follows the game generator.
+    /// Some fixes the whole list. An empty list is a valid fixed choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fertilities: Option<Vec<u32>>,
-    /// What stopped the island leaving the editor at its last save (level
-    /// 5, `Islands::validate`): export, test maps and Test in game read it
-    /// here rather than load every island again. Listings saved before the
-    /// check existed hold none until their island is saved again.
+    /// Problems that stopped this island at its last save. The check is
+    /// level 5 in `Islands::validate`. Export, test maps and Test in game
+    /// read the list here. They skip a fresh load of every island.
+    /// Listings saved before the check existed hold no problems. They stay
+    /// empty until their island saves again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub broken: Vec<anno_core::island::Problem>,
-    /// Conversion losses the user accepted, by target game, category and
-    /// the source items they took (`anno_core::island::asks`), so
-    /// converting the island again asks only about what's newly lost.
+    /// Conversion losses the user accepted. Each entry names a target
+    /// game, a category, and the source items it took. See
+    /// `anno_core::island::asks`. A later conversion asks only about new
+    /// losses.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accepted: Vec<anno_core::island::Acceptance>,
 }
@@ -80,8 +87,9 @@ fn yes() -> bool {
     true
 }
 
-// JSON object keys are strings. serde's flattened Listing uses a generic
-// value deserializer, which cannot coerce those keys back into u64 IDs.
+// JSON object keys are strings. The flattened Listing goes through
+// serde's generic value deserializer. That path cannot turn the keys back
+// into u64 IDs, so this reader parses them by hand.
 fn read_slot_resources<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<BTreeMap<u64, u32>, D::Error> {
@@ -95,8 +103,8 @@ fn read_slot_resources<'de, D: serde::Deserializer<'de>>(
         .collect()
 }
 
-// Tests name 117's islands; the editor starts a listing from its game's
-// first role (`Listing::new`).
+// Tests work with 117's islands. The editor itself starts each listing
+// from its game's first role. See `Listing::new`.
 #[cfg(test)]
 impl Default for Listing {
     fn default() -> Self {
@@ -105,8 +113,8 @@ impl Default for Listing {
 }
 
 impl Listing {
-    /// A new island's listing: `rules`' first role, in the pool and on the
-    /// test map.
+    /// Builds a new island's listing. It takes `rules`' first role. The
+    /// island starts in the pool and on the test map.
     pub fn new(rules: &IslandRules) -> Self {
         Self {
             kind: rules.roles.first().map_or("", |r| r.value).to_owned(),
@@ -122,40 +130,43 @@ impl Listing {
         }
     }
 
-    /// Whether the island takes the map's other slots in `rules`' roles.
+    /// Says whether this island's role in `rules` takes the map's other
+    /// island slots.
     pub fn is_regular(&self, rules: &IslandRules) -> bool {
         rules.role(&self.kind).is_some_and(|r| r.regular)
     }
 
-    /// Whether the island takes a player's start slot in `rules`' roles.
+    /// Says whether this island's role in `rules` takes a player's start
+    /// slot.
     pub fn is_start(&self, rules: &IslandRules) -> bool {
         rules.role(&self.kind).is_some_and(|r| r.start)
     }
 }
 
-/// An island's name: its file name without the extension.
+/// Gives an island's name. It is the file name without its extension.
 pub(crate) fn island_name(path: &str) -> &str {
     let file = path.rsplit('/').next().unwrap_or(path);
     file.rsplit_once('.').map_or(file, |(stem, _)| stem)
 }
 
-/// A new island the project adds to the game.
+/// Holds one new island the project adds to the game.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct IslandEntry {
-    /// Virtual path of the `.a7m`, or of 2070's `.isd`.
+    /// Virtual path of the island file: the `.a7m`, or 2070's `.isd`.
     pub path: String,
     pub guid: u32,
     /// `Roman` or `Celtic`.
     pub region: String,
-    /// `IslandPlaceholderSize` from the land: `Small`, `Medium`, `Large` or
-    /// `XL`. See [`IslandEntry::class`].
+    /// `IslandPlaceholderSize` from the land itself. It reads `Small`,
+    /// `Medium`, `Large` or `XL`. See [`IslandEntry::class`].
     pub size: String,
     #[serde(flatten)]
     pub listing: Listing,
 }
 
 impl IslandEntry {
-    /// The placeholder size the game uses: the override, else the land's.
+    /// Gives the placeholder size the game uses. The override wins. Else
+    /// the land's size counts.
     pub fn class(&self) -> &str {
         self.listing.size_override.as_deref().unwrap_or(&self.size)
     }
@@ -164,35 +175,38 @@ impl IslandEntry {
 use anno_core::map::LayoutEntry;
 pub use anno_core::project::MapEntry;
 
-/// Editor settings inside the mod folder. The loader ignores it; install
-/// leaves hidden entries out.
+/// Path of the editor settings inside the mod folder. The loader ignores
+/// that file. Install leaves hidden entries out, so it never ships.
 const SETTINGS: &str = ".anno-editor/project.json";
-/// In a copy installed into the game: the project folder it came from.
+/// Mark file in a copy installed into the game. It names the project
+/// folder the copy came from.
 const INSTALL_MARK: &str = ".anno-editor-source";
-/// In the project: what an install is copying (`Project::prepare_install`).
+/// Snapshot folder in the project. An install copies from it. See
+/// `Project::prepare_install`.
 const SNAPSHOT: &str = ".anno-editor/installing";
-/// Recently opened project folders, newest first, in the config folder.
+/// File in the config folder with recent project folders, newest first.
 const RECENT: &str = "projects.json";
 const RECENT_KEPT: usize = 12;
 
-/// Comments around the ModOps the editor generates into a mod's XML, so a
-/// mod's own patches in the same file survive saves.
+/// Marker comments around the ModOps the editor generates into a mod's
+/// XML. A mod's own patches in the same file can then survive saves.
 const BEGIN: &str = "<!-- anno-editor: generated from the project, replaced on every save -->";
 const END: &str = "<!-- anno-editor: end -->";
 
 #[derive(Default, Serialize, Deserialize)]
 struct Settings {
-    /// Only in the config-folder settings from before projects were folders;
-    /// the name lives in modinfo.json now.
+    /// The project name in old settings. It appears only in config-folder
+    /// settings from before projects became folders. The name lives in
+    /// modinfo.json now.
     #[serde(default, skip_serializing)]
     name: String,
     #[serde(default)]
     islands: Vec<IslandEntry>,
-    /// First GUID handed to new assets.
+    /// First GUID for new assets.
     #[serde(default)]
     guid_base: Option<u32>,
-    /// `guid_base` was entered from a registry reservation, not derived
-    /// from the mod id.
+    /// True when `guid_base` came from a registry reservation. A derived
+    /// base comes from the mod id instead.
     #[serde(default)]
     guid_reserved: bool,
     #[serde(default)]
@@ -215,49 +229,55 @@ impl std::fmt::Display for CorruptSettings {
 
 pub struct Project {
     pub(crate) module: &'static dyn Module,
-    /// modinfo.json: id, name, version, dependencies.
+    /// The modinfo.json data: id, name, version and dependencies.
     pub info: ModInfo,
-    /// Virtual path (normalized, under `data/`) to file bytes: everything
-    /// staged this session, and the small and text files read from the
-    /// folder. Ask `has_file`/`read_file` when the file may be in `kept`.
+    /// File bytes by virtual path. Paths are normalized and sit under a
+    /// project root. The map holds all files staged this session. It also holds
+    /// the small and text files read from the folder. Use `has_file` or
+    /// `read_file` when a file may sit in `kept` instead.
     pub files: BTreeMap<String, Vec<u8>>,
-    /// Large binary files (meshes, textures, island archives) read from the
-    /// folder and left there: a project with ported models is gigabytes,
-    /// and holding it in memory made opening a game take seconds. Saving
-    /// links them into the new `data/`. A path is in `files` or `kept`,
-    /// never both.
+    /// Large binary files left in the folder. Meshes, textures and island
+    /// archives sit here. A project with ported models runs to gigabytes.
+    /// Holding it all in memory made a game open take seconds. A save
+    /// links these files into the new tree. A path sits in `files` or in
+    /// `kept`, never in both.
     kept: BTreeMap<String, Kept>,
     pub islands: Vec<IslandEntry>,
-    /// Templates of the "Editor islands" map type; empty means no such type.
+    /// Templates of the "Editor islands" map type. An empty list means
+    /// the game has no such type.
     pub maps: Vec<MapEntry>,
-    /// Map layouts saved from the Map workspace, each with the GUIDs it
-    /// holds.
+    /// Map layouts saved from the Map workspace. Each entry carries the
+    /// GUIDs it holds.
     pub layouts: Vec<LayoutEntry>,
-    /// Particle effects made in the Model workspace: their emitters, so
-    /// they stay editable after the editor closes.
+    /// Particle effects made in the Model workspace, with their emitters.
+    /// The emitters stay editable after the editor closes.
     pub effects: Vec<crate::model::effect::Authored>,
     guid_base: Option<u32>,
     guid_reserved: bool,
     folder: PathBuf,
-    /// Why the most recent project didn't reopen, when `load` fell back to
-    /// the default one. The launcher takes it and the editor shows it once.
+    /// Why the most recent project did not reopen. It is set when `load`
+    /// fell back to the default project. The launcher takes the text. The
+    /// editor shows it once.
     pub reopen_failed: Option<String>,
 }
 
-/// A file left in the project folder until it is staged over or removed.
+/// Tracks one file left in the project folder. It stays there until a
+/// staged file replaces it, or a removal drops it.
 #[derive(Clone, Debug)]
 struct Kept {
-    /// Relative to the project folder, with its case on disk. Normalizes to
-    /// its key, so it stays valid across saves (see `write`).
+    /// Path relative to the project folder. It keeps its case on disk. It
+    /// normalizes to its map key, so it stays valid across saves. See
+    /// `write`.
     rel: Box<str>,
     size: u64,
 }
 
-/// Files at least this large stay on disk unless `read_folder` must look
-/// inside them.
+/// Size floor for kept files. A file at least this large stays on disk,
+/// unless `read_folder` must look inside it.
 const KEEP_FROM: u64 = 64 << 10;
 
-/// One row of the project picker: read from the manifest and settings only.
+/// One row of the project picker. It reads from the manifest and the
+/// settings alone.
 #[derive(Clone, Debug)]
 pub struct Summary {
     pub folder: PathBuf,
@@ -265,8 +285,9 @@ pub struct Summary {
     pub islands: usize,
 }
 
-/// A reserved range's first GUID as the registry writes it, with or
-/// without separators; `None` unless it is a number from 1,000,000 up.
+/// Parses a reserved range's first GUID as the registry writes it. The
+/// text may carry separators or none. It returns `None` unless the number
+/// is 1,000,000 or more.
 pub fn parse_guid_base(text: &str) -> Option<u32> {
     let digits: String = (text.chars())
         .filter(|c| !matches!(c, ',' | '.' | ' ' | '_'))
@@ -275,8 +296,8 @@ pub fn parse_guid_base(text: &str) -> Option<u32> {
 }
 
 impl Project {
-    /// A new, empty project in `folder`, written at once. Its GUID range is
-    /// fixed now, so changing the id later keeps the GUIDs.
+    /// Creates a new empty project in `folder` and writes it at once. It
+    /// fixes the GUID range now. A later id change then keeps the GUIDs.
     pub fn create(
         folder: &Path,
         name: &str,
@@ -321,9 +342,9 @@ impl Project {
     }
 
     /// Opens the manifest, editor settings and game roots in `folder`. A
-    /// mod without a manifest gets one on the first save. Unreadable
-    /// settings are an error, not an empty project: saving over them would
-    /// drop the island list.
+    /// mod with no manifest gets one at its first save. Unreadable settings
+    /// are an error. They do not fall back to an empty project: a save over
+    /// them would drop the island list.
     pub fn open(folder: &Path, module: &'static dyn Module) -> Result<Self> {
         ensure!(folder.is_dir(), "{} is not a folder", folder.display());
         let mut project = Self::empty(folder, "", "", module);
@@ -341,10 +362,10 @@ impl Project {
                 if info.name.is_empty() {
                     info.name = info.id.clone();
                 }
-                // The line earlier versions stored as every new mod's
-                // description reads as the author's own to mod managers:
-                // shown empty, under its placeholder, and written out empty
-                // at the next save.
+                // Earlier versions stored this line as every new mod's
+                // description. Mod managers show it as the author's own
+                // words. Clear it here. The field then shows empty, under
+                // its placeholder. The next save writes it out empty.
                 if info.description
                     == format!("Made with Anno Editor for {}.", module.profile().title)
                 {
@@ -376,13 +397,13 @@ impl Project {
         Ok(project)
     }
 
-    /// The project to start with: the last one opened (see [`remember`]),
-    /// else the one the settings from before projects were folders
-    /// (`<config>/project.json`) name, moved into its mod folder, else
-    /// `<config>/mods/editor`. Corrupt settings at the default folder are set aside
-    /// as `project.json.broken`.
+    /// Loads the project to start with. It takes the last opened project
+    /// first. See [`remember`]. Next it takes the project named by the old
+    /// config-folder settings, `<config>/project.json`. That project moves
+    /// into its mod folder. Else it takes `<config>/mods/editor`. Corrupt
+    /// settings at the default folder move aside as `project.json.broken`.
     pub fn load(config: &Path, module: &'static dyn Module) -> Result<Self> {
-        // Not writable: `write` refuses a game without roots.
+        // This project cannot save. `write` refuses a game with no roots.
         if module.project_roots().is_empty() {
             return Ok(Self::empty(
                 &config.join("mods/editor"),
@@ -415,9 +436,10 @@ impl Project {
                 remember(config, &folder);
             }
         }
-        // A recent project that can't reopen mustn't lock the game out: carry
-        // on with the default project and say why. Its folder stays as it is
-        // on disk, recovery evidence included.
+        // A recent project that cannot reopen must not lock the game out.
+        // Carry on with the default project, and keep the reason. Leave
+        // the failed folder on disk as it stands, recovery evidence and
+        // all.
         let mut reopen_failed = None;
         if let Some(last) = recent(config).into_iter().next()
             && last != folder
@@ -434,9 +456,9 @@ impl Project {
         Ok(project)
     }
 
-    /// The project in the default folder: created empty when there is none
-    /// (with a pre-mod-loader patch archive's files, if one is left), and
-    /// recovered when its settings are unreadable.
+    /// Loads the project in the default folder. With no folder yet, it
+    /// creates an empty project. A leftover pre-mod-loader patch archive
+    /// contributes its files. Unreadable settings go through recovery.
     fn load_default(
         config: &Path,
         folder: &Path,
@@ -446,8 +468,8 @@ impl Project {
     ) -> Result<Self> {
         if !folder.is_dir() {
             let mut project = Self::empty(folder, name, id, module);
-            // Before the mod-loader switch: a patch archive, read once and
-            // written as a folder on the next save.
+            // This archive predates the mod-loader switch. Read it once.
+            // The next save writes the project as a folder.
             let archive = config
                 .join("mods")
                 .join(format!("zz_patchfiles_999_{name}.rda"));
@@ -469,7 +491,8 @@ impl Project {
                 let path = folder.join(SETTINGS);
                 let _lock = save::lock(folder)?;
                 save::recover(folder, module.project_roots())?;
-                // Another writer could have repaired the settings since open released its lock.
+                // Another writer may have repaired the settings since
+                // `open` released its lock. Check again before the rename.
                 if serde_json::from_slice::<Settings>(&std::fs::read(&path)?).is_err() {
                     std::fs::rename(&path, path.with_extension("json.broken"))?;
                 }
@@ -484,12 +507,13 @@ impl Project {
         self.module.game()
     }
 
-    /// The mod-loader id, also the folder name in the game's `mods/`.
+    /// Gives the mod-loader id. It is also the folder name in the game's
+    /// `mods/`.
     pub fn mod_id(&self) -> &str {
         &self.info.id
     }
 
-    /// The mod folder this project is.
+    /// Gives the mod folder for this project.
     pub fn folder(&self) -> PathBuf {
         self.folder.clone()
     }
@@ -504,7 +528,8 @@ impl Project {
         self.files.contains_key(path) || self.kept.contains_key(path)
     }
 
-    /// Staged bytes, or the folder's copy of a kept file.
+    /// Gives a file's bytes. Staged bytes win. Else it reads the folder's
+    /// copy of a kept file.
     pub fn read_file(&self, path: &str) -> Option<std::borrow::Cow<'_, [u8]>> {
         if let Some(bytes) = self.files.get(path) {
             return Some(bytes.as_slice().into());
@@ -524,7 +549,7 @@ impl Project {
         self.files.len() + self.kept.len()
     }
 
-    /// Every file path, sorted.
+    /// Lists every file path, sorted.
     pub fn file_paths(&self) -> Vec<&str> {
         let mut paths: Vec<&str> = (self.files.keys().chain(self.kept.keys()))
             .map(String::as_str)
@@ -542,7 +567,8 @@ impl Project {
         self.kept.retain(|p, _| keep(p));
     }
 
-    /// The models among the project's files (see `port::project_models`).
+    /// Lists the models among the project's files. See
+    /// `port::project_models`.
     pub fn models(&self) -> Vec<crate::island::port::ProjectModel> {
         crate::island::port::project_models(self.module, &self.files, |p| self.file_size(p))
     }
@@ -555,8 +581,8 @@ impl Project {
         self.layouts.clear();
     }
 
-    /// Replaces the play-test templates; their files are staged by the
-    /// caller. Files of templates no longer listed are dropped.
+    /// Replaces the play-test templates. The caller stages their files.
+    /// Files of templates no longer listed drop here.
     pub fn set_maps(&mut self, maps: Vec<MapEntry>) {
         let old = std::mem::replace(&mut self.maps, maps);
         for old in &old {
@@ -569,20 +595,20 @@ impl Project {
         }
     }
 
-    /// The folder holding everything of the island at `path`: its archive,
-    /// headers and `_gamedata/<name>/`.
+    /// Gives the folder that holds the island at `path`. It holds the
+    /// archive, its headers and `_gamedata/<name>/`.
     fn island_dir(path: &str) -> &str {
         path.rsplit_once('/').map_or(path, |(dir, _)| dir)
     }
 
-    /// Whether the game keeps each island in a folder of its own (a7m),
-    /// rather than as one file beside others of its kind (2070's `.isd`).
+    /// Says whether the game gives each island a folder of its own. The
+    /// a7m games do. 2070 keeps one `.isd` file beside others of its kind.
     fn island_folders(&self) -> bool {
         (self.module.islands()).is_some_and(|i| i.codec().folders())
     }
 
-    /// Staged files that belong to the island at `path`: its folder, for a
-    /// game that keeps one per island, else the file alone.
+    /// Lists the staged files of the island at `path`. A folder-per-island
+    /// game gives the whole folder. Other games give the file alone.
     pub fn island_files(&self, path: &str) -> Vec<String> {
         if !self.island_folders() {
             return (self.file_paths().into_iter())
@@ -597,8 +623,8 @@ impl Project {
             .collect()
     }
 
-    /// Staged files outside every island and play-test template: edited
-    /// shipped assets such as UI files.
+    /// Lists staged files outside every island and play-test template.
+    /// Edited shipped assets land here. UI files are one case.
     pub fn other_files(&self) -> Vec<String> {
         let folders = self.island_folders();
         let dirs: Vec<String> = (self.islands.iter())
@@ -617,8 +643,9 @@ impl Project {
             .collect()
     }
 
-    /// Drops an island and its files (`island_files`). Returns how many
-    /// files went. Play-test maps naming it need rebuilding (see `playtest`).
+    /// Drops an island and its files. See `island_files` for the file
+    /// set. It returns the file count. Play-test maps that name the island
+    /// need a rebuild. See `playtest`.
     pub fn remove_island(&mut self, path: &str) -> usize {
         let files = self.island_files(path);
         for f in &files {
@@ -628,9 +655,9 @@ impl Project {
         files.len()
     }
 
-    /// Moves the island at `from` to the new path `to`, with the same
-    /// extension: its files move with it, and an a7m island's `.a7minfo`
-    /// points at the moved `.a7me`. The island keeps its GUID and
+    /// Moves the island at `from` to `to`. The new path keeps the same
+    /// extension. Its files move with it. An a7m island's `.a7minfo` then
+    /// points at the moved `.a7me`. The island keeps its GUID and its
     /// settings.
     pub fn rename_island(&mut self, from: &str, to: &str) -> Result<()> {
         let to = rda::normalize_path(to).into_owned();
@@ -654,10 +681,10 @@ impl Project {
         );
         let (old_stem, new_stem) = (island_name(from).to_owned(), island_name(&to).to_owned());
         entry.path = to.clone();
-        // Kept files come into memory before anything moves, so a failed
-        // read leaves the project as it was: their folder copies keep the
-        // old names until the next save, and `Kept::rel` must normalize to
-        // its key.
+        // Read kept files into memory before any move. A failed read then
+        // leaves the project as it was. Their folder copies keep the old
+        // names until the next save. `Kept::rel` must normalize to its
+        // key, so a rename in memory alone would break that rule.
         let moving = self.island_files(from);
         for old in &moving {
             if let Some(kept) = self.kept.get(old) {
@@ -670,8 +697,9 @@ impl Project {
         }
         for old in moving {
             let rest = &old[old_dir.len() + 1..];
-            // `<stem>.a7m`, `<stem>.a7minfo`, `_gamedata/<stem>/…` carry the
-            // name; other files keep theirs.
+            // `<stem>.a7m`, `<stem>.a7minfo` and `_gamedata/<stem>/…`
+            // carry the island's name. Rename those parts. Other files
+            // keep their names.
             let rest = if let Some(tail) = rest.strip_prefix(&format!("_gamedata/{old_stem}/")) {
                 format!("_gamedata/{new_stem}/{tail}")
             } else if let Some(ext) = rest.strip_prefix(&format!("{old_stem}.")) {
@@ -692,9 +720,9 @@ impl Project {
         Ok(())
     }
 
-    /// Changes the mod id. A folder named after the old id is renamed with
-    /// it; any other folder (a repository, say) stays where it is. The GUID
-    /// range stays: it was picked from the old id.
+    /// Changes the mod id. A folder named after the old id renames with
+    /// it. Any other folder stays in place. A repository folder is one
+    /// case. The GUID range stays as it was. The old id picked it.
     pub fn set_mod_id(&mut self, id: &str) -> Result<PathBuf> {
         let id = id.trim();
         ensure!(
@@ -734,9 +762,10 @@ impl Project {
         self.write_locked(roots)
     }
 
-    /// Removes `<mods>/<id>` from the install root and from `<game>/mods`,
-    /// where installs went before, when it is this mod (same `ModID`).
-    /// Returns whether there was one.
+    /// Removes `<mods>/<id>` from the install root. It also removes it
+    /// from `<game>/mods`, where installs went before. It removes a folder
+    /// only when the folder is this mod, by matching `ModID`. It returns
+    /// true when it removed a copy.
     pub fn uninstall(&self, game: &Path, id: &str) -> Result<bool> {
         let (Some(packaging), Some(root)) = (
             self.module.packaging(),
@@ -773,12 +802,13 @@ impl Project {
         }
     }
 
-    /// The GUID an island at `path` uses: its existing one, else the next
-    /// free one in the project's range; 0 for a game without packaging,
-    /// whose projects register no assets.
-    // The default range is picked from the mod id, not reserved; publishing
-    // needs a range from github.com/anno-mods/GuidRanges, which the
-    // Overview's GUID range field sets.
+    /// Gives the GUID for the island at `path`. An island in the project
+    /// keeps its own GUID. A new one takes the next free GUID in the
+    /// range. A game with no packaging gives 0. Its projects register no
+    /// assets.
+    // The mod id picks the default range. No reservation backs it.
+    // Publishing needs a range from github.com/anno-mods/GuidRanges. The
+    // Overview's GUID range field sets that range.
     pub fn island_guid(&self, path: &str) -> u32 {
         if let Some(i) = self.islands.iter().find(|i| i.path == path) {
             return i.guid;
@@ -792,20 +822,21 @@ impl Project {
             .unwrap_or_else(|| panic!("the project's {islands} GUIDs are used up"))
     }
 
-    /// No island or layout holds `guid`.
+    /// Says whether no island or layout holds `guid`.
     fn guid_free(&self, guid: u32) -> bool {
         self.islands.iter().all(|i| i.guid != guid)
             && self.layouts.iter().all(|l| !l.guids.contains(&guid))
     }
 
-    /// Adds or updates a map layout, allocating the GUIDs its registration
-    /// needs. Layouts take GUIDs from the top of the islands' span down,
-    /// islands from the bottom up, so neither moves the other's: a GUID
-    /// once stored never changes, or installed saves would lose the map.
+    /// Adds or updates a map layout. It allocates the GUIDs the layout's
+    /// registration needs. Layouts take GUIDs from the top of the islands'
+    /// span, downward. Islands take them from the bottom, upward. Neither
+    /// side moves the other's GUIDs. A stored GUID never changes. A change
+    /// would make installed saves lose the map.
     pub fn set_layout(&mut self, mut entry: LayoutEntry, registers: anno_core::map::Registers) {
-        // Replaces only the layout at the same path: one of the same name
-        // elsewhere is another layout, which the editor refuses to save
-        // over before it gets here.
+        // Replace only the layout at this same path. A layout with the
+        // same name elsewhere is a different layout. The editor refuses a
+        // save over it before the call reaches this point.
         let at = self.layouts.iter().position(|l| l.path == entry.path);
         if let Some(n) = at {
             let old = self.layouts.remove(n);
@@ -830,48 +861,50 @@ impl Project {
         }
     }
 
-    /// Whether Test in game (Make test map on 2070) builds on the layout at
-    /// `path`.
+    /// Sets whether Test in game builds on the layout at `path`. On 2070
+    /// that action is Make test map. Other layouts turn off.
     pub fn set_layout_test(&mut self, path: &str, on: bool) {
         for l in &mut self.layouts {
             l.fill_with_islands = l.path == path && on;
         }
     }
 
-    /// First GUID of the project's range.
-    /// Sets the first GUID of the project's range, as reserved in the
-    /// registry. Islands already in the project keep their GUIDs; new ones
-    /// are numbered from here. Written with the project.
+    /// Sets the first GUID of the project's range, as the registry
+    /// reserved it. Islands in the project keep their GUIDs. New islands
+    /// number from here. The value writes out with the project.
     pub fn set_guid_base(&mut self, base: u32) {
         self.guid_base = Some(base);
         self.guid_reserved = true;
     }
 
-    /// Whether the range was entered from a reservation; until then it is
-    /// picked from the mod id and may collide with another mod.
+    /// Says whether the range came from a reservation. Before that, the
+    /// mod id picks the range. It can collide with another mod's range.
     pub fn guid_reserved(&self) -> bool {
         self.guid_reserved
     }
 
-    /// The first GUID of the project's range: the reserved one, else the
-    /// game's pick from the mod id. None for a game without packaging.
+    /// Gives the first GUID of the project's range. A reserved base wins.
+    /// Else the game picks one from the mod id. A game with no packaging
+    /// gives None.
     pub fn guid_base(&self) -> Option<u32> {
         let range = &self.module.packaging()?.guid_range;
         Some(self.guid_base.unwrap_or_else(|| range.pick(self.mod_id())))
     }
 
-    /// The first GUID the test maps own, after the islands': 117's map
-    /// type, and the label's text LineId in every game.
+    /// Gives the first GUID the test maps own. It sits after the islands'
+    /// span. In 117 it is the map type GUID. In every game it is also the
+    /// label's text LineId.
     pub fn map_type_guid(&self) -> Option<u32> {
         Some(self.guid_base()? + self.module.packaging()?.guid_range.islands)
     }
 
-    /// Whether `copy` (a folder in the game's `mods/`) is this project's
-    /// installed copy and may be replaced. Every new project starts with
-    /// the id "editor", so a matching ModID proves nothing: a copy is ours
-    /// when its install mark names this project's folder. Copies installed
-    /// before the mark existed pass when their manifest is ours byte for
-    /// byte, which a project that never saved has none of.
+    /// Says whether `copy` is this project's installed copy. `copy` is a
+    /// folder in the game's `mods/`. A true result allows a replace. Every
+    /// new project starts with the id "editor". A matching ModID alone
+    /// proves nothing. A copy counts as ours when its install mark names
+    /// this project's folder. Copies from before the mark pass on a
+    /// byte-for-byte manifest match. A project that never saved has no
+    /// manifest to match.
     pub fn owns_install(&self, copy: &Path) -> bool {
         let here = std::fs::canonicalize(&self.folder).unwrap_or_else(|_| self.folder.clone());
         match std::fs::read(copy.join(INSTALL_MARK)) {
@@ -884,20 +917,21 @@ impl Project {
         }
     }
 
-    /// Writes the project and copies it into `<mods>/<ModID>/` under
-    /// `modinfo::install_root`, without hidden entries (editor settings,
-    /// `.git`). An existing folder there is replaced only if it is this
-    /// project's copy (see `owns_install`). The editor runs the two halves
-    /// apart, the copy off the UI thread (`Editor::install_project`).
+    /// Writes the project and copies it into `<mods>/<ModID>/`. The target
+    /// sits under `modinfo::install_root`. Hidden entries stay out. That
+    /// covers editor settings and `.git`. An existing folder there is
+    /// replaced only when it is this project's copy. See `owns_install`.
+    /// The editor runs the two halves apart. The copy runs off the UI
+    /// thread. See `Editor::install_project`.
     #[cfg(test)]
     pub fn install(&self, game: &Path) -> Result<PathBuf> {
         self.prepare_install(game)?.run()
     }
 
-    /// Checks, writes the project and snapshots what `write` wrote, for
-    /// `Installing::run` to copy into the game. Quick: the snapshot is hard
-    /// links, so a save made while the copy runs cannot change what lands
-    /// in the game.
+    /// Checks the install target, writes the project, and snapshots the
+    /// result. `Installing::run` copies that snapshot into the game. The
+    /// snapshot is hard links, so it is quick to make. A save during the
+    /// copy cannot change what lands in the game.
     pub fn prepare_install(&self, game: &Path) -> Result<Installing> {
         let packaging = self
             .module
@@ -918,8 +952,9 @@ impl Project {
             target != self.folder,
             "the project folder is the game’s copy; nothing to install"
         );
-        // Before writing: a project that never saved has no manifest yet,
-        // and `owns_install` must not find the one `write` is about to make.
+        // Check ownership before the write. A project that never saved
+        // has no manifest yet. `owns_install` must not match the manifest
+        // this write is about to create.
         if target.exists() && !self.owns_install(&target) {
             bail!(
                 "{} exists and is not this project's copy; change the mod id or move it away",
@@ -932,8 +967,8 @@ impl Project {
             std::fs::remove_dir_all(&snapshot)?;
         }
         link_dir(&source, &snapshot)?;
-        // Installs used to go to `<game>/mods`. The loader reads both
-        // folders, so our old copy there would load as a second mod.
+        // Installs once went to `<game>/mods`. The loader reads both
+        // folders. An old copy there would load as a second mod.
         let old = game.join(packaging.mods_folder).join(self.mod_id());
         let old = (old != target && old.exists() && self.owns_install(&old)).then_some(old);
         Ok(Installing {
@@ -944,12 +979,13 @@ impl Project {
         })
     }
 
-    /// ModOps written from `islands` and `maps` rather than staged: each
-    /// file's patches without the `<ModOps>` wrapper (see `merge_modops`).
+    /// Builds the ModOps text for `islands` and `maps`. These patches are
+    /// generated, not staged files. Each file's text carries no
+    /// `<ModOps>` wrapper. See `merge_modops`.
     fn generated(&self) -> Vec<(String, String)> {
         let mut out = Vec::new();
-        // Pools and test maps are asset ModOps, which only a game with a
-        // mod loader reads: 2070 has a database but no packaging.
+        // Pools and test maps use asset ModOps. Only a game with a mod
+        // loader reads those. 2070 has a database but no packaging.
         let Some(database) = self
             .module
             .database()
@@ -963,9 +999,10 @@ impl Project {
         {
             out.push((database.assets_path.to_owned(), self.assets_modops()));
         }
-        // Map type names, English in every language: the test maps' type,
-        // then each layout that registers a type of its own (117), named
-        // as the layout.
+        // Collect map type names. They read in English in every language
+        // file. The test maps' type comes first. Each layout with a type
+        // of its own follows, named as the layout. 117 registers such
+        // types.
         let mut names: Vec<(u32, &str)> = Vec::new();
         if let Some(id) = self.map_type_guid()
             && !self.maps.is_empty()
@@ -1031,8 +1068,8 @@ impl Project {
         xml
     }
 
-    /// The game's ModOps for the layouts and the test maps, these
-    /// numbered from `first_guid`.
+    /// Builds the game's ModOps for the layouts and test maps. Their
+    /// GUIDs number from `first_guid`.
     fn map_modops(&self, first_guid: u32) -> String {
         (self.module.islands())
             .and_then(|i| i.maps())
@@ -1041,10 +1078,11 @@ impl Project {
             })
     }
 
-    /// Stages `data/` from the folder. XML the editor generated is cut out
-    /// of its file between the markers; a file left with nothing else is
-    /// not staged. Files at generated paths without markers were written
-    /// before the markers existed and are regenerated, not staged.
+    /// Stages the folder's files from every project root. It cuts
+    /// editor-generated XML out of its file, between the markers. A file
+    /// with nothing left does not stage. A file at a generated path with
+    /// no markers predates the markers. The save regenerates it instead
+    /// of staging it.
     fn read_folder(&mut self) -> Result<()> {
         let generated: Vec<String> = self.generated().into_iter().map(|(p, _)| p).collect();
         let root = self.folder.clone();
@@ -1069,7 +1107,7 @@ impl Project {
                 std::fs::read_dir(&dir).with_context(|| format!("Reading {}", dir.display()))?;
             for entry in entries {
                 let path = entry?.path();
-                // Follows links, as reading the file does.
+                // Follow links here. Reading the file follows them too.
                 let meta = std::fs::metadata(&path)?;
                 if meta.is_dir() {
                     stack.push(path);
@@ -1080,9 +1118,10 @@ impl Project {
                     .to_string_lossy()
                     .replace('\\', "/");
                 let rel = rda::normalize_path(&on_disk).into_owned();
-                // Text is read now: XML for the generated block, the game's
-                // model files for what they reference (`models`, which reads
-                // only `files`), headers for renames and play tests.
+                // Read text files now, at any size. XML feeds the
+                // generated-block cut. Model files name their references,
+                // and `models` reads only the `files` map. Headers serve
+                // renames and play tests.
                 let text = [".xml", ".a7minfo", ".a7tinfo"]
                     .iter()
                     .any(|ext| rel.ends_with(ext))
@@ -1118,8 +1157,8 @@ impl Project {
     }
 }
 
-/// The settings from before projects were folders, moved into `folder`,
-/// with a manifest when it has none.
+/// Moves pre-folder settings into `folder`. It writes a manifest when
+/// the folder has none.
 fn migrate(
     folder: &Path,
     name: &str,
@@ -1153,14 +1192,15 @@ fn migrate(
     save::atomic(&folder.join(SETTINGS), &serde_json::to_vec_pretty(&moved)?)
 }
 
-/// `text` as XML character data.
+/// Escapes `text` for XML character data.
 fn xml_text(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
 }
 
-/// An id for a folder without a manifest: its name, as the 1800 loader does.
+/// Gives a manifest-free folder an id from its name. The 1800 loader
+/// does the same.
 fn folder_id(folder: &Path) -> String {
     folder
         .file_name()
@@ -1169,8 +1209,9 @@ fn folder_id(folder: &Path) -> String {
         .unwrap_or_else(|| "editor".to_owned())
 }
 
-/// `body` between the markers inside the mod's own `own` file, before its
-/// closing tag, or in a file of its own.
+/// Puts `body` between the generated-block markers. With a mod's own
+/// file (`own`), the block goes before its closing tag. Without one, the
+/// block gets a file of its own.
 fn merge_modops(own: Option<&[u8]>, body: &str) -> Result<String> {
     let block = format!("  {BEGIN}\n{body}  {END}\n");
     let Some(own) = own else {
@@ -1183,8 +1224,8 @@ fn merge_modops(own: Option<&[u8]>, body: &str) -> Result<String> {
     Ok(format!("{}{block}{}", &own[..at], &own[at..]))
 }
 
-/// The file without the generated block (its whole lines), or `None` when
-/// it has none.
+/// Gives a file with its generated block cut out. The cut takes whole
+/// lines. It returns `None` when the file has no block.
 fn strip_generated(bytes: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(bytes);
     let begin = text.find(BEGIN)?;
@@ -1199,9 +1240,7 @@ fn is_empty_modops(xml: &str) -> bool {
     bare.is_empty() || bare == "<ModOps></ModOps>"
 }
 
-/// Copies a mod folder, leaving out hidden entries: editor settings, `.git`,
-/// half-written `data/`.
-/// How a file in the project differs from the game's installed copy.
+/// Names how one project file differs from the game's installed copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Change {
     Added,
@@ -1209,10 +1248,12 @@ pub enum Change {
     Removed,
 }
 
-/// Files that differ between the project folder and the game's copy at
-/// `copy`, by relative path, compared by content, without hidden entries
-/// (as `install` copies). Sorted, at most `limit` (mods carry tens of
-/// files; the list says what an update brings, not a full audit).
+/// Lists files that differ between the project folder and the game's
+/// copy at `copy`. Paths are relative. Hidden entries stay out, as they
+/// do in an install copy. A file counts as same on size and stamp alone
+/// when the copy is newer. Other files compare by content. The list is
+/// sorted and capped at `limit`. Mods carry tens of files. The list says
+/// what an update brings. It is not a full audit.
 pub fn changes_since(project: &Path, copy: &Path, limit: usize) -> Vec<(String, Change)> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, PathBuf>) {
         let Ok(entries) = std::fs::read_dir(dir) else {
@@ -1233,9 +1274,10 @@ pub fn changes_since(project: &Path, copy: &Path, limit: usize) -> Vec<(String, 
     let (mut ours, mut theirs) = (BTreeMap::new(), BTreeMap::new());
     walk(project, project, &mut ours);
     walk(copy, copy, &mut theirs);
-    // A copy written after our file last changed holds what it holds:
-    // install copies, and saves link kept files without touching them, so
-    // only files a save rewrote are read, and those are the small ones.
+    // A copy written after our file last changed holds the same bytes.
+    // Install copies files. Saves link kept files without a touch. So
+    // only files a save rewrote need a content read here. Those files are
+    // the small ones.
     let same = |ours: &Path, theirs: &Path| {
         let (Ok(a), Ok(b)) = (std::fs::metadata(ours), std::fs::metadata(theirs)) else {
             return false;
@@ -1267,22 +1309,24 @@ pub fn changes_since(project: &Path, copy: &Path, limit: usize) -> Vec<(String, 
     out
 }
 
-/// A written project on its way into the game (`Project::prepare_install`).
+/// Holds a written project on its way into the game. See
+/// `Project::prepare_install`.
 pub struct Installing {
-    /// The project folder, as the install mark names it.
+    /// The project folder. The install mark will name it.
     source: PathBuf,
     snapshot: PathBuf,
     target: PathBuf,
-    /// Our copy in `<game>/mods`, where installs used to go.
+    /// Our old copy in `<game>/mods`. Installs once went there.
     old: Option<PathBuf>,
 }
 
 impl Installing {
-    /// Brings the game's copy in line with the snapshot: files it already
-    /// has unchanged stay, changed ones are copied, ones the project no
-    /// longer has go. Deleting and copying all of it took 2.8 GB of an
-    /// 1800 project across drives for every install. Slow when much
-    /// changed, so the editor runs it off the UI thread.
+    /// Brings the game's copy in line with the snapshot. Files it already
+    /// holds in the same form stay. Changed files copy over. Files the
+    /// project no longer has go away. A full delete and copy once moved
+    /// 2.8 GB of an 1800 project across drives on each install. This run
+    /// can still take time when much changed. The editor runs it off the
+    /// UI thread.
     pub fn run(self) -> Result<PathBuf> {
         let done = (|| -> Result<PathBuf> {
             sync_dir(&self.snapshot, &self.target)?;
@@ -1298,8 +1342,8 @@ impl Installing {
     }
 }
 
-/// Hard links of `from`'s files under `to`, without hidden entries; a copy
-/// where a link cannot be made.
+/// Hard-links `from`'s files under `to`. Hidden entries stay out. A file
+/// that cannot link is copied instead.
 fn link_dir(from: &Path, to: &Path) -> Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
@@ -1318,11 +1362,11 @@ fn link_dir(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Makes `to` hold what `from` holds, leaving hidden entries on both sides
-/// alone. A file stays when its size and modification time match, which
-/// copies made here keep from their source (within a microsecond, for file
-/// systems that round). Copies, never links: a link would let an edit to
-/// the game's copy change the project.
+/// Makes `to` hold what `from` holds. Hidden entries on both sides stay
+/// alone. A file stays in place when size and modification time match.
+/// Copies made here keep the source time, within a microsecond. That
+/// slack covers file systems that round times. This path copies. It never
+/// links. A link would let an edit to the game's copy change the project.
 fn sync_dir(from: &Path, to: &Path) -> Result<()> {
     use std::collections::HashSet;
     std::fs::create_dir_all(to)?;
@@ -1384,7 +1428,8 @@ fn sync_dir(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Project folders opened before, newest first, that still exist.
+/// Lists project folders opened before, newest first. Folders that no
+/// longer exist drop out.
 pub fn recent(config: &Path) -> Vec<PathBuf> {
     std::fs::read(config.join(RECENT))
         .ok()
@@ -1412,8 +1457,9 @@ pub fn remember(config: &Path, folder: &Path) {
     }
 }
 
-/// Every project the picker offers: recent folders first, then mod folders
-/// under `<config>/mods` not among them.
+/// Lists every project the picker offers. Recent folders come first.
+/// Mod folders under `<config>/mods` follow, when the recent list lacks
+/// them.
 pub fn known(config: &Path, module: &dyn Module) -> Vec<Summary> {
     let mut folders = recent(config);
     if let Ok(entries) = std::fs::read_dir(config.join("mods")) {
@@ -1452,8 +1498,9 @@ mod tests {
     #[test]
     fn changes_since_lists_new_changed_and_removed_files_but_not_hidden_ones() {
         let (project, copy) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        // Files are stamped as an install then an edit leave them: the copy
-        // at install time, the project's after it when edited since.
+        // Stamp files as an install and a later edit leave them. The copy
+        // carries install time. An edited project file carries a later
+        // time.
         let installed = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
         let write = |root: &std::path::Path, rel: &str, body: &str, at| {
             let path = root.join(rel);
@@ -1478,7 +1525,8 @@ mod tests {
             "old terrain",
             installed,
         );
-        // Rewritten by a save with the same bytes: read, and the same.
+        // A save rewrote this file with the same bytes. The content read
+        // must find no change.
         write(project.path(), "data/same.xml", "z", after);
         write(copy.path(), "data/same.xml", "z", installed);
         write(project.path(), "data/new.xml", "x", after);
@@ -1605,7 +1653,8 @@ mod tests {
         let texture = "data/graphics/x/maps/x_diff_0.dds";
         project.stage(texture, big.clone());
         let folder = project.write().unwrap();
-        // A file whose name has capitals on disk stays where it is.
+        // Rename the file on disk to a name with capitals. It must stay
+        // in place.
         std::fs::rename(
             folder.join(texture),
             folder.join("data/graphics/x/maps/X_Diff_0.dds"),
@@ -1653,12 +1702,13 @@ mod tests {
         assert_eq!(back.mod_id(), "latium-isles");
         assert_eq!(back.islands.len(), 1);
         assert_eq!(back.files.len(), project.files.len());
-        // A folder with another name (a repository) stays put.
+        // A folder with an unrelated name stays put. A repository folder
+        // is the case here.
         let repo = config.path().join("my-repo");
         let mut other = Project::create(&repo, "Other", "other", &anno117::MODULE).unwrap();
         assert_eq!(other.set_mod_id("other-2").unwrap(), repo);
 
-        // Uninstall only removes this mod's folder.
+        // Uninstall removes this mod's folder, and no other.
         let game = tempfile::tempdir().unwrap();
         assert!(!project.uninstall(game.path(), project.mod_id()).unwrap());
         project.install(game.path()).unwrap();
@@ -1666,9 +1716,10 @@ mod tests {
         assert!(!game.path().join("mods/latium-isles").exists());
     }
 
-    // A game the registry doesn't know names its islands' folder, pool
-    // anchor and size class from its own rules: through 117's the entry
-    // would anchor on 42366 under data/base/provinces/ and say Large.
+    // A game outside the registry takes its island folder, pool anchor
+    // and size class from its own rules. Through 117's rules, this entry
+    // would anchor on 42366 under data/base/provinces/. It would read
+    // Large.
     #[test]
     fn a_skeleton_pool_island_takes_its_own_folder_anchor_and_size_class() {
         use crate::games::fixtures::SKELETON;
@@ -1685,8 +1736,8 @@ mod tests {
         let path = crate::island::island_path(SKELETON.islands().unwrap(), region, "Coral Isle");
         assert_eq!(path, "content/isles/Reef/made/coral_isle.ski");
         assert_eq!(rules.province_short("reef"), "Coral Sea");
-        // A new island takes the skeleton's first role, and its roles say
-        // which take a start slot.
+        // A new island takes the skeleton game's first role. Its roles
+        // decide which islands take a start slot.
         let listing = Listing::new(rules);
         assert_eq!(listing.kind, "Lagoon");
         assert!(listing.is_regular(rules) && !listing.is_start(rules));
@@ -1715,7 +1766,8 @@ mod tests {
     #[test]
     fn islands_out_of_the_pool_get_no_pool_entry() {
         let config = tempfile::tempdir().unwrap();
-        // project.json as written before island settings existed.
+        // Write project.json in its old form, from before island settings
+        // existed.
         let island = config.path().join("mods/old/data/x");
         std::fs::create_dir_all(&island).unwrap();
         std::fs::write(island.join("a.a7m"), b"island").unwrap();
@@ -1776,7 +1828,8 @@ mod tests {
             "{base}"
         );
         assert_eq!(p.island_guid("data/x/x.a7m"), base);
-        // The game's difficulties, its first the default.
+        // The manifest carries the game's difficulties. The first one is
+        // the default.
         let manifest = |p: &Project| -> serde_json::Value {
             let bytes = std::fs::read(p.folder().join("modinfo.json")).unwrap();
             serde_json::from_slice(&bytes).unwrap()
@@ -1785,8 +1838,8 @@ mod tests {
         p.info.difficulty = "wild".into();
         p.write().unwrap();
         assert_eq!(manifest(&p)["Difficulty"], "wild");
-        // Without packaging a project adds no assets: no range, no GUIDs,
-        // no loader fields.
+        // A game with no packaging adds no assets. It has no GUID range,
+        // no GUIDs and no loader fields.
         let bare = &PartialGame::Islands;
         let p = Project::create(&dir.path().join("b"), "Bare", "bare", bare).unwrap();
         assert_eq!(p.guid_base(), None);
@@ -1800,7 +1853,8 @@ mod tests {
         assert_eq!(parse_guid_base("1938924000"), Some(1_938_924_000));
         assert_eq!(parse_guid_base("1,938,924,000"), Some(1_938_924_000));
         assert_eq!(parse_guid_base("1 938 924 000"), Some(1_938_924_000));
-        // Too small to be a reservation, or not a number.
+        // Reject a value too small for a reservation. Reject text that is
+        // no number.
         assert_eq!(parse_guid_base("42"), None);
         assert_eq!(parse_guid_base("abc"), None);
     }
@@ -1860,7 +1914,8 @@ mod tests {
         assert!(assets.contains(&format!("<GUID>{guid}</GUID>")));
         assert!(assets.contains(&format!("<FilePath>{path}</FilePath>")));
 
-        // A second save replaces the folder; a reload sees the same project.
+        // A second save replaces the folder content. A reload must see
+        // the same project.
         project.write().unwrap();
         let back = Project::open(&folder, &anno117::MODULE).unwrap();
         assert_eq!(back.info.name, "My Islands!");
@@ -1869,9 +1924,9 @@ mod tests {
         assert_eq!(back.islands, project.islands);
     }
 
-    // A second install copies only what changed: unchanged files stay the
-    // same files on disk, a changed one is replaced, a dropped one goes,
-    // and the project's install snapshot is gone afterwards.
+    // A second install copies only the changes. An unchanged file stays
+    // the same file on disk. A changed file is replaced. A dropped file
+    // goes away. The install snapshot is gone at the end.
     #[cfg(unix)]
     #[test]
     fn installing_again_copies_only_what_changed() {
@@ -1910,13 +1965,13 @@ mod tests {
         let mut first = Project::load(a.path(), &anno117::MODULE).unwrap();
         first.stage("data/a.txt", b"mine".to_vec());
         let copy = first.install(game.path()).unwrap();
-        // A fresh project gets the same default id.
+        // A fresh project starts with the same default id.
         let second = Project::load(b.path(), &anno117::MODULE).unwrap();
         assert_eq!(second.mod_id(), first.mod_id());
         assert!(!second.owns_install(&copy));
         assert!(second.install(game.path()).is_err());
         assert_eq!(std::fs::read(copy.join("data/a.txt")).unwrap(), b"mine");
-        // The first still updates its own copy.
+        // The first project still owns and updates its copy.
         assert!(first.owns_install(&copy));
         first.install(game.path()).unwrap();
     }
@@ -1929,14 +1984,16 @@ mod tests {
         let game = lib.path().join("steamapps/common/Anno 117 - Pax Romana");
         std::fs::create_dir_all(&game).unwrap();
         let project = Project::load(config.path(), &anno117::MODULE).unwrap();
-        // Nothing of the prefix exists yet; install makes the folders.
+        // No part of the target prefix exists yet. Install must create
+        // the folders.
         let new = project.install(&game).unwrap();
         let documents = lib
             .path()
             .join("steamapps/compatdata/3274580/pfx/drive_c/users/steamuser/Documents");
         assert!(new.starts_with(documents.join("Anno 117 - Pax Romana/mods")));
         assert!(new.join("modinfo.json").exists());
-        // A copy from before installs moved, with its install mark.
+        // Move the copy to the old install place. It keeps its install
+        // mark.
         let old = game.join("mods").join(project.mod_id());
         std::fs::create_dir_all(old.parent().unwrap()).unwrap();
         std::fs::rename(&new, &old).unwrap();
@@ -1958,7 +2015,7 @@ mod tests {
         std::fs::remove_dir_all(&other).unwrap();
         let installed = project.install(game.path()).unwrap();
         assert!(installed.join("modinfo.json").exists());
-        // Reinstalling over our own copy works.
+        // A reinstall over our own copy must succeed.
         project.install(game.path()).unwrap();
     }
 
@@ -1979,7 +2036,7 @@ mod tests {
         assert!(!folder.join(ASSETS_XML).exists());
         let back = Project::load(config.path(), &anno1800::MODULE).unwrap();
         assert_eq!(back.files, project.files);
-        // A project must not accidentally install into the other game.
+        // A project must refuse an install into the other game.
         let wrong = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(wrong.path().join("Bin/Win64")).unwrap();
         std::fs::create_dir(wrong.path().join("maindata")).unwrap();
@@ -2017,7 +2074,8 @@ mod tests {
             serde_json::from_slice(&std::fs::read(folder.join("modinfo.json")).unwrap()).unwrap();
         assert_eq!(info["Difficulty"], "unchanged", "the 117 loader needs it");
 
-        // Installing leaves hidden entries (settings, .git) out.
+        // An install leaves hidden entries out. Settings and `.git` stay
+        // behind.
         let game = tempfile::tempdir().unwrap();
         let installed = project.install(game.path()).unwrap();
         assert!(installed.join("data/a.txt").exists());
@@ -2035,13 +2093,14 @@ mod tests {
         let folder = project.write().unwrap();
         let written = std::fs::read_to_string(folder.join(ASSETS_XML)).unwrap();
         assert!(written.contains("<X>1</X>") && written.contains("RandomIsland"));
-        // Reopened, the mod's part is staged and the generated part is not.
+        // After a reopen, the mod's own part is staged. The generated part
+        // is not.
         let mut back = Project::load(config.path(), &anno117::MODULE).unwrap();
         assert_eq!(back.files[ASSETS_XML], own.as_bytes());
         back.write().unwrap();
         let again = std::fs::read_to_string(folder.join(ASSETS_XML)).unwrap();
         assert_eq!(again, written, "saves do not stack generated blocks");
-        // Without islands only the mod's own file remains.
+        // With no islands left, only the mod's own file content remains.
         back.islands.clear();
         back.files.retain(|p, _| p == ASSETS_XML);
         back.write().unwrap();
@@ -2117,15 +2176,16 @@ mod tests {
     }
 }
 
-/// A folder for display: the home folder as `~`, and a game install's
-/// Steam library prefix dropped, since that part is the same for every
-/// mod and is what gets cut off.
+/// Gives a folder path for display. The home folder reads as `~`. A game
+/// install drops its Steam library prefix. That prefix is the same for
+/// every mod, and a cut-off path would lose the useful end.
 pub fn short_path(folder: &Path) -> String {
     let full = folder.display().to_string();
     if let Some(i) = full.find("/steamapps/common/") {
         return full[i + "/steamapps/common/".len()..].to_owned();
     }
-    // The user mods folder in a Proton prefix: "Documents/Anno 117 - …/mods".
+    // Match the user mods folder inside a Proton prefix. It reads
+    // "Documents/Anno 117 - …/mods".
     if let Some(i) = full.find("/drive_c/users/steamuser/") {
         return full[i + "/drive_c/users/steamuser/".len()..].to_owned();
     }
@@ -2137,7 +2197,7 @@ pub fn short_path(folder: &Path) -> String {
     }
 }
 
-/// A count with thousands grouped: `280,255`.
+/// Formats a count with grouped thousands. One reads `280,255`.
 pub fn count(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);

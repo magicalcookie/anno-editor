@@ -24,7 +24,7 @@ pub(super) fn open_2070(path: &str) -> Option<(TestApp, Window, tempfile::TempDi
     open_in("ANNO2070_DIR", &anno2070::MODULE, path)
 }
 
-/// [`open`] on the install `var` names, of `module`'s game.
+/// [`open`] on the install `var` names, for `module`'s game.
 pub(super) fn open_in(
     var: &str,
     module: &'static dyn anno_core::game::Module,
@@ -969,11 +969,11 @@ fn voices_of(ed: &Editor, clip: anno_formats::xml::Id) -> usize {
         .count()
 }
 
-// A Looped clip starts as the playhead crosses it and runs on through the
-// sequence's wraps, one voice; a rewind, a pause or another source stops
-// it, and playing from past its start hears it straight away. A clip that
+// A Looped clip starts as the playhead crosses it. It runs on through the
+// sequence's wraps, one voice. A rewind, a pause or another source stops
+// it. Playing from past its start hears it straight away. A clip that
 // isn't Looped starts again at every crossing, unless its event loops by
-// itself (the festival drum, 112160): that one runs on as a Looped one.
+// itself (the festival drum, 112160). That one runs on as a Looped one.
 #[test]
 fn looped_sound_clips_run_until_playback_stops() {
     let Some((_app, mut w, _config)) = open(CRANE) else {
@@ -1520,13 +1520,13 @@ fn flags_turn_into_the_wind() {
 }
 
 // 117's Egyptian warship: its wake churn (particle 0) and its floating
-// straw (two prop effects) start invisible (COLOR_TRANSFORM) and show only
-// while a sequence raises condition 1024; its two damage smokes
+// straw (two prop effects) start invisible (COLOR_TRANSFORM). They show
+// only while a sequence raises condition 1024. Its two damage smokes
 // (DAMAGE_TRANSFORM from scale 0) never show on a whole ship, though the
-// condition their colours wait on (8192) is up, and draw once that
-// transform is gone. The happy face over a house shows while condition 32 is up
-// and its mesh hides as it fades out. Paused, the colours stand where the
-// playhead's conditions take them.
+// condition their colours wait on (8192) is up. They draw once that
+// transform is gone. The happy face over a house shows while condition
+// 32 is up. Its mesh hides as it fades out. Paused, the colours stand
+// where the playhead's conditions take them.
 #[test]
 fn color_and_damage_transforms_hide_until_raised_or_damaged() {
     use super::{ModelEditor, playback::Source};
@@ -1627,10 +1627,10 @@ fn color_and_damage_transforms_hide_until_raised_or_damaged() {
 
 // The model's own effects, the particles no clip runs, keep their own
 // clock. The 1800 airship's one-shot explosion on its wreck fired each
-// time one of its sequences started or looped; now its idle sequences draw
-// nothing, while its destruction still runs the effects its clips start.
-// The 117 dye works' idle sequence turns its own fumes off, and its
-// working one runs them.
+// time one of its sequences started or looped. Now its idle sequences draw
+// nothing. Its destruction still runs the effects its clips start. The
+// 117 dye works' idle sequence turns its own fumes off. Its working one
+// runs them.
 #[test]
 fn own_effects_keep_their_clock_and_stay_off_where_disabled() {
     const AIRSHIP: &str = "data/dlc03/graphics/vehicles/airships/airships.cfg";

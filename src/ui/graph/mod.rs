@@ -125,7 +125,8 @@ impl Pin {
         }
     }
 
-    /// See `id`.
+    /// What it stands for, for held rows: its `id`, or its name while
+    /// that is empty.
     fn id(&self) -> &str {
         if self.id.is_empty() {
             &self.name
@@ -429,13 +430,13 @@ impl Builder<'_> {
 }
 
 impl Graph {
-    /// The bindings of `ft` that feed `widget` (everything upstream of its
-    /// properties, through template properties and sibling widgets) and,
-    /// with `feeds`, everything its values reach; all of them without a
-    /// widget. `open` adds the
-    /// widget's properties nothing binds yet, to drop wires on; in a file
-    /// edited here, `clips` adds the Start and Stop of clips nothing starts
-    /// or stops yet (the file's, and those of the widget's template).
+    /// The bindings of `ft` that feed `widget`: everything upstream of its
+    /// properties, through template properties and sibling widgets. With
+    /// `feeds`, it also adds everything its values reach. Without a widget
+    /// it takes all of them. `open` adds the widget's properties nothing
+    /// binds yet, to drop wires on. In a file edited here, `clips` adds the
+    /// Start and Stop of clips nothing starts or stops yet (the file's, and
+    /// those of the widget's template).
     pub fn build(
         ft: &FileTable,
         widget: Option<usize>,

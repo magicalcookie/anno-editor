@@ -1,8 +1,9 @@
-// Owns how a 117 project reaches the game: its mod loader's packaging, its
-// maps (province templates read, written and registered as map types of
-// their own), and Test in game's "Editor islands" map type, whose templates
-// are copies of the province Default templates, or of a project layout,
-// with the project's islands in fixed slots.
+// How a 117 project reaches the game.
+// This file owns mod loader packaging and project maps. Province
+// templates are read, written, and registered as map types of their own.
+// It also owns Test in game's "Editor islands" map type. Those templates
+// copy the province Default templates, or a project layout. The project
+// islands sit in fixed slots.
 
 use anno_core::fertility;
 use anno_core::map::{
@@ -371,10 +372,12 @@ impl Maps for MapType {
     }
 }
 
-/// A map type called `label` numbered `ty`, its entry in the setup list,
-/// and one `MapTemplate` per `(template, GUID)`. Templates carry no
-/// `EnlargeDLC`, so DLC owners get the same file. Wiggling is off: it
-/// shifts slots, and fixed islands were placed to fit their slot.
+/// A map type called `label`, numbered `ty`.
+/// It holds its setup list entry and one `MapTemplate` per
+/// `(template, GUID)`. Templates carry no `EnlargeDLC`. DLC owners
+/// therefore get the same file.
+/// Wiggling is off. Wiggling shifts slots. Fixed islands were placed to
+/// fit their slot.
 fn map_type<'a>(
     label: &str,
     ty: u32,

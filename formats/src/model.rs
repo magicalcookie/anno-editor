@@ -1,12 +1,13 @@
-// Model configs (`.cfg`): which rdm meshes make up a graphics object, their
-// materials and textures, and where sub-models, nested prop cfgs, decals and
-// particles sit. Reads 1800's and 117's cfgs and prps, and 2070's
-// `<m_Config>` dialect.
+// Owns model configs (`.cfg`). A config names the rdm meshes in one
+// graphics object. It gives their materials and textures. It places
+// sub-models, nested prop cfgs, decals and particles. This file reads
+// 1800 and 117 cfgs and prps. It reads 2070's `<m_Config>` dialect too.
 //
-// Cfg is Anno's XML dialect: no attributes or declaration, tag names with
-// spaces and brackets (`<Common [ModelCommon]>`), `</>` closers in some
-// tools' output, and the odd garbage byte in unused strings. Parsed into a
-// small tree; files are at most a few hundred KB.
+// Cfg is Anno's XML dialect. It has no attributes and no declaration. Tag
+// names can carry spaces and brackets, as in `<Common [ModelCommon]>`.
+// Some tools emit `</>` closers. Unused strings can hold a stray garbage
+// byte. The parser builds a small tree. Files run to a few hundred KB at
+// most.
 use anyhow::{Context, Result};
 
 use crate::rda::normalize_path;
@@ -14,7 +15,8 @@ use crate::rdm::Rdm;
 use crate::vfs::Install;
 use crate::xml::{Doc, Id};
 
-/// Local placement of a part relative to the cfg's origin. Y up, metres.
+/// Holds a part's local placement, relative to the cfg origin. Y is up.
+/// Units are metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transform {
     pub position: [f32; 3],
@@ -37,7 +39,8 @@ impl Transform {
         scale: [1.0; 3],
     };
 
-    /// Scale, then rotate, then translate.
+    /// Applies this placement to a point. Scale comes first. Rotation
+    /// follows. Translation comes last.
     pub fn apply(&self, p: [f32; 3]) -> [f32; 3] {
         let s = [
             p[0] * self.scale[0],
@@ -52,7 +55,7 @@ impl Transform {
         ]
     }
 
-    /// Column-major 4x4 matrix of [`Transform::apply`].
+    /// Builds the column-major 4x4 matrix for [`Transform::apply`].
     pub fn matrix(&self) -> [f32; 16] {
         let x = rotate(self.rotation, [self.scale[0], 0.0, 0.0]);
         let y = rotate(self.rotation, [0.0, self.scale[1], 0.0]);
@@ -64,15 +67,17 @@ impl Transform {
         ]
     }
 
-    /// Back from [`Transform::matrix`]: scale from the basis lengths,
-    /// rotation from the basis divided by them. A sheared matrix comes back
-    /// as its nearest scale and rotation.
+    /// Rebuilds a placement from a [`Transform::matrix`] result. Scale
+    /// comes from the basis lengths. Rotation comes from the basis after a
+    /// divide by those lengths. A sheared matrix has no exact form here.
+    /// It comes back as its nearest scale and rotation.
     pub fn from_matrix(m: &[f32; 16]) -> Transform {
         let column = |c: usize| [m[c * 4], m[c * 4 + 1], m[c * 4 + 2]];
         let length = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         let scale = [0, 1, 2].map(|c| length(column(c)));
         let r = |row: usize, col: usize| m[col * 4 + row] / scale[col].max(1e-12);
-        // Shepperd: from the largest of the trace and the diagonal.
+        // Use Shepperd's method. Start from the largest term among the
+        // trace and the diagonal entries.
         let trace = r(0, 0) + r(1, 1) + r(2, 2);
         let q = if trace > 0. {
             let s = (trace + 1.).sqrt() * 2.;
@@ -108,7 +113,8 @@ impl Transform {
             ]
         };
         let n = q.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-12);
-        // w ≥ 0, so an unturned entry writes the identity it read.
+        // Force w ≥ 0. An unturned entry then writes back the identity it
+        // read.
         let sign = if q[3] < 0. { -1. } else { 1. };
         Transform {
             position: [m[12], m[13], m[14]],
@@ -117,8 +123,9 @@ impl Transform {
         }
     }
 
-    /// `self` applied after `inner`. Exact for uniform scale; non-uniform
-    /// scale under rotation is not representable and is approximated.
+    /// Composes two placements. `self` applies after `inner`. The result
+    /// is exact for uniform scale. Non-uniform scale under rotation has no
+    /// exact form here, so this path approximates it.
     pub fn then(&self, inner: &Transform) -> Transform {
         Transform {
             position: self.apply(inner.position),
@@ -152,175 +159,195 @@ fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-/// How a material composites, decided by its shader (see the doc for the
-/// ShaderID table).
+/// Names the way a material composites. Its shader decides the mode. See
+/// the ShaderID table notes in this file.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Alpha {
     Opaque,
-    /// Alpha test against the diffuse alpha at this reference
-    /// (`cShadowAlphaRef`). Plant shaders 21, 22, 23.
+    /// Alpha-test mode. It tests diffuse alpha against this reference,
+    /// `cShadowAlphaRef`. Plant shaders 21, 22 and 23 use it.
     Cutout(f32),
-    /// A solid surface the game still alpha-tests: 117's PBR shaders that
-    /// define `USE_ALPHA_REF` (8, 14, 20, 24) clip `smoothstep(0, 0.9,
-    /// alpha)` below this reference in their depth prepass
-    /// (`model_common.fxh` psBaseDepthOnly), and 1800's model_pbr (8) and
-    /// model_icon (14) clip too. Most of their textures are opaque; flat
-    /// cards such as Albion's marsh grass decals and hanging ropes keep
-    /// their shape only in alpha.
+    /// A solid surface that the game still alpha-tests. 117's PBR shaders
+    /// with `USE_ALPHA_REF` (8, 14, 20, 24) clip `smoothstep(0, 0.9,
+    /// alpha)` below this reference. The clip runs in their depth prepass,
+    /// `model_common.fxh` psBaseDepthOnly. 1800's model_pbr (8) and
+    /// model_icon (14) clip too. Most such textures are opaque. Flat cards
+    /// keep their shape in alpha alone. Albion marsh grass decals and
+    /// hanging ropes are two cases.
     Tested(f32),
-    /// Alpha blended at `cOpacity` times texture alpha: hair (12) and the
-    /// opacity shaders (19).
+    /// Blend mode at `cOpacity` times texture alpha. Hair (12) uses it.
+    /// The opacity shaders (19) use it too.
     Blend(f32),
-    /// Projected onto what is below (mesh decals 1, 6, 26; terrain decal 2).
+    /// Projected onto the surface below. Mesh decals 1, 6 and 26 use it.
+    /// Terrain decal 2 uses it too.
     Decal,
-    /// Not drawn: terrain and water cutout volumes (4, 5).
+    /// Not drawn at all. Terrain and water cutout volumes (4, 5) use this
+    /// mode.
     Hidden,
 }
 
-/// One `<Materials>` entry. Index `i` matches [`crate::rdm::MaterialGroup::material`].
+/// Holds one `<Materials>` entry. Index `i` in the list matches
+/// [`crate::rdm::MaterialGroup::material`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Material {
     name: String,
     pub shader: Shader,
-    /// The format the material expects, e.g. `P4h_N4b_G4b_B4b_T2h_C4b`.
+    /// Vertex format the material expects. One value is
+    /// `P4h_N4b_G4b_B4b_T2h_C4b`.
     pub vertex_format: String,
-    /// Shipped `.dds` path of `cModelDiffTex`, `None` when `DIFFUSE_ENABLED`
-    /// is 0 or the cfg has none.
+    /// Shipped `.dds` path for `cModelDiffTex`. It is `None` when
+    /// `DIFFUSE_ENABLED` is 0. It is `None` when the cfg names no texture.
     pub diffuse: Option<String>,
-    /// `cModelNormalTex`, `None` when `NORMAL_ENABLED` is 0.
+    /// Path for `cModelNormalTex`. It is `None` when `NORMAL_ENABLED` is
+    /// 0.
     pub normal: Option<String>,
-    /// `cModelMetallicTex`, `None` when `METALLIC_TEX_ENABLED` is 0.
+    /// Path for `cModelMetallicTex`. It is `None` when
+    /// `METALLIC_TEX_ENABLED` is 0.
     pub metallic: Option<String>,
-    /// `cDiffuseColor`; multiplies the diffuse texture, values above 1 occur.
+    /// `cDiffuseColor`. It multiplies the diffuse texture. Values above 1
+    /// occur in shipped cfgs.
     pub diffuse_color: [f32; 3],
     pub double_sided: bool,
-    /// `cTerrainTintIntensity` when `cUseTerrainTinting` is 1, else 0: how
-    /// much the ground's tint map multiplies the albedo in game.
+    /// Terrain tint strength. It holds `cTerrainTintIntensity` when
+    /// `cUseTerrainTinting` is 1. Else it is 0. The value scales the ground
+    /// tint map's effect on albedo in game.
     pub terrain_tint: f32,
     pub alpha: Alpha,
-    /// `ADJUST_TO_TERRAIN_HEIGHT` (or the cutout shader's
-    /// `cAdjustToTerrainHeight`) and its options; `None` when off.
+    /// Terrain height adaption and its options. The switch is
+    /// `ADJUST_TO_TERRAIN_HEIGHT`. Cutout shaders name it
+    /// `cAdjustToTerrainHeight`. The value is `None` when the switch is
+    /// off.
     pub terrain_adapt: Option<TerrainAdapt>,
-    /// A mesh blended over what is under it (`model_decal.fx`, ShaderID 6,
-    /// or a prp of type `Decal`): paving, dirt, stains. Its `alpha` is
+    /// Mesh decal data, when this material blends over the surface below.
+    /// `model_decal.fx` (ShaderID 6) sets it. A prp of type `Decal` sets
+    /// it too. Paving, dirt and stains use this form. Its `alpha` value is
     /// [`Alpha::Decal`].
     pub mesh_decal: Option<MeshDecal>,
-    /// `cEnableWorldSpaceTiling`: textures take their UVs from world X/Z
-    /// over `cWorldSpaceTilingScale` metres, along the diagonals with
-    /// `cEnableAQTiling` (`GetWorldSpaceTilingTexCoord`). An alpha map
-    /// keeps the mesh's UVs.
+    /// World-space tiling from `cEnableWorldSpaceTiling`. Textures take
+    /// UVs from world X/Z. One tile spans `cWorldSpaceTilingScale` metres.
+    /// `cEnableAQTiling` turns the grid to the diagonals. See
+    /// `GetWorldSpaceTilingTexCoord`. An alpha map keeps the mesh UVs.
     pub world_tiling: Option<WorldTiling>,
-    /// `cDyeMask` when `DYE_MASK_ENABLED` is 1: its red is where the
-    /// owner's colour shows (`model_common.fxh`). `None` too under
-    /// `MULTI_DYE_ENABLED`, which takes per-instance colours from a palette
-    /// texture instead, and for the 189 (117) and 393 (1800) shipped
-    /// materials that switch the mask on without naming one.
+    /// Dye mask path from `cDyeMask`, when `DYE_MASK_ENABLED` is 1. Its
+    /// red channel marks where the owner's colour shows. See
+    /// `model_common.fxh`. The value stays `None` under
+    /// `MULTI_DYE_ENABLED`. That mode takes per-instance colours from a
+    /// palette texture. It stays `None` for 189 shipped materials in 117
+    /// and 393 in 1800. Those materials turn the mask on but name no mask.
     pub dye_mask: Option<String>,
-    /// `GLOW_ENABLED`: light the material gives off; see [`Glow`].
+    /// Light this material emits, from `GLOW_ENABLED`. See [`Glow`].
     pub glow: Option<Glow>,
-    /// `SPLAT_MAP_ENABLED` (ShaderID 24, `model_terrain.fx`): tiling
-    /// textures blended by a control map's channels make the albedo,
-    /// normal and gloss (`model_common.fxh` GetSplatMapShading).
+    /// Splat data from `SPLAT_MAP_ENABLED`. ShaderID 24
+    /// (`model_terrain.fx`) uses it. Tiling textures blend by control-map
+    /// channel. The blend makes albedo, normal and gloss. See
+    /// `model_common.fxh` GetSplatMapShading.
     pub splat: Option<Splat>,
-    /// The specular terms its shader keeps.
+    /// Specular terms this material's shader keeps.
     pub specular: Specular,
 }
 
-/// Which specular terms a material's shader keeps, by the `BRDF_DISABLE_*`
-/// defines Anno's shaders set. With all on, dark leaves and soil seen at a
-/// grazing angle turned sky grey.
+/// Names the specular terms a material's shader keeps. Anno's shaders
+/// set the choice through `BRDF_DISABLE_*` defines. With all terms on,
+/// dark leaves and soil turned sky grey at a grazing angle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Specular {
     #[default]
     Full,
-    /// `BRDF_DISABLE_SPEC_ON_ZERO_GLOSS`: the sun's highlight and the sky's
-    /// reflection fade out as gloss falls from 0.25 to 0. 117's plants
-    /// (shaders 21-23, tagged GBUFFER_MATERIAL_ID_PLANT, which
-    /// deferred_shading.fx gives the flag; their own
-    /// `BRDF_DISABLE_ENVMAP_REFLECTION` is dead under deferred shading),
-    /// 1800's `Terrain` and `Decal Detail` prps.
+    /// The `BRDF_DISABLE_SPEC_ON_ZERO_GLOSS` case. Sun highlight and sky
+    /// reflection fade out as gloss falls from 0.25 to 0. 117 plants use
+    /// it: shaders 21-23, tagged GBUFFER_MATERIAL_ID_PLANT.
+    /// deferred_shading.fx grants that tag the flag. Their own
+    /// `BRDF_DISABLE_ENVMAP_REFLECTION` define is dead under deferred
+    /// shading. 1800 `Terrain` and `Decal Detail` prps use this case too.
     MatteFades,
-    /// prop_plant.fx (1800 `Plant` prps): no sky reflection
-    /// (`BRDF_DISABLE_ENVMAP_REFLECTION`), and the sun's highlight fades
-    /// when matte.
+    /// prop_plant.fx case, for 1800 `Plant` prps. It drops sky reflection
+    /// through `BRDF_DISABLE_ENVMAP_REFLECTION`. Sun highlight fades as
+    /// the surface turns matte.
     NoSkyMatteFades,
-    /// prop_grass.fx (1800 `Grass` prps): no sun highlight
-    /// (`BRDF_DISABLE_SPEC_LIGHTING`); the sky's reflection stays.
+    /// prop_grass.fx case, for 1800 `Grass` prps. It drops sun highlight
+    /// through `BRDF_DISABLE_SPEC_LIGHTING`. Sky reflection stays.
     NoSun,
 }
 
 impl Material {
-    /// A leaf cluster's material's `vertex_format`, as `leaves` marks it: a
-    /// renderer that turns squares to face the camera finds its meshes by
-    /// it.
+    /// Vertex format that marks a leaf-cluster material. The `leaves`
+    /// builder stamps it. A renderer that turns squares to face the camera
+    /// finds those meshes by this mark.
     pub const BILLBOARDS: &str = "INSTANCING_BBCLUSTER";
 }
 
-/// The shader a material draws with, numbered as its cfg's dialect numbers
-/// them: the root element says which, so the numbers of two dialects never
-/// mix.
+/// Names the shader a material draws with. The number follows its cfg
+/// dialect. The root element names the dialect. Numbers from two dialects
+/// never mix in one value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shader {
-    /// `ShaderID` of a `<Config>` cfg (117, 1800), 8 when it names none. A
-    /// prp's `<Type>` decides how its materials composite instead.
+    /// `ShaderID` from a `<Config>` cfg, in 117 and 1800 form. A cfg that
+    /// names no shader gives 8. A prp takes its compositing rule from its
+    /// `<Type>` instead.
     Id(u32),
-    /// `ShaderIndex` of an `<m_Config>` cfg (2070), a slot in the engine's
-    /// model shader table, and what `model.fxh` reads beyond the shared
-    /// fields.
+    /// `ShaderIndex` from an `<m_Config>` cfg (2070). It is a slot in the
+    /// engine's model shader table. The payload holds the extra inputs
+    /// `model.fxh` reads beyond the shared fields.
     ModelFx(u32, ModelFx),
 }
 
-/// An `<m_Config>` material's own inputs to `model.fxh`, by its
-/// `ShaderIndex` (0 and 10 `model_glow.fx`, 6 `model_dye.fx`, 3
-/// `model_foamfall.fx`) and switches.
+/// Holds an `<m_Config>` material's own inputs to `model.fxh`. The
+/// inputs follow its `ShaderIndex` and its switches. Index 0 and 10 mean
+/// `model_glow.fx`. Index 6 means `model_dye.fx`. Index 3 means
+/// `model_foamfall.fx`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelFx {
-    /// The normal map's blue is how much a texel glows (`MODEL_GLOW`):
-    /// lighting turns toward 8 times the albedo there.
+    /// Glow switch from `MODEL_GLOW`. The normal map's blue channel says
+    /// how much a texel glows. Lighting turns toward 8 times the albedo
+    /// at full glow.
     pub glow: bool,
-    /// The mask's green dyes by the owner's colour up to a half and glows
-    /// above it (`MODEL_DYE`, index 6).
+    /// Dye switch from `MODEL_DYE` (index 6). Mask green up to one half
+    /// dyes by owner colour. Values above one half glow.
     pub dye: bool,
-    /// `MaskTexture` (`cTexture4`): red reflects the environment under
-    /// `EnvironmentEnabled`, green dyes under `dye`. `None` when neither
-    /// reads it.
+    /// `MaskTexture`, bound as `cTexture4`. Red drives environment
+    /// reflection under `EnvironmentEnabled`. Green drives dye under the
+    /// `dye` switch. The path is `None` when no switch reads the mask.
     pub mask: Option<String>,
-    /// `EnvironmentEnabled`: the mask's red blends toward the sky cube
-    /// times the albedo, ×1.5.
+    /// Reflect switch from `EnvironmentEnabled`. Mask red blends the
+    /// colour toward the sky cube times albedo, at ×1.5 strength.
     pub reflect: bool,
-    /// `RipplesTexture` under `RipplesEnabled` (`cTexture5`): wind ripples
-    /// from world XZ, bending the normal (flags, sails, the liferaft).
+    /// `RipplesTexture` path, bound as `cTexture5` under
+    /// `RipplesEnabled`. Wind ripples rise from world XZ. They bend the
+    /// normal. Flags, sails and the liferaft use this input.
     pub ripples: Option<String>,
-    /// `HeightTexture` under `ParallaxEnabled` (`cTexture3`): DX11
-    /// tessellation displaces by it (the Tech monument).
+    /// `HeightTexture` path, bound as `cTexture3` under
+    /// `ParallaxEnabled`. DX11 tessellation displaces vertices by it. The
+    /// Tech monument uses this input.
     pub height: Option<String>,
-    /// `model_foamfall.fx` (index 3), waterfalls' foam: the diffuse is no
-    /// colour but foam in red, opacity in alpha times blue
-    /// (model_foamfall.fx:105-117). Drawn as itself its red and blue show
-    /// magenta.
+    /// Foam switch for `model_foamfall.fx` (index 3), the waterfall foam
+    /// shader. Its diffuse map holds no colour. Red holds foam strength.
+    /// Alpha times blue holds opacity. See model_foamfall.fx:105-117. A
+    /// plain draw shows red and blue as magenta.
     pub foam: bool,
 }
 
-/// A material's own light (`model_common.fxh`, `psBasePrepare`): by day
-/// where its normal map's blue says, and by night also where its night
-/// map does.
+/// Holds a material's own light. See `model_common.fxh`,
+/// `psBasePrepare`. By day, the normal map's blue channel marks the glow.
+/// By night, the night map marks it too.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Glow {
-    /// `cEmissiveColor` as the cfg stores it: a gamma colour, which the
-    /// engine takes to linear (its default 2 stands in as
-    /// `GammaToLinear(2.0)` when a shader has no such constant).
+    /// `cEmissiveColor` in cfg form. It is a gamma colour. The engine
+    /// converts it to linear space. A shader with no such constant uses
+    /// the engine default 2, as `GammaToLinear(2.0)`.
     pub color: [f32; 3],
-    /// `cNightGlowMap` under `NIGHT_GLOW_ENABLED`: grey windows, fires and
-    /// lamps in red, green and blue, one channel per instance.
+    /// `cNightGlowMap` path, under `NIGHT_GLOW_ENABLED`. It paints grey
+    /// windows, fires and lamps in red, green and blue. One channel serves
+    /// one instance.
     pub night_map: Option<String>,
-    /// `WINDOW_INTERIOR_ENABLED` (117, with a night map): a room drawn
-    /// behind the night map's windows (`ApplyWindowInterior`).
+    /// Fake room data from `WINDOW_INTERIOR_ENABLED`. 117 uses it with a
+    /// night map. The shader draws a room behind the night map's windows.
+    /// See `ApplyWindowInterior`.
     pub interior: Option<Interior>,
 }
 
-/// A window's fake room: `cWindowInteriorDistance` UV units behind the
-/// surface, the engine's wall texture at `cWindowInteriorScale` times the
-/// UVs plus `cWindowInteriorOffset`.
+/// Holds one window's fake room. It sits `cWindowInteriorDistance` UV
+/// units behind the surface. The engine samples its wall texture at
+/// `cWindowInteriorScale` times the UVs, plus `cWindowInteriorOffset`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Interior {
     pub distance: f32,
@@ -328,30 +355,36 @@ pub struct Interior {
     pub offset: [f32; 2],
 }
 
-/// See [`Material::splat`]. DLC 3's dunes and terrain blockers draw their
-/// rock and sand this way over a flat grey `cModelDiffTex`.
+/// Holds splat-map layers for one material. See [`Material::splat`].
+/// DLC 3 dunes and terrain blockers draw rock and sand this way. They sit
+/// over a flat grey `cModelDiffTex`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Splat {
-    /// `cModelSplatMap`, on the mesh's UVs: each channel weighs a layer.
+    /// `cModelSplatMap` path. It uses the mesh UVs. Each channel weighs
+    /// one layer.
     pub map: String,
-    /// Red, green, blue, alpha: `SPLAT_<channel>_ENABLED` and its
+    /// Layers by channel: red, green, blue, then alpha. Each slot comes
+    /// from `SPLAT_<channel>_ENABLED`, with that channel's
     /// `cModelSplatDiffTex`, `cModelSplatNormalTex` and `cSplatTiling`
-    /// component. A channel left off weighs nothing.
+    /// part. A channel left off weighs nothing.
     pub layers: [Option<SplatLayer>; 4],
-    /// `cSplatMixAlbedo`: `cModelDiffTex`'s red, doubled, tints the blend
-    /// (128 is 1); else the blend is the albedo.
+    /// Mix switch from `cSplatMixAlbedo`. When on, `cModelDiffTex` red at
+    /// twice strength tints the blend. A stored 128 counts as 1. When off,
+    /// the blend alone is the albedo.
     pub mix_albedo: bool,
-    /// `cSplatMixNormal`: the blend's normal bends the normal map's; else
-    /// it replaces it.
+    /// Mix switch from `cSplatMixNormal`. When on, the blend normal bends
+    /// the normal map's normal. When off, the blend normal replaces it.
     pub mix_normal: bool,
-    /// `SPLAT_SCALE_INVARIANT`: layer UVs grow with the object's average
-    /// scale, so the layers keep their size however large it is placed.
+    /// Scale switch from `SPLAT_SCALE_INVARIANT`. Layer UVs grow with the
+    /// object's average scale. Layers then keep their world size at any
+    /// placement scale.
     pub scale_invariant: bool,
-    /// `cSplatWorldTiling`: layers take their UVs from world X/Z instead.
+    /// World-tiling switch from `cSplatWorldTiling`. Layers take UVs from
+    /// world X/Z in this mode.
     pub world_tiling: bool,
 }
 
-/// One [`Splat`] channel's layer.
+/// Holds one [`Splat`] channel's layer textures and tiling.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SplatLayer {
     pub diffuse: String,
@@ -360,99 +393,115 @@ pub struct SplatLayer {
     pub tiling: f32,
 }
 
-/// See [`Material::world_tiling`].
+/// Holds world-space tiling scale and grid direction. See
+/// [`Material::world_tiling`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WorldTiling {
     pub scale: f32,
     pub diagonal: bool,
 }
 
-/// How a mesh decal covers what is under it: `opacity` times diffuse
-/// alpha, times the smoothstepped green of `alpha_map` when there is one.
+/// Holds mesh decal coverage data. Coverage is `opacity` times diffuse
+/// alpha. With an `alpha_map`, its smoothstepped green channel scales the
+/// result again.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeshDecal {
     /// `cOpacity`.
     pub opacity: f32,
-    /// Shipped `.dds` of `cAlphaTex` when `ALPHA_TEXTURE_ENABLED` is 1.
+    /// Shipped `.dds` path for `cAlphaTex`. It is set only when
+    /// `ALPHA_TEXTURE_ENABLED` is 1.
     pub alpha_map: Option<String>,
-    /// Metres the game moves it toward the camera: 0.01, 0.2 with
-    /// `cHigherDepthBias`, 0 with `cDisableDepthBias`.
+    /// Depth bias in metres toward the camera. The base value is 0.01.
+    /// `cHigherDepthBias` raises it to 0.2. `cDisableDepthBias` sets 0.
     pub bias: f32,
-    /// `RENDER_BEFORE_DECALS` (117): drawn with the ground, before the box
-    /// decals and the models (Anno117.exe's "Model before decals" pass),
-    /// as its dirt grounds and plaza tiles are; otherwise over the models.
+    /// Early-draw switch from `RENDER_BEFORE_DECALS` (117). When on, the
+    /// decal draws with the ground. It comes before box decals and models,
+    /// in Anno117.exe's "Model before decals" pass. Dirt grounds and plaza
+    /// tiles draw this way. When off, the decal draws over the models.
     pub before_decals: bool,
 }
 
-/// How the game bends a material's vertices to the ground under them
-/// (`model_footer.fxh`). Each vertex keeps its height above the object's
-/// origin, measured from the ground under the vertex, unless `absolute`.
+/// Holds terrain adaption switches for one material. The game bends
+/// vertices to the ground below them. See `model_footer.fxh`. Each vertex
+/// keeps its height above the object origin. It measures that height from
+/// the ground under the vertex. The `absolute` mode drops that rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TerrainAdapt {
-    /// `ABSOLUTE_TERRAIN_ADAPTION`: every vertex goes onto the ground.
+    /// `ABSOLUTE_TERRAIN_ADAPTION` switch. Every vertex goes onto the
+    /// ground.
     pub absolute: bool,
-    /// `VERTEX_COLORED_TERRAIN_ADAPTION`: vertex color blue is how rigid
-    /// each vertex stays, strength `1 - blue`.
+    /// `VERTEX_COLORED_TERRAIN_ADAPTION` switch. Vertex colour blue sets
+    /// rigidity. Adaption strength is `1 - blue`.
     pub vertex_colored: bool,
-    /// `VERTEX_COLORED_LOCAL_PIVOTS` (Simplygon meshes): vertices with a
-    /// green pivot sample the ground at that pivot and adapt fully.
+    /// `VERTEX_COLORED_LOCAL_PIVOTS` switch, for Simplygon meshes. A
+    /// vertex with a green pivot samples ground at that pivot. It adapts
+    /// in full.
     pub local_pivots: bool,
 }
 
-/// One `<Models>` entry: an rdm placed in the object.
+/// Holds one `<Models>` entry. It is one rdm placed in the object.
 #[derive(Debug, Clone)]
 pub struct Part {
-    /// The cfg element it came from: the `<Models>` entry, a prp's root.
+    /// Cfg element this part came from. It is a `<Models>` entry, or a
+    /// prp root.
     pub element: Id,
     pub name: String,
-    /// Shipped `.rdm` path (the cfg names the `.fbx` source).
+    /// Shipped `.rdm` path. The cfg itself names the `.fbx` source file.
     pub rdm: String,
-    /// Loaded by [`Model::load`]; `None` if missing or unreadable, see
-    /// [`Model::problems`].
+    /// Mesh data from [`Model::load`]. It is `None` for a missing or
+    /// unreadable file. See [`Model::problems`].
     pub mesh: Option<Rdm>,
     pub transform: Transform,
     pub materials: Vec<Material>,
-    /// Attached to a bone of another part (`BONELINK_TRANSFORM`); the local
-    /// transform is relative to that bone, so the static placement is off.
+    /// True when a `BONELINK_TRANSFORM` attaches this part to another
+    /// part's bone. Its local transform is then relative to that bone. The
+    /// static placement alone gives the wrong world spot.
     pub bone_linked: bool,
-    /// `DeformToTerrainHeight`: every material of the part bends to the
-    /// ground as if it set `ADJUST_TO_TERRAIN_HEIGHT`.
+    /// Switch from `DeformToTerrainHeight`. When on, each material of
+    /// this part bends to the ground. The bend matches a material with
+    /// `ADJUST_TO_TERRAIN_HEIGHT` set.
     pub deform_to_terrain: bool,
-    /// `<Animations>`: the shipped animation rdms the part plays; a
-    /// sequence's `AnimationID` indexes this list.
+    /// Shipped animation rdms from `<Animations>`. The part can play each
+    /// one. A sequence's `AnimationID` indexes this list.
     pub animations: Vec<String>,
-    /// Each animation's `Scale`: a sequence plays it this many times
-    /// slower (a clip spans duration × Scale × LoopCount).
+    /// `Scale` for each animation, in list order. A sequence plays the
+    /// animation that many times slower. One clip spans duration × Scale
+    /// × LoopCount.
     pub animation_scales: Vec<f32>,
-    /// Each animation's `LoopCount`: how many times a sequence clip plays
-    /// it before holding its last pose; 0 leaves that to the sequence's
-    /// `Looped` (docs/model-animation.md, Repeat or hold).
+    /// `LoopCount` for each animation, in list order. It counts the plays
+    /// in one sequence clip, before the clip holds its last pose. A count
+    /// of 0 leaves the choice to the sequence's `Looped` flag. See
+    /// docs/model-animation.md, "Repeat or hold".
     pub animation_loops: Vec<u32>,
     pub rig: Rig,
 }
 
-/// What a `<Transformer>` says beyond the static placement: a joint it
-/// hangs on, motion of its own, and what conditions and damage do to it.
-/// docs/model-animation.md.
+/// Holds the parts of a `<Transformer>` past static placement. It can
+/// name a joint to hang on. It can add motion of its own. It can react to
+/// raised conditions and to damage. See docs/model-animation.md.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Rig {
     pub link: Option<BoneLink>,
     pub motion: Option<Motion>,
-    /// `VISIBILITY_TRANSFORM`'s `Conditions`: shown while a sequence
-    /// raises any of these bits (a villager's tool while it works).
+    /// Condition bits from a `VISIBILITY_TRANSFORM`. The entry shows
+    /// while a sequence raises any of these bits. A villager's tool shows
+    /// in this way while the villager works.
     pub shown_if: Option<u32>,
     pub color: Option<ColorStates>,
     pub damage: Option<Damage>,
 }
 
-/// `COLOR_TRANSFORM`: a colour for the raised conditions, which the entry
-/// blends to over the state's `Time` (Anno117.exe build 26043928,
-/// 0x14231C750). Its alpha fades the entry.
+/// Holds `COLOR_TRANSFORM` states. Each state gives a colour for a set
+/// of raised conditions. The entry blends to that colour over the state's
+/// `Time`. Anno117.exe build 26043928 runs this blend at 0x14231C750. The
+/// colour alpha fades the entry.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ColorStates {
-    /// The bits it listens to: others raised count as none.
+    /// Condition bits this transform listens to. Other raised bits count
+    /// as none.
     pub conditions: u32,
-    /// Clear until a state's condition is raised.
+    /// True when the entry starts clear. It stays clear until a state's
+    /// condition rises.
     pub start_invisible: bool,
     states: [ColorState; ColorStates::MAX],
     count: u8,
@@ -461,22 +510,24 @@ pub struct ColorStates {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ColorState {
     pub color: [f32; 4],
-    /// Seconds to blend to it.
+    /// Blend time in seconds, toward this state's colour.
     pub time: f32,
     pub condition: u32,
 }
 
 impl ColorStates {
-    /// The most states kept, later ones dropped: the most a shipped one
-    /// has is 5 (1800's), and a `Rig` stays small enough to copy.
+    /// Cap on states kept. Later states drop. The largest shipped set has
+    /// 5 states, in 1800. The cap keeps a `Rig` small enough to copy by
+    /// value.
     pub const MAX: usize = 6;
 
     pub fn states(&self) -> &[ColorState] {
         &self.states[..usize::from(self.count)]
     }
 
-    /// The state the raised bits pick: the first sharing a bit with them,
-    /// or with none raised the first that needs none. `None` picks none.
+    /// Picks the state for the raised bits. The first state that shares a
+    /// bit wins. With no bits raised, the first state that needs none
+    /// wins. It returns `None` when no state fits.
     pub fn pick(&self, raised: u32) -> Option<usize> {
         let raised = if raised & self.conditions == 0 {
             0
@@ -487,9 +538,10 @@ impl ColorStates {
         self.states().iter().position(hit)
     }
 
-    /// The colour state `k` heads for and the seconds it takes. With none
-    /// picked the game heads for white over a second; one that starts
-    /// invisible stays clear instead, until a condition picks a state.
+    /// Gives state `k`'s target colour and its blend time in seconds.
+    /// With no state picked, the game heads to white over one second. An
+    /// entry that starts invisible stays clear instead. It waits for a
+    /// condition to pick a state.
     pub fn target(&self, k: Option<usize>) -> ([f32; 4], f32) {
         match k.and_then(|k| self.states().get(k)) {
             Some(s) => (s.color, s.time),
@@ -499,8 +551,8 @@ impl ColorStates {
     }
 }
 
-/// A `COLOR_TRANSFORM` running: its colour now, the state it heads for and
-/// how long it has been on its way.
+/// Holds a running `COLOR_TRANSFORM`. It tracks the current colour, the
+/// target state, and time spent on the way there.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ColorRun {
     pub color: [f32; 4],
@@ -509,8 +561,9 @@ pub struct ColorRun {
 }
 
 impl ColorRun {
-    /// As its first frame shows it: at the state `raised` picks, or clear,
-    /// to fade in, when it starts invisible.
+    /// Starts a run in first-frame form. It sits at the state `raised`
+    /// picks. A start-invisible entry starts clear instead, ready to fade
+    /// in.
     pub fn new(c: &ColorStates, raised: u32) -> ColorRun {
         let state = c.pick(raised);
         ColorRun {
@@ -523,9 +576,10 @@ impl ColorRun {
         }
     }
 
-    /// `dt` seconds on toward the state `raised` picks, which a new pick
-    /// starts over: the game blends linearly, to arrive after the state's
-    /// `Time`. `snap` arrives at once.
+    /// Steps the blend by `dt` seconds, toward the state `raised` picks.
+    /// A new pick restarts the blend clock. The game blends in a straight
+    /// line. It arrives after the state's `Time`. `snap` jumps to the
+    /// target at once.
     pub fn step(&mut self, c: &ColorStates, raised: u32, dt: f32, snap: bool) {
         let pick = c.pick(raised);
         if pick != self.state {
@@ -543,9 +597,10 @@ impl ColorRun {
     }
 }
 
-/// `DAMAGE_TRANSFORM`: the entry's scale with the building's damage (0 to
-/// 255), `StartScale` up to `StartDamage`, then toward `EndScale` at
-/// `EndDamage`. A fire from scale 0 shows only on a damaged building.
+/// Holds a `DAMAGE_TRANSFORM`. It scales an entry by building damage, on
+/// a 0 to 255 scale. Scale holds at `StartScale` up to `StartDamage`. It
+/// then moves toward `EndScale` at `EndDamage`. A fire with start scale 0
+/// shows on a damaged building alone.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Damage {
     pub damage: [f32; 2],
@@ -563,52 +618,63 @@ impl Damage {
     }
 }
 
-/// `BONELINK_TRANSFORM`: the entry hangs on a joint of `Models[model]`,
-/// its placement then in that joint's space.
+/// Holds a `BONELINK_TRANSFORM` link. The entry hangs on a joint of
+/// `Models[model]`. Its placement then lives in that joint's space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BoneLink {
     pub model: u32,
-    /// [`crate::rdm::bone_hash`] of the joint's name.
+    /// Joint key. It is [`crate::rdm::bone_hash`] of the joint name.
     pub bone: u32,
 }
 
-/// `ANIMATION_TRANSFORM`: a part's own motion, as the game's record holds
-/// it and moves it (build 24988830, `0x14A2BF730`; docs/model-animation.md).
+/// Holds an `ANIMATION_TRANSFORM`: a part's own motion. The fields match
+/// the game's record and its motion step. See build 24988830 at
+/// `0x14A2BF730`, and docs/model-animation.md.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
     pub offset: [f32; 3],
-    /// Radians per second of the offset's phase.
+    /// Offset phase speed, in radians per second.
     pub offset_speed: f32,
-    /// `PositionRotate`: the offset turns with its phase about all axes.
+    /// `PositionRotate` switch. The offset turns with its phase, about all
+    /// axes.
     pub offset_turns: bool,
-    /// Radians about X, Y and Z: a turn, `axis(Y,-y)·axis(X,-x)·axis(Z,-z)`.
+    /// Turn angles in radians about X, Y and Z. The composed turn is
+    /// `axis(Y,-y)·axis(X,-x)·axis(Z,-z)`.
     pub rotation: [f32; 3],
-    /// That turn per second.
+    /// Speed factor for that composed turn.
     pub rotation_speed: f32,
-    /// Nonzero: a swing of ±`oscillation / 2` degrees about the turn's axis
-    /// instead of a spin.
+    /// Swing range in degrees. A nonzero value swings by
+    /// ±`oscillation / 2` degrees about the turn axis. It takes the place
+    /// of a steady spin.
     pub oscillation: f32,
     pub alignment: Alignment,
-    /// `SpringEnabled`: a wheel on suspension.
+    /// Spring data from `SpringEnabled`. A wheel on suspension is the
+    /// main user.
     pub spring: Option<Spring>,
 }
 
-/// `ANIMATION_TRANSFORM/Alignment`: what the part turns to face each frame,
-/// before its own motion (`sub_1421C30D0`, build 24988830).
+/// Names an `ANIMATION_TRANSFORM/Alignment` mode. It sets the facing a
+/// part turns to each frame. The turn runs before the part's own motion.
+/// See `sub_1421C30D0` (build 24988830).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Alignment {
     #[default]
     None,
-    /// 1: +X turned about Y away from a direction the session keeps,
-    /// taken here as the wind (no shipped 117 cfg uses it).
+    /// Mode 1. +X turns about Y, away from a direction the session keeps.
+    /// This code takes that direction as the wind. No shipped 117 cfg
+    /// uses mode 1.
     AgainstWind,
-    /// 2: +X turned toward the wind (flags), keeping the part's tilt.
+    /// Mode 2. +X turns toward the wind. Flags use it. The part keeps its
+    /// own tilt.
     WithWind,
-    /// 3: the camera's rotation, a billboard (info-layer icons).
+    /// Mode 3. The part takes the camera rotation. It acts as a billboard.
+    /// Info-layer icons use it.
     Camera,
-    /// 4: the camera's turn about Y only, an upright billboard.
+    /// Mode 4. The part takes the camera turn about Y alone. It acts as
+    /// an upright billboard.
     CameraYaw,
-    /// 5, 6, 7: clock hands, turned about the part's Z by the time of day.
+    /// Modes 5, 6 and 7. Clock hands turn about the part's Z axis. Time
+    /// of day sets each turn.
     Hours,
     Minutes,
     Seconds,
@@ -629,9 +695,11 @@ impl Alignment {
     }
 }
 
-/// `SpringMin`, `SpringMax`, `SpringOffset` (`sub_1421C2A60`, build 24988830): the part
-/// rides `clamp(offset - d, min, max)` above where a ray down its -Y meets
-/// the ground `d` away, and rolls by the distance it travels over `offset`.
+/// Holds `SpringMin`, `SpringMax` and `SpringOffset`. See
+/// `sub_1421C2A60` (build 24988830). The part rides at
+/// `clamp(offset - d, min, max)`. The value is height above the spot where
+/// a ray down its -Y axis meets the ground, at distance `d`. The part rolls
+/// by travel distance over `offset`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spring {
     pub min: f32,
@@ -639,18 +707,19 @@ pub struct Spring {
     pub offset: f32,
 }
 
-/// What [`Motion::place`] reads from around the model.
+/// Holds the scene inputs [`Motion::place`] reads around the model.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scene {
-    /// The camera's rotation in the model's space: its +X screen right, +Y
-    /// screen up, +Z into the screen (the game's convention, left-handed),
-    /// so a billboard's -Z faces the viewer.
+    /// Camera rotation in model space. Its axes are +X screen right, +Y
+    /// screen up, and +Z into the screen. That is the game's left-handed
+    /// rule. A billboard's -Z then faces the viewer.
     pub camera: [f32; 4],
-    /// Where the wind blows to, along the ground; any length.
+    /// Direction the wind blows toward, along the ground. Any vector
+    /// length works.
     pub wind: [f32; 3],
-    /// Hours (0-23), minutes and seconds of the time of day.
+    /// Time of day as hours, minutes and seconds. Hours run 0 to 23.
     pub clock: [u32; 3],
-    /// Height of the ground a spring rides on.
+    /// Ground height for spring rides.
     pub ground: f32,
 }
 
@@ -661,11 +730,12 @@ fn axis(a: usize, angle: f32) -> [f32; 4] {
     q
 }
 
-/// The game's Euler builder for the X and Z angles it keeps when it aligns:
-/// `axis(Z, z) · axis(X, x)`. Its decomposition reads the part's rotation
-/// as `axis(Y, heading) · axis(Z, attitude) · axis(X, bank)` and drops the
-/// heading; past 0.449 of the norm (not the textbook 0.499) it snaps the
-/// attitude to ±90°.
+/// Builds the tilt part of a rotation, in the game's Euler form. The
+/// game keeps X and Z angles at alignment time. It builds them as
+/// `axis(Z, z) · axis(X, x)`. Its split reads a part rotation as
+/// `axis(Y, heading) · axis(Z, attitude) · axis(X, bank)`. It drops the
+/// heading term. Past 0.449 of the norm, it snaps attitude to ±90°. The
+/// textbook bound is 0.499. The game uses the lower bound.
 fn tilt(q: [f32; 4]) -> [f32; 4] {
     let [x, y, z, w] = q;
     let n = x * x + y * y + z * z + w * w;
@@ -682,7 +752,8 @@ fn tilt(q: [f32; 4]) -> [f32; 4] {
     quat_mul(axis(2, attitude), axis(0, bank))
 }
 
-/// The turn about Y of `q`, read as [`tilt`] reads it.
+/// Gives the turn about Y in `q`. It reads the split in the same form
+/// as [`tilt`].
 fn heading(q: [f32; 4]) -> f32 {
     let [x, y, z, w] = q;
     let n = x * x + y * y + z * z + w * w;
@@ -697,9 +768,10 @@ fn heading(q: [f32; 4]) -> f32 {
 }
 
 impl Motion {
-    /// `t` seconds in: the offset in the parent's frame and the rotation in
-    /// the part's own (its placement times this), as the game steps them
-    /// from phases at 0.
+    /// Gives motion state `t` seconds in. The offset is in the parent
+    /// frame. The rotation is in the part's own frame. The part placement
+    /// multiplies by this rotation. The game steps both values from phase
+    /// 0.
     pub fn at(&self, t: f32) -> ([f32; 3], [f32; 4]) {
         let tau = std::f32::consts::TAU;
         let mut rotation = [0., 0., 0., 1.];
@@ -737,16 +809,18 @@ impl Motion {
         (offset, rotation)
     }
 
-    /// The placement `at` (in the model's space) moved `t` seconds in, in
-    /// the game's order: the spring, the alignment, the bob, the turn.
-    /// Nothing travels in a model on its own, so a spring only rides.
+    /// Moves placement `at` by `t` seconds of this motion. `at` is in
+    /// model space. Steps run in game order: spring, alignment, bob, then
+    /// turn. No part travels through a model on its own here. A spring
+    /// rides in place.
     pub fn place(&self, t: f32, at: &Transform, scene: &Scene) -> Transform {
         let mut out = *at;
         if let Some(spring) = self.spring {
             let down = rotate(out.rotation, [0., -1., 0.]);
             let d = (scene.ground - out.position[1]) / down[1];
             if down[1] < 0. && d >= 0. {
-                // The game's order: fmaxf(fminf(max, offset - d), min).
+                // Keep the game's clamp order here:
+                // fmaxf(fminf(max, offset - d), min).
                 let lift = (spring.offset - d).min(spring.max).max(spring.min);
                 out.position = [0, 1, 2].map(|k| out.position[k] - down[k] * lift);
             }
@@ -760,7 +834,8 @@ impl Motion {
             Alignment::WithWind => {
                 let [x, _, z] = scene.wind;
                 let len = (x * x + z * z).sqrt();
-                // The arc from +X to the wind: (a × h, a · h), h halfway.
+                // Build the arc from +X to the wind. It has form
+                // (a × h, a · h). Vector h is the halfway direction.
                 let arc = match len > 1e-9 {
                     true => {
                         let b = [x / len, 0., z / len];
@@ -793,13 +868,14 @@ impl Motion {
         out
     }
 
-    /// Seconds after which `at` comes round again, from its turn's and its
-    /// offset's phases; `None` when neither moves. With both at rates
-    /// that never meet within eight turns, the longer of the two, so a
-    /// loop of it jumps once.
+    /// Gives the seconds until this motion repeats. It reads the turn
+    /// phase and the offset phase. It returns `None` when neither phase
+    /// moves. When both move at rates that fail to meet in eight turns,
+    /// it gives the longer period. A loop at that length jumps once per
+    /// cycle.
     pub fn period(&self) -> Option<f32> {
         let tau = std::f32::consts::TAU;
-        // The turn's angle, as `at` takes it.
+        // Read the turn angle in the form `Motion::at` uses.
         let turn = (self.rotation != [0.; 3] && self.rotation_speed != 0.)
             .then(|| {
                 let axis = |a: usize, angle: f32| {
@@ -838,35 +914,41 @@ impl Motion {
     }
 }
 
-/// A `<Sequences>` entry: what one state of the object (idle, walk, work)
-/// plays, on a clock of its own.
+/// Holds one `<Sequences>` entry. It says what one object state plays.
+/// Idle, walk and work are such states. The sequence runs on a clock of
+/// its own.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sequence {
     pub element: Id,
-    /// `action << 24 | (info + 52) << 8 | variant`, or a legacy number.
+    /// Packed sequence id. Its form is
+    /// `action << 24 | (info + 52) << 8 | variant`. Old files can hold a
+    /// plain legacy number instead.
     pub id: u32,
-    /// Rate of the sequence's clock against real time.
+    /// Rate of this sequence's clock, against real time.
     pub speed: f32,
     pub looped: bool,
-    /// `DisableEffects`: the model's own effects, the particles no clip
-    /// runs, stay off while it plays. Production buildings set it on their
-    /// idle sequence, so their smoke shows only while they work.
+    /// Switch from `DisableEffects`. The model's own effects stay off
+    /// while this sequence plays. Those effects are particles no clip
+    /// runs. Production buildings set this switch on their idle sequence.
+    /// Their smoke then shows during work alone.
     pub disable_effects: bool,
-    /// `RestartEffects`: starting it starts those effects over. 117's
-    /// working sequences set it after an idle one that turned them off.
+    /// Switch from `RestartEffects`. A start of this sequence restarts
+    /// the model's own effects. 117 working sequences set it after an idle
+    /// sequence that turned those effects off.
     pub restart_effects: bool,
     pub clips: Vec<Clip>,
 }
 
 impl Sequence {
-    /// Seconds on its clock: where the last clip ends.
+    /// Gives sequence length in seconds, on its own clock. The value is
+    /// the end time of its last clip.
     pub fn length(&self) -> f32 {
         self.clips.iter().map(|c| c.end).fold(0., f32::max)
     }
 }
 
-/// A `TrackElement`: what plays from `start` to `end`, seconds on its
-/// sequence's clock (the cfg stores ms).
+/// Holds one `TrackElement` clip. It plays from `start` to `end`. Times
+/// are seconds on its sequence clock. The cfg stores those times in ms.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Clip {
     pub element: Id,
@@ -882,37 +964,41 @@ pub enum Play {
     Animation { model: u32, animation: u32 },
     /// `Particles[particle]` runs.
     Particle(u32),
-    /// These condition bits are raised: entries whose transformer tests
-    /// them (`VISIBILITY_TRANSFORM`) show.
+    /// Condition bits this clip raises. Entries with a
+    /// `VISIBILITY_TRANSFORM` test on those bits show while they stay up.
     Condition(u32),
     /// An audio asset plays at a joint.
     Sound(Sound),
-    /// A type the editor does not know, by number.
+    /// A clip type this editor does not know. The value is its type
+    /// number.
     Other(u32),
 }
 
-/// A sound clip's fields. docs/audio-format.md, "Sequence sounds", has the
-/// counts behind each.
+/// Holds one sound clip's fields. docs/audio-format.md covers them in
+/// "Sequence sounds". That section gives the survey counts behind each
+/// field.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Sound {
-    /// `GUID`: the `Audio` asset.
+    /// Asset id from `GUID`. It names the `Audio` asset.
     pub guid: u32,
-    /// `Looped`: the sound runs from the clip's start until the sequence
-    /// stops playing, rather than once each time the playhead crosses it.
+    /// Loop flag from `Looped`. A looped sound runs from clip start until
+    /// the sequence stops. An unlooped sound plays once per playhead pass.
     pub looped: bool,
-    /// `ModelID` and `BoneID`: joint `bone`, an index into the skeleton of
-    /// `Models[model]`, is where it plays. Out of range they name nothing:
-    /// 24 of 117's 2,977 clips and 896 of 1800's 5,342 point past the
-    /// cfg's meshes, often with uninitialised exporter bytes that read as
-    /// text (`"Box."`, `"doRe"`). `SkeletonID` is 0 beside all but 3
-    /// in-range pairs, so it is not kept.
+    /// Joint index from `ModelID` and `BoneID`. Joint `bone` indexes the
+    /// skeleton of `Models[model]`. The sound plays at that joint. A pair
+    /// out of range names no joint. 24 of 117's 2,977 clips point past the
+    /// cfg meshes. 896 of 1800's 5,342 clips do the same. Those fields
+    /// often hold uninitialised exporter bytes. They can read as
+    /// text, such as `"Box."` and `"doRe"`. `SkeletonID` is 0 beside all
+    /// but 3 in-range pairs. This struct drops that field.
     pub model: u32,
     pub bone: u32,
 }
 
 impl Sound {
-    /// `guid`, not looped, on the first mesh's first joint: where 2,947 of
-    /// 117's 2,977 sound clips play.
+    /// Builds the common sound clip form. It uses `guid`, with no loop,
+    /// on the first joint of the first mesh. 2,947 of 117's 2,977 sound
+    /// clips play in that form.
     pub fn of(guid: u32) -> Sound {
         Sound {
             guid,
@@ -921,34 +1007,37 @@ impl Sound {
     }
 }
 
-/// One `<Files>` entry: another cfg placed in this one.
+/// Holds one `<Files>` entry. It places one cfg inside this cfg.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Prop {
-    /// The `<Files>` entry.
+    /// Source `<Files>` element in the cfg tree.
     pub element: Id,
     name: String,
-    /// Normalized cfg path, load it with [`Model::load`].
+    /// Normalized path of the placed cfg. Load it through
+    /// [`Model::load`].
     pub cfg: String,
     pub transform: Transform,
-    /// `DeformToTerrainHeight`: every part of the placed cfg bends.
+    /// Switch from `DeformToTerrainHeight`. Each part of the placed cfg
+    /// bends to the ground when it is on.
     pub deform_to_terrain: bool,
-    /// `AdaptTerrainHeight`: the placed cfg keeps its height above the
-    /// ground under its own origin.
+    /// Switch from `AdaptTerrainHeight`. The placed cfg keeps its height
+    /// above ground under its own origin.
     pub adapt_terrain_height: bool,
     pub rig: Rig,
 }
 
-/// One `<Decals>` entry: a box laid over the terrain under it. The box
-/// spans `±extents` around the transform's origin; the game drapes a grid
-/// over its X/Z on the terrain (`decal_pbr.fx`), the texture's U along +X
-/// and V against +Z, and Y plays no part.
+/// Holds one `<Decals>` entry. It is a box laid over terrain below it.
+/// The box spans `±extents` around the transform origin. The game drapes
+/// a grid over box X/Z on the terrain. See `decal_pbr.fx`. Texture U runs
+/// along +X. Texture V runs against +Z. Y has no role in the drape.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Decal {
-    /// The `<Decals>` entry.
+    /// Source `<Decals>` element in the cfg tree.
     pub element: Id,
     pub transform: Transform,
     pub extents: [f32; 3],
-    /// `TexCoords` as `[u0, v0, u1, v1]`: the box's 0..1 maps into it.
+    /// Texture rect from `TexCoords`, as `[u0, v0, u1, v1]`. The box
+    /// range 0..1 maps into this rect.
     pub uv_rect: [f32; 4],
     /// `Terrain`, `Terrain-Baked` (ShaderID 2, which the game bakes into
     /// the terrain's textures) or `Vehicle` (tracks, drawn at run time).
@@ -1439,6 +1528,21 @@ fn sequence(c: Node) -> Sequence {
     }
 }
 
+/// Where the install keeps a texture a cfg names at a path it lacks: the
+/// one file of the same name elsewhere, if there is exactly one. Shipped
+/// cfgs do this: 1800's benchmark island's construction sites name
+/// world_fair_02's maps under buildings/public/world_fair/, which ship only
+/// under campaign/buildings/tunnel/maps/, and their scaffolds drew white.
+fn shipped_elsewhere(install: &Install, path: &str) -> Option<String> {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let mut same = (install.search(name, 64).into_iter())
+        .filter(|&id| install.file_name(id).eq_ignore_ascii_case(name));
+    match (same.next(), same.next()) {
+        (Some(id), None) => Some(install.file_path(id)),
+        _ => None,
+    }
+}
+
 impl Model {
     /// Where an entry hung on `link` stands in the bind pose: the host
     /// part's placement times the joint's bind pose. Its own placement goes
@@ -1601,8 +1705,14 @@ impl Model {
             .chain(night)
             .chain(own)
             {
-                if let Some(p) = tex.take_if(|p| !exists(p)) {
-                    problems.push(format!("{}: no texture {p}", m.name));
+                if let Some(p) = tex.as_mut().filter(|p| !exists(p)) {
+                    match shipped_elsewhere(install, p) {
+                        Some(found) => *p = found,
+                        None => {
+                            problems.push(format!("{}: no texture {p}", m.name));
+                            *tex = None;
+                        }
+                    }
                 }
             }
         }
@@ -3197,6 +3307,51 @@ mod tests {
             "data/engine/default_model_normal_0.dds"
         );
         assert_eq!(texture_path("data/a/x_0.dds"), "data/a/x_0.dds");
+    }
+
+    // A cfg's texture at a path the install lacks loads from the one file
+    // of the same name elsewhere, as 1800's benchmark construction sites'
+    // world_fair_02 maps ship under the campaign's tunnel; with two such
+    // files, or none, it stays out and says so.
+    #[test]
+    fn a_missing_texture_loads_from_its_one_namesake_elsewhere() {
+        use crate::rda::{PackOptions, Packer};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("maindata")).unwrap();
+        let cfg = "<Config><ConfigType>MAIN</ConfigType><Models><Config><ConfigType>MODEL</ConfigType>\
+<Materials><Config><ConfigType>MATERIAL</ConfigType><ShaderID>8</ShaderID>\
+<DIFFUSE_ENABLED>1</DIFFUSE_ENABLED><cModelDiffTex>data/old/maps/wood_diff.psd</cModelDiffTex>\
+<NORMAL_ENABLED>1</NORMAL_ENABLED><cModelNormalTex>data/old/maps/wood_norm.psd</cModelNormalTex>\
+<METALLIC_TEX_ENABLED>1</METALLIC_TEX_ENABLED><cModelMetallicTex>data/old/maps/gone_metal.psd</cModelMetallicTex>\
+</Config></Materials><FileName>data/a.rdm</FileName></Config></Models></Config>";
+        let mut p = Packer::new(PackOptions::default());
+        for (path, data) in [
+            ("data/site.cfg", cfg.as_bytes()),
+            ("data/tunnel/maps/wood_diff_0.dds", b"dds".as_slice()),
+            ("data/one/wood_norm_0.dds", b"dds"),
+            ("data/two/wood_norm_0.dds", b"dds"),
+        ] {
+            p.add(path, data).unwrap();
+        }
+        std::fs::write(dir.path().join("maindata/data0.rda"), p.encode().unwrap()).unwrap();
+        let install = Install::open(dir.path(), crate::vfs::Install::DATA_FIRST).unwrap();
+        let model = Model::load(&install, "data/site.cfg").unwrap();
+        let m = &model.parts[0].materials[0];
+        assert_eq!(
+            m.diffuse.as_deref(),
+            Some("data/tunnel/maps/wood_diff_0.dds")
+        );
+        assert_eq!((m.normal.as_deref(), m.metallic.as_deref()), (None, None));
+        let said = model.problems.join("; ");
+        assert!(
+            said.contains("no texture data/old/maps/wood_norm_0.dds"),
+            "{said}"
+        );
+        assert!(
+            said.contains("no texture data/old/maps/gone_metal_0.dds"),
+            "{said}"
+        );
+        assert!(!said.contains("wood_diff"), "{said}");
     }
 
     fn install() -> Option<Install> {

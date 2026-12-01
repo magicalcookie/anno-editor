@@ -1,5 +1,5 @@
-// The pieces auto cliffs dress steep ground with, per region, from the
-// census of shipped islands' cliff and rock placements.
+// Cliff pieces per region, from a census of shipped islands.
+// Auto cliffs put these on steep ground.
 use anno_core::game::{CliffClass, CliffSet};
 
 pub const ROMAN: CliffSet = CliffSet {
@@ -86,12 +86,12 @@ pub const CELTIC: CliffSet = CliffSet {
     spacing: 0.75,
 };
 
-// Census of the 43 Egypt pool islands: walls are `egypt_cliff_04`
-// (4.5-5.7 m radius), rocks the smaller `egypt_cliff_03` (3.5-4 m).
-// `egypt_rock_01`, by far the most placed, is under 1.3 m: scatter, not a
-// piece auto cliffs stand on a face.
-// TODO: cliff_relief and spacing are Latium's; Egypt's steep ground isn't
-// measured yet.
+// From the 43 Egypt pool islands. Walls are `egypt_cliff_04`
+// (4.5-5.7 m radius). Rocks are `egypt_cliff_03` (3.5-4 m).
+// `egypt_rock_01` is the most placed but under 1.3 m. That is scatter,
+// not a face piece, so it is not listed.
+// TODO: cliff_relief and spacing copy Latium. Egypt steep ground is
+// not measured yet.
 pub const EGYPT: CliffSet = CliffSet {
     pieces: &[
         (

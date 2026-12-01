@@ -1,7 +1,9 @@
-// Owns the widget library pane: the kinds of widget a screen can hold and
-// the game's widget templates, searched by name. A double-click adds one
-// where Add would; a drag drops it on the canvas (into the group there, its
-// pivot where it lands) or on a widget tree row.
+// Widget library pane.
+// It lists the widget kinds a screen can hold and the game's widget
+// templates. Search filters templates by name.
+// A double-click adds a widget where Add would put it. A drag drops it
+// on the canvas or on a widget tree row. On the canvas it enters the
+// group there. Its pivot lands on the drop point.
 use super::files::{Index, spaced};
 use super::hierarchy::{NewWidget, Place};
 use crate::editor::{Editor, empty_pane};
@@ -94,14 +96,16 @@ pub struct Group {
     pub tip: String,
 }
 
-/// Groups `index`'s templates by the kind of widget their root is, once
-/// per index (a search then only filters). A root whose type chain
-/// reaches a Phoenix widget type other than the generic InteractiveWidget
-/// takes that type's group (Buttons, Grids, Scroll panels). The game
-/// also builds types of its own straight on InteractiveWidget, with no
-/// name (its sliders share one): such a type is named after the word its
-/// templates share, Sliders (round 15: they all landed under Focusable
-/// widgets and there was no Sliders group).
+/// Groups `index` templates by the widget kind at their root.
+/// This runs once per index. Search then only filters the result.
+/// A root takes a Phoenix type group when its type chain reaches that
+/// type. The generic InteractiveWidget does not count. Groups include
+/// Buttons, Grids, and Scroll panels.
+/// The game also builds its own types straight on InteractiveWidget.
+/// Those types have no name. Its sliders share one such type. This code
+/// names such a type from the word its templates share: Sliders.
+/// Round 15 showed why. All sliders landed under Focusable widgets, and
+/// no Sliders group existed.
 pub(super) fn group_templates(
     index: &Index,
     sources: &anno_formats::phx::Sources,
@@ -566,11 +570,12 @@ mod tests {
     use crate::ui::hierarchy::{NewWidget, Place};
     use crate::ui::test_support::{ICON_ROW, node, one_template, open, reopen, select};
 
-    // Needs the game: the library finds kinds and templates by any word of
-    // their name, and lists only templates a shipped screen shows.
-    // Templates group by the widget type their root is, through the game's
-    // own types built on a Phoenix one (a game button type, then Button),
-    // and a search for the type finds them all.
+    // Needs the game.
+    // The library finds kinds and templates by any word in their name.
+    // It lists only templates that a shipped screen shows.
+    // Templates group by the widget type at their root. Grouping follows
+    // game types built on a Phoenix type. One chain is a game button
+    // type, then Button. A search for the type finds all its templates.
     #[test]
     fn the_library_finds_and_groups_templates_by_name() {
         let Some(ui) = open(ICON_ROW) else {

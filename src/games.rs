@@ -62,9 +62,9 @@ pub trait GameExt: Sized {
     fn detect(dir: &Path) -> Option<Self>;
     /// The install the game's environment variable names, if it is one.
     fn environment_dir(self) -> Option<PathBuf>;
-    /// Every distinct install identified by local launcher metadata.
+    /// Every install local launcher metadata names, once each.
     fn installations(self) -> Vec<PathBuf>;
-    /// Environment override, else the first validated launcher installation.
+    /// The environment variable's install, else the first launcher one.
     fn locate(self) -> Option<PathBuf>;
 }
 

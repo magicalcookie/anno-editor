@@ -1,12 +1,11 @@
-// Owns posing the open model at the playhead: which sequence or part
-// animation plays, the animation and particle files read once, skinning
-// meshes on the CPU, hanging bone-linked entries on their joints, the
-// parts' own motion, visibility by sequence conditions, and particle frames
-// drawn as camera-facing sprites.
+// Posing the open model at the playhead. It picks the sequence or part
+// animation, reads animation and particle files once, skins meshes on
+// the CPU, hangs bone-linked entries on their joints, applies the parts'
+// own motion and sequence conditions, and draws particles as sprites.
 //
-// Skinning runs on the CPU and rebuilds each skinned piece's mesh a frame:
-// an editor shows one model, a unit is a few thousand vertices, and the
-// renderer's families need no skinning stage for it.
+// Skinning runs on the CPU and rebuilds each skinned mesh per frame. The
+// editor shows one model and a unit has a few thousand vertices, so the
+// renderer needs no skinning stage for it.
 // TODO(alex): GPU skinning in the kit once the island draws units too.
 // Engine addresses here are Anno117.exe build 24988830 (Steam).
 
@@ -1059,10 +1058,11 @@ struct Look {
     wind: Vec3,
 }
 
-/// A flipbook's columns, rows and frames: the cfg's `SubImageSize`, else
-/// square frames in one row across the sheet (docs/particle-format.md).
-/// 968 of 117's particle entries and the 1800 airship's name no grid; read
-/// as one frame, a 15-frame strip squeezed into every quad as streaks.
+/// A flipbook's columns, rows and frames. The cfg's `SubImageSize`
+/// gives them. Without one, frames are squares in one row across the
+/// sheet (docs/particle-format.md). 968 of 117's particle entries and the
+/// 1800 airship's name no grid. Read as one frame, a 15-frame strip
+/// squeezed into every quad as streaks.
 fn flipbook(sub_images: Option<[u32; 3]>, sheet: Option<(u32, u32)>) -> Option<[u32; 3]> {
     sub_images.or_else(|| {
         let (w, h) = sheet?;

@@ -1,9 +1,9 @@
-// Owns a map layout as the map editor edits it (`Map`), what a game's maps
-// are as data (`MapRules`), the capability a game implements to read, write
-// and register them (`Maps`), and the layout checks every game shares.
-// The variant keeps the file it was read from, and a game's `write`
-// re-parses it and applies the slots, so an unedited map writes the bytes it
-// was read from.
+// Owns a map layout as the map editor edits it (`Map`), what a game's
+// maps are as data (`MapRules`), the trait a game implements to read,
+// write, and register them (`Maps`), and the layout checks every game
+// shares. A variant keeps the file it was read from. A game's `write`
+// re-parses that file and applies the slots, so an unedited map writes
+// the bytes it was read from.
 
 use crate::game::{Refs, SizeClass};
 use crate::island::{Level, Names, Problem};
@@ -123,8 +123,8 @@ pub struct Variant {
     /// elsewhere.
     pub starts: Vec<[i32; 2]>,
     /// The file the variant was read from, unchanged. Writing re-parses it
-    /// and applies the slots, so whatever the model doesn't hold (per-slot
-    /// difficulty, fertilities, 2070's objects and areas) is carried.
+    /// and applies the slots. That carries what the model does not hold:
+    /// per-slot difficulty, fertilities, 2070's objects and areas.
     pub source: Arc<[u8]>,
     /// The shipped stem (virtual path without extension) whose `.a7t` and
     /// `.a7te` the variant copies; 2070: the world it was read from.
@@ -225,7 +225,7 @@ pub struct MapRules {
     /// The setup options a layout answers, one variant each, the first the
     /// one the editor opens on.
     pub setups: &'static [Setup],
-    /// The game's type id per role it has; roles not listed aren't offered.
+    /// The game's type id per role it has. Roles not listed are not offered.
     pub roles: &'static [(Role, u16)],
     /// The game's size classes, `IslandRules::size_classes`.
     pub size_classes: &'static [SizeClass],
@@ -292,7 +292,7 @@ pub enum Registers {
     /// variant (117).
     NewMapType,
     /// It takes over chosen shipped map assets: the map type is an engine
-    /// enum a mod can't extend (1800).
+    /// enum a mod cannot extend (1800).
     ReplacesShipped,
     /// Nothing registers it yet; Make test map builds on it (2070).
     None,
@@ -523,8 +523,7 @@ pub fn item_slot(item: u64) -> (usize, usize) {
 
 /// `map`'s problems under `rules`: level 5 ([`Level::Broken`]) for what
 /// stops it leaving the editor, level 4 for a setup option no variant
-/// answers, which only warns until an in-game check says whether the setup
-/// screen copes. Each problem's `names` says what its items are: slots
+/// answers, which only warns. Each problem's `names` says what its items are: slots
 /// ([`slot_item`]), variants by index, or the setups the whole map lacks.
 pub fn check(
     rules: &MapRules,
@@ -909,7 +908,7 @@ pub fn write_templates(
     Ok(files)
 }
 
-// Roles the game names write their own id; the rest what was read.
+// Roles the game names write their own id. The rest write what was read.
 fn raw_type(rules: &MapRules, slot: &Slot) -> u16 {
     match slot.role {
         Role::Other | Role::Marker => slot.raw_type,

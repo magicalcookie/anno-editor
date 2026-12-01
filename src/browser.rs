@@ -1,6 +1,7 @@
-// Owns the asset browser: the folder tree over the layered install, search,
-// selection, and the preview pane (textures, text, hex, archive layers).
-// Opening an island or a compiled UI asset hands off to its workspace.
+// Owns the asset browser: the folder tree over the layered install,
+// search, selection, and the preview pane (textures, text, hex, archive
+// layers). Opening an island or a compiled UI asset hands off to its
+// workspace.
 use crate::editor::{Editor, empty_pane};
 use anno_core::files::{self, Group, Kind, View as Shows};
 use anno_core::game::Module;
@@ -67,7 +68,6 @@ pub struct Preview {
     content: Content,
 }
 
-/// The Assets type filter: what a modder is usually after.
 /// How a type's files show: in the folder tree, pruned to the folders
 /// holding that type; as a flat list; or as pictures (textures only).
 #[derive(Clone, Copy, PartialEq)]
@@ -77,6 +77,7 @@ enum View {
     Grid,
 }
 
+/// The Assets type filter: what a modder is usually after.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Types {
     #[default]
@@ -526,8 +527,6 @@ impl Browser {
         )
     }
 
-    /// A search or filter lists matching files by full path instead of
-    /// the folder tree.
     /// The zoom while not fitted; 1:1 until the wheel moves it.
     fn zoom(&self) -> f32 {
         if self.zoom > 0. { self.zoom } else { 1. }
@@ -551,6 +550,8 @@ impl Browser {
         }
     }
 
+    /// A search or filter lists matching files by full path instead of
+    /// the folder tree.
     fn flat(&self) -> bool {
         !self.query.is_empty()
             || (self.types != Types::All && !self.tree_view)
@@ -771,7 +772,7 @@ impl Browser {
         self.rebuild();
     }
 
-    /// Search typing and arrow keys. Returns the file the keyboard moved to,
+    /// Search typing and arrow keys. Gives the file the keyboard moved to,
     /// for the caller to preview, and whether the key was used.
     fn key_down(&mut self, event: &KeyDownEvent, cx: &mut App) -> (bool, Option<FileId>) {
         if let Some(edit) = &mut self.editing {
@@ -846,12 +847,6 @@ fn folder_counts(
     }
 }
 
-/// A grid tile's folder: the telling folder's bare name, the one above a
-/// generic last folder ("maps", "textures"), whole; the tile cuts it from
-/// the start at its own width, once, keeping the end where siblings differ
-/// ("…xilia_lean_m_01" / "…nary_lean_m_01"). "…/maps" alone told no unit
-/// apart; a cut made here at a guessed width collided or was cut again, and
-/// a middle cut dropped the very words siblings differ by.
 /// A folder name every model or unit repeats, which tells nothing apart.
 fn generic_folder(name: &str) -> bool {
     matches!(
@@ -860,6 +855,12 @@ fn generic_folder(name: &str) -> bool {
     )
 }
 
+/// A grid tile's folder: the telling folder's bare name, the one above a
+/// generic last folder ("maps", "textures"), whole. The tile cuts it from
+/// the start at its own width, once, keeping the end where siblings
+/// differ ("…xilia_lean_m_01" / "…nary_lean_m_01"). "…/maps" alone told no
+/// unit apart. A cut made here at a guessed width collided or was cut
+/// again, and a middle cut dropped the very words siblings differ by.
 fn tile_note(path: &str) -> String {
     let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
     let mut parts = dir.rsplit('/');
@@ -870,14 +871,6 @@ fn tile_note(path: &str) -> String {
     }
 }
 
-/// A flat list's folder for a file: the last two folders ("…/calidus_unit/
-/// maps") when they fit the column, else the one that tells it apart, as
-/// the grid captions it ("…/calidus_unit"); a cut inside a folder name
-/// halved words, and a caption longer than the column was cut a second
-/// time by the row. `room` is the characters the column holds as laid
-/// out. Beside a row with the same name, `twin` is that row's path: when
-/// both would read alike, the note starts at the first folder where they
-/// differ ("dlc01/…/olive_trees").
 /// Texture preview zooms the wheel steps through: whole steps from 100%,
 /// where each texel takes whole screen pixels and stays square.
 const ZOOMS: [f32; 9] = [0.25, 0.5, 1., 2., 3., 4., 5., 6., 8.];
@@ -972,6 +965,14 @@ fn cut_middle(name: &str, lead: &str, room: &Room) -> String {
         .unwrap_or_else(|| format!("{lead}…{}", name.rsplit(['_', '-']).next().unwrap_or(name)))
 }
 
+/// A flat list's folder for a file: the last two folders
+/// ("…/calidus_unit/maps") when they fit the column, else the one that
+/// tells it apart, as the grid captions it ("…/calidus_unit"). A cut
+/// inside a folder name halved words, and a caption longer than the
+/// column was cut a second time by the row. `room` is the column as laid
+/// out. Beside a row with the same name, `twin` is that row's path. When
+/// both would read alike, the note starts at the first folder where they
+/// differ ("dlc01/…/olive_trees").
 fn folder_note(path: &str, room: &Room, twin: Option<&str>) -> Option<String> {
     let (dir, _) = path.rsplit_once('/')?;
     let note = |path: &str| -> Option<String> {
@@ -3072,12 +3073,10 @@ impl Editor {
         });
         let pin_rows = rows.clone();
         let row_light_rows = rows.clone();
-        // The Folder column's width in characters, from the list's width as
-        // last laid out: the row less its padding, picture slot and detail
-        // columns, times the column's share.
-        // Characters the Folder column holds, at the row font's width for
-        // a typical path: the 5.6 px guess was narrow by a tenth, so notes
-        // overran the column and were cut again.
+        // The Folder column's room in pixels, from the list's width as
+        // last laid out, at the row font. A character count at a guessed
+        // 5.6 px was narrow by a tenth, so notes overran the column and
+        // were cut again.
         let note_room = Room::measure(window, 11., folder_px - 16.);
         let (crumb_rows, crumb_install) = (rows.clone(), install.clone());
         let list = tree::List::new(
@@ -3128,8 +3127,6 @@ impl Editor {
                                 name.to_owned()
                             }
                         },
-                        // A texture's pixel size and format once its header
-                        // is read; the bytes on hover-less rows until then.
                         // Textures: pixels and format once the header is
                         // read, then the bytes, as two columns.
                         // Narrow, textures keep pixels over bytes: nearly
@@ -3277,8 +3274,6 @@ impl Editor {
                 }
             })
         })
-        // Taller with pictures, so a 26 px texture reads and glyph rows
-        // still waiting for theirs keep the names in line.
         // In the tree, the folders above the top row stay pinned, nearest
         // three: a pick revealed five levels down sat with no sign of
         // which branch it was in.
@@ -3317,6 +3312,8 @@ impl Editor {
         .guides()
         .note_share(share.unwrap_or(FOLDER_SHARE))
         .detail_columns(&[84., 60.])
+        // Taller with pictures, so a 26 px texture reads and glyph rows
+        // still waiting for theirs keep the names in line.
         .row_height(if pictures {
             28.
         } else {

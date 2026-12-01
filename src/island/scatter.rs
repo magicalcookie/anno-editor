@@ -1,6 +1,6 @@
-// The island's scatter brush: which props the set draws from, turning the
-// kit's placements into rd3d prop-grid instances on the terrain, and marking
-// the RegrowManager tree cells under trees.
+// The island's scatter brush. It picks which props the set draws from,
+// turns the kit's placements into rd3d prop-grid instances on the terrain,
+// and marks the RegrowManager tree cells under trees.
 use super::doc::{self, Doc, Prop};
 use anno_formats::a7m::{grids::Kind, island};
 use gpui_editor_kit::{heightfield::Brush, scatter};
@@ -17,7 +17,7 @@ pub struct Scatter {
 }
 
 impl Scatter {
-    /// Adds props under the brush toward the density. Returns how many.
+    /// Adds props under the brush toward the density, and gives the count.
     pub fn fill(
         &mut self,
         doc: &mut Doc,
@@ -59,8 +59,8 @@ impl Scatter {
         placed.len()
     }
 
-    /// Removes props of the set (any prop when the set is empty) under the
-    /// brush, each with chance weight × strength. Returns how many.
+    /// Removes props of the set under the brush, each with chance
+    /// weight × strength, and gives the count. An empty set means any prop.
     pub fn thin(&mut self, doc: &mut Doc, center: [f32; 2], brush: &Brush) -> usize {
         let mut removed = Vec::new();
         doc.props.retain(|p| {

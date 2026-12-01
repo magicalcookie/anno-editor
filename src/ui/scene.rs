@@ -1,12 +1,13 @@
-// Owns turning a compiled widget tree into canvas nodes: the cross-file
-// layout from `layout` (anchors, stacks, pivots), image textures
-// (ImageAsset → DDS, cut into nine when it has a slice centre) and label
-// text; and the inverse, turning a canvas rectangle change back into
-// Position/Scale edits; plus the static part of the game's
-// compositing: mask providers clip the Masked siblings before them,
-// BlendingMode add/multiply, UV transforms.
-// Rotated images are drawn into their bounding box on the CPU (GPUI
-// cannot rotate images); rotated labels draw unrotated.
+// Turns a compiled widget tree into canvas nodes. Uses the cross-file
+// layout from `layout`: anchors, stacks, and pivots. Resolves image
+// textures (ImageAsset → DDS) and label text. An image with a slice
+// centre cuts into nine. Also owns the inverse: a canvas rectangle
+// change becomes Position/Scale edits. And it owns the static part of
+// the game's compositing. Mask providers clip the Masked siblings before
+// them. It handles BlendingMode add/multiply and UV transforms.
+//
+// GPUI cannot rotate images. Rotated images therefore draw into their
+// bounding box on the CPU. Rotated labels draw unrotated.
 use super::canvas::{Kind, Node, Slices};
 use super::layout;
 use anno_core::ui::Screens;
@@ -208,11 +209,12 @@ pub struct Images {
     kept: Vec<(Option<Guid>, Kept)>,
 }
 
-/// What the last layout of a screen made of each node of its tree, for the
-/// next one to take over: a node the layout says is the same
-/// (`layout::Tree::previous`) keeps its look while its tint and blend are
-/// the same, and its canvas node while where it sits is too (a hover or an
-/// edit changes a few of a screen's thousand).
+/// What a screen's last layout made of each tree node. The next layout
+/// reuses it. A node the layout calls the same
+/// (`layout::Tree::previous`) keeps its look while tint and blend match.
+/// It keeps its canvas node while its place matches too. That matters
+/// because a hover or edit changes only a few of a screen's thousand
+/// nodes.
 #[derive(Default)]
 struct Kept {
     /// The view options and localization it was made with.
@@ -714,11 +716,12 @@ const BLEND_INHERIT: u32 = 1;
 const BLEND_ADD: u32 = 2;
 const BLEND_MULTIPLY: u32 = 3;
 
-/// ColorTint multiplies RGB, like the game's widget shader. GPUI only
-/// blends source-over, so add and multiply are rewritten into source-over
-/// texels that land close: additive `dst + s·a` becomes colour `s / m` at
-/// alpha `a·m` (m = brightest channel), which brightens and barely darkens;
-/// multiply `dst · s` becomes black at alpha `a·(1 − luma(s))`, exact for
+/// Applies ColorTint and blend mode to a texture. ColorTint multiplies
+/// RGB, as the game's widget shader does. GPUI only blends source-over.
+/// Add and multiply therefore rewrite into source-over texels that land
+/// close. Additive `dst + s·a` becomes colour `s / m` at alpha `a·m`
+/// (m = brightest channel). That brightens and barely darkens. Multiply
+/// `dst · s` becomes black at alpha `a·(1 − luma(s))`. That is exact for
 /// grey sources.
 fn shaded(t: &Texture, tint: [u8; 3], blend: u32) -> Texture {
     if tint == [255; 3] && blend != BLEND_ADD && blend != BLEND_MULTIPLY {
@@ -2467,14 +2470,14 @@ fn union(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     [x0, y0, x1 - x0, y1 - y0]
 }
 
-/// Which mask chain every tree node draws through.
+/// Works out which mask chain each tree node draws through.
 ///
-/// Per parent, in array order: a run of
-/// consecutive mask providers is moved in front of the Masked siblings that
-/// precede it, back to the last sibling that is neither (or the previous
-/// run), and those siblings, with their subtrees, draw through it. The
-/// run's first mask links to the parent's chain, so chains nest. Unmasked
-/// siblings draw through the parent's chain only.
+/// The walk is per parent, in array order. A run of consecutive mask
+/// providers moves in front of the Masked siblings before it. It reaches
+/// back to the last sibling that is neither masked nor a provider, or to
+/// the previous run. Those siblings and their subtrees draw through the
+/// run. The run's first mask links to the parent's chain, so chains nest.
+/// Unmasked siblings draw through the parent's chain only.
 fn clips(
     tree: &layout::Tree,
     placed: &[layout::Placed],

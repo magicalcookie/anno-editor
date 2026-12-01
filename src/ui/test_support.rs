@@ -1,6 +1,7 @@
-// Shared setup for the UI tests: the installed game, a file open in the
-// editor, and the lookups most tests make on it. Game tests return early
-// (pass silently) when ANNO117_DIR is unset; they are run with it set.
+// Shared setup for the UI tests. It opens the installed game and a file
+// in the editor. It also holds the lookups most tests make on that file.
+// Game tests return early when ANNO117_DIR is unset, so they pass in
+// silence. Run them with it set.
 use super::UiEditor;
 use super::bindings::FileTable;
 use anno_formats::phx::{Asset, binding::Bindings};
@@ -23,15 +24,16 @@ pub fn screens() -> &'static anno_core::ui::Screens {
     anno117::MODULE.ui().expect("117 has UI screens").screens()
 }
 
-/// The installed game, or None without ANNO117_DIR.
+/// Opens the installed game. It returns None without ANNO117_DIR.
 pub fn install() -> Option<Arc<Install>> {
     let dir = anno_formats::vfs::install_dir("ANNO117_DIR")?;
     let families = crate::games::profile(anno_core::game::Game::Anno117).archive_families;
     Some(Arc::new(Install::open(dir, families).unwrap()))
 }
 
-/// The archive path of generated UI file `file` ("questtrackerscene", a
-/// guid); a path with a slash is taken as it is.
+/// Gives the archive path of generated UI file `file`
+/// ("questtrackerscene", a guid). A path with a slash passes through as
+/// it is.
 pub fn path(file: &str) -> String {
     if file.contains('/') {
         file.into()
@@ -40,36 +42,38 @@ pub fn path(file: &str) -> String {
     }
 }
 
-/// Fresh shared caches for `install`'s game, as a new editor has.
+/// Makes fresh shared caches for `install`'s game. A new editor starts
+/// with the same.
 pub fn shared(install: &Install) -> Arc<super::Shared> {
     super::Shared::new(crate::games::module(crate::games::of(install)))
 }
 
-/// `file` (see [`path`]) open in the editor, or None without the game.
+/// Opens `file` (see [`path`]) in the editor. It returns None without the
+/// game.
 pub fn open(file: &str) -> Option<UiEditor> {
     let install = install()?;
     Some(UiEditor::load(shared(&install), install, &path(file)).unwrap())
 }
 
-/// The canvas node of the file's own widget called `name` (not one inside
-/// an instance of a template).
+/// Finds the canvas node of the file's own widget called `name`. Widgets
+/// inside a template instance do not count.
 pub fn node(ui: &UiEditor, name: &str) -> usize {
     (1..ui.nodes.len())
         .find(|&n| &*ui.nodes[n].name == name && !ui.nodes[n].foreign)
         .unwrap_or_else(|| panic!("no widget {name}"))
 }
 
-/// Selects the file's own widget `name`, as a canvas click would, and
-/// returns its node.
+/// Selects the file's own widget `name`. A canvas click does the same.
+/// It returns the widget's node.
 pub fn select(ui: &mut UiEditor, name: &str) -> usize {
     let n = node(ui, name);
     ui.select_widget(n);
     n
 }
 
-/// Whether node `n` is the file's own widget placed by its stored
-/// Position alone (no layout places it, no binding sets it): a drag or a
-/// typed X moves it.
+/// Says whether node `n` is the file's own widget and its stored Position
+/// alone places it. No layout places it. No binding sets it. A drag or a
+/// typed X moves such a widget.
 pub fn movable(ui: &UiEditor, n: usize) -> bool {
     let f = &ui.frames[n];
     !ui.nodes[n].foreign
@@ -78,8 +82,8 @@ pub fn movable(ui: &UiEditor, n: usize) -> bool {
         && f.bound.position.is_none()
 }
 
-/// The first number (Float) input the Preview pane lists, as (file,
-/// property).
+/// Finds the first number (Float) input the Preview pane lists. It
+/// returns it as (file, property).
 pub fn number_input(ui: &UiEditor) -> (usize, usize) {
     let files = &ui.preview.files;
     (0..files.len())
@@ -90,36 +94,37 @@ pub fn number_input(ui: &UiEditor) -> (usize, usize) {
         .expect("a number input")
 }
 
-/// Every slot of `ft` in words, by slot.
+/// Lists every slot of `ft` in words, in slot order.
 pub fn labels(ft: &FileTable) -> Vec<String> {
     (0..ft.table.slots.len()).map(|s| ft.label(s)).collect()
 }
 
-/// The first slot of `ft` whose label ends with `end`.
+/// Finds the first slot of `ft` whose label ends with `end`.
 pub fn slot_ending(ft: &FileTable, end: &str) -> usize {
     (0..ft.table.slots.len())
         .find(|&s| ft.label(s).ends_with(end))
         .unwrap_or_else(|| panic!("no slot {end}"))
 }
 
-/// The first event slot of `ft` whose label ends with `end`.
+/// Finds the first event slot of `ft` whose label ends with `end`.
 pub fn event_ending(ft: &FileTable, end: &str) -> usize {
     (0..ft.table.slots.len())
         .find(|&s| ft.label(s).ends_with(end) && ft.kind(s) == Some(super::bindings::T_EVENT))
         .unwrap_or_else(|| panic!("no event {end}"))
 }
 
-/// `asset` saved and parsed again: what the game reads back.
+/// Saves `asset` and parses it again. The result is what the game reads
+/// back.
 pub fn reopen(asset: &Asset) -> Asset {
     Asset::parse(asset.encode()).unwrap()
 }
 
-/// The binding table of `asset` as stored.
+/// Returns the binding table of `asset` as the file stores it.
 pub fn bindings(asset: &Asset) -> Bindings {
     asset.bindings(&asset.widgets())
 }
 
-/// Key `k` ("ctrl-z", "delete") pressed once.
+/// Builds one press of key `k` ("ctrl-z", "delete").
 pub fn key(k: &'static str) -> KeyDownEvent {
     KeyDownEvent {
         keystroke: Keystroke::parse(k).unwrap(),
@@ -128,7 +133,7 @@ pub fn key(k: &'static str) -> KeyDownEvent {
     }
 }
 
-/// The open file's template input called `name` ("-Icon_Size").
+/// Finds the open file's template input called `name` ("-Icon_Size").
 pub fn input(ui: &UiEditor, name: &str) -> usize {
     let props = ui.asset.properties();
     (0..props.len())
@@ -136,8 +141,8 @@ pub fn input(ui: &UiEditor, name: &str) -> usize {
         .unwrap_or_else(|| panic!("no input {name}"))
 }
 
-/// A library index of one template, called AnnoButtonWT: the one the open
-/// file's widget `widget` is a copy of, with that copy as the example a
+/// Builds a library index with one template, called AnnoButtonWT. The
+/// open file's widget `widget` is a copy of it. That copy is the example a
 /// drop adds.
 pub fn one_template(ui: &UiEditor, widget: &str) -> super::files::Index {
     use super::files::{Entry, Index};

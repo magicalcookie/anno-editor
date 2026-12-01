@@ -1,8 +1,7 @@
-// 2070's ground: an island's `Layers` paint uploaded as stored and drawn by
-// the ranked chunk splat of terrain.fx (layers.wgsl), on the kit's terrain
-// geometry and pages. An editor hands it new paint through `LivePaint`; the
-// mounted ground uploads it and names the changed area, so only the pages
-// there bake again.
+// 2070's ground: an island's `Layers` paint, uploaded as stored and
+// drawn by terrain.fx's ranked chunk splat (layers.wgsl) on the kit's
+// terrain. An editor hands it new paint through `LivePaint`. Only the
+// pages over the changed area bake again.
 // Engine addresses here are Anno5.exe build 11514956 (Steam).
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -616,7 +615,7 @@ impl LayersGround {
         (spans, entries, coverage)
     }
 
-    // The span and entry buffers, filled from `paint`.
+    // The span and entry buffers for `paint`.
     fn lists(d: &wgpu::Device, paint: &LayerPaint) -> (wgpu::Buffer, wgpu::Buffer) {
         use wgpu::util::DeviceExt;
         let buffer = |label, contents: &[u8]| {

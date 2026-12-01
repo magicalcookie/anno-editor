@@ -1,6 +1,5 @@
-// Anno's file formats: archives, models, asset tables, island and world
-// documents and compiled UI. No GPU or UI code: the editor, tests and
-// command-line tools share these.
+// Anno file formats: archives, models, asset tables, islands, worlds and
+// compiled UI. No GPU or UI code. Editor, tests and CLI tools share this.
 
 /// `.a7m` islands of 117 and 1800 and the files beside them.
 pub mod a7m;
@@ -33,6 +32,6 @@ pub mod rdp;
 mod varint;
 /// The install as one layered file tree over its archives.
 pub mod vfs;
-/// Anno's hand-written engine XML: whole files that write back byte for
-/// byte, and single values in text.
+/// Hand-written engine XML. Whole files write back byte for byte.
+/// Also reads single values in text.
 pub mod xml;

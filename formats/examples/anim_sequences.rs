@@ -1,9 +1,9 @@
-// Compares each cfg sequence's animation spans (type-0 track elements,
-// `EndTime - StartTime`) with the animation they play: its rdm duration,
-// the `<Animations>` entry's `Scale` and `LoopCount`. The game's ANIMATION
-// config derives its play length as `duration * Scale * max(LoopCount, 1)`
-// (docs/model-animation.md); this counts how many shipped spans that
-// predicts, and lists the rest.
+// Compares each cfg sequence's animation spans with the animation they
+// play. A span is a type-0 track element's `EndTime - StartTime`. The
+// animation gives its rdm duration and its `<Animations>` entry's `Scale`
+// and `LoopCount`. The game's ANIMATION config sets play length to
+// `duration * Scale * max(LoopCount, 1)` (docs/model-animation.md). This
+// counts the shipped spans that formula predicts. It lists the rest.
 //
 //   cargo run --release -p anno-formats --example anim_sequences
 //
@@ -135,7 +135,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// The first element named `name` under `at`, depth first.
+/// Finds the first element named `name` under `at`, depth first.
 fn find(doc: &Doc, at: Id, name: &str) -> Option<Id> {
     for c in doc.children(at) {
         if doc.name(c) == name {

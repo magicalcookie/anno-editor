@@ -1,9 +1,9 @@
-// Owns Anno 2070's sea as the island view draws it: the mood profile's
-// water (`Sea`), the shipped wave textures, and `Water`, the pass that keeps
-// their GPU state: the waves' and the coast waves' prepare passes, and the
-// surface and the island's lakes (`lake`) in the kit's Water stage. The
-// shaders are water/ocean.wgsl and water/lake.wgsl after the kit's frame
-// prelude.
+// Anno 2070's sea as the island view draws it: the mood profile's
+// water (`Sea`), the shipped wave textures, and `Water`, the pass that
+// keeps their GPU state (the waves' and coast waves' prepare passes,
+// the surface and the island's lakes (`lake`) in the kit's Water stage).
+// The shaders are water/ocean.wgsl and water/lake.wgsl, after the kit's
+// frame prelude.
 // Engine addresses here are Anno5.exe build 11514956 (Steam).
 
 mod lake;
@@ -40,7 +40,10 @@ const DYNAMIC_TEXELS: u32 = 512;
 /// over an island's near coast and its waves a few metres long.
 const DYNAMIC_TEXEL: f32 = 0.5;
 /// Coast wave steps a second. TODO: the game steps once a frame;
-/// a fixed rate keeps the waves' speed off the frame rate.
+/// a fixed rate keeps the waves' speed off the frame rate. Frames between
+/// steps ease from the step before the last to the last (cs_choppy), or
+/// the shore's waves and foam would jump every few frames on a faster
+/// screen.
 const STEP_RATE: f32 = 30.;
 /// Steps run from still water when the waves start, or when a held time
 /// moves: 8 s, by which the coast's waves have come in. Bounds the warm-up's
@@ -66,7 +69,8 @@ const RING_GROWTH: f32 = 1.045;
 /// One mood profile's water (`Sea::new`): what watergrid.fx and
 /// waterocean.fx take as cWaterAmplitude, cWaterVelocity0/1,
 /// cWaterChoppiness, cWaterLightAbsorptionExp, cWaterLightDepth,
-/// cWaterViewDepth and cWaterScattering, and the scattering. Its light,
+/// cWaterViewDepth and cWaterScattering, plus the profile's scattering
+/// words. Its light,
 /// cLgtDiffuse and cLgtAmbient, is the frame's (ocean.wgsl `water_sun`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sea {
@@ -384,7 +388,7 @@ impl gpu::Pass for Water {
             Some(t) => (t, true),
             None => (frame.time, false),
         };
-        let focus = frame.focus;
+        let (focus, view) = (frame.focus, frame.view);
         frame.timed_work("2070 water prepare", |encoder| {
             let around = Around {
                 coast: coast.as_ref(),
@@ -394,14 +398,14 @@ impl gpu::Pass for Water {
                 time,
                 held,
             };
-            surface.prepare(&gpu, encoder, &sea, around);
+            surface.prepare(&gpu, encoder, &sea, around, view);
         });
         true
     }
 
     fn record(&self, frame: &gpu::Record<'_>, pass: &mut wgpu::RenderPass<'_>) {
         if let Some(surface) = self.surface.lock_any().get_mut(frame.device) {
-            surface.draw(frame.device, pass, frame.scene);
+            surface.draw(frame.device, pass, frame.scene, frame.view);
         }
     }
 
@@ -412,6 +416,14 @@ impl gpu::Pass for Water {
     // The sea covers all the kit's flat sea would, to the horizon.
     fn replaces(&self) -> bool {
         true
+    }
+
+    fn forget_view(&self, view: usize) {
+        if let Some(surface) = self.surface.lock_any().last_mut()
+            && let Some(v) = surface.views.get_mut(view)
+        {
+            *v = None;
+        }
     }
 
     fn animating(&self) -> bool {
@@ -678,6 +690,8 @@ impl Pipelines {
                     (13, c, storage),
                     (14, c, storage),
                     (15, c, sampler),
+                    (16, c, float),
+                    (17, c, float),
                 ],
             ),
         }
@@ -723,14 +737,15 @@ struct Sim {
     /// Its corner in texels of the world (`DYNAMIC_TEXEL`), and the time
     /// and info map it stepped to; `None` before the first step.
     stepped: Option<([i32; 2], f32, usize)>,
+    /// The texels the square moved in the latest step: where the step
+    /// before it holds each texel.
+    scroll: [i32; 2],
 }
 
 /// The sea's GPU state for one view: the textures, the waves' and coast
 /// waves' maps, the water info map, and what the surface draws with.
 struct Surface {
     pipelines: Pipelines,
-    params: wgpu::Buffer,
-    steps: wgpu::Buffer,
     wrap: wgpu::Sampler,
     clamp: wgpu::Sampler,
     great: wgpu::TextureView,
@@ -738,16 +753,38 @@ struct Surface {
     ripples: wgpu::TextureView,
     caustics: wgpu::TextureView,
     coast_noise: wgpu::TextureView,
+    /// The waves' maps at the frame's time, the same for every view.
     displacement: wgpu::TextureView,
     normal: wgpu::TextureView,
-    state: [wgpu::TextureView; 2],
-    foam: wgpu::TextureView,
-    dynamic_vertex: wgpu::TextureView,
-    dynamic_pixel: wgpu::TextureView,
     /// The water info map, the coast map it was made from (held, so its
     /// address can't name another), and its corner and 1 / size; a 1x1
     /// stand-in without a coast.
     info: (wgpu::TextureView, Option<Arc<Coast>>, [f32; 4]),
+    /// Each view's own part, by `Prepare::view`: one per pane, so two.
+    views: Vec<Option<ViewSea>>,
+    lake_ripples: wgpu::TextureView,
+    /// Every lake look, two vec4 each (lake.wgsl `LakeLook`).
+    lake_looks: wgpu::Buffer,
+    /// The lakes' vertices, the triangles they were made from (held) and
+    /// their count.
+    lakes: Option<(Arc<Vec<[f32; 4]>>, wgpu::Buffer, u32)>,
+}
+
+/// What one view's sea follows its camera by: the coast waves' square
+/// around its focus and their state, the steps and the surface's
+/// parameters written for it, and the groups over them. A pass prepares
+/// and records once per view, often in one submission, so with these
+/// shared a second pane (the Top view) moved the first's square back and
+/// forth and its parameters were the last view's for both.
+struct ViewSea {
+    params: wgpu::Buffer,
+    steps: wgpu::Buffer,
+    /// The coast waves' state and foam, each pair the latest step's and
+    /// the one before (`Sim::current`).
+    state: [wgpu::TextureView; 2],
+    foam: [wgpu::TextureView; 2],
+    dynamic_vertex: wgpu::TextureView,
+    dynamic_pixel: wgpu::TextureView,
     /// The prepare passes' bind groups, for the info map they bind.
     groups: Option<Groups>,
     /// The surface's bind group and the scene view it binds, for the info
@@ -756,12 +793,52 @@ struct Surface {
     /// The frame's steps as the buffer takes them, kept between frames.
     scratch: Vec<u8>,
     sim: Sim,
-    lake_ripples: wgpu::TextureView,
-    /// Every lake look, two vec4 each (lake.wgsl `LakeLook`).
-    lake_looks: wgpu::Buffer,
-    /// The lakes' vertices, the triangles they were made from (held) and
-    /// their count.
-    lakes: Option<(Arc<Vec<[f32; 4]>>, wgpu::Buffer, u32)>,
+}
+
+impl ViewSea {
+    fn new(d: &wgpu::Device) -> ViewSea {
+        let target = |label: &str| {
+            d.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: DYNAMIC_TEXELS,
+                    height: DYNAMIC_TEXELS,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&Default::default())
+        };
+        ViewSea {
+            params: d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("2070 ocean"),
+                size: size_of::<Params>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            // The waves' step, every coast wave step a frame may run, and
+            // the choppy pass's.
+            steps: d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("2070 ocean steps"),
+                size: (WARM_STEPS as u64 + 2) * STEP_STRIDE,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            state: [target("2070 coast waves"), target("2070 coast waves")],
+            foam: [target("2070 coast foam"), target("2070 coast foam")],
+            dynamic_vertex: target("2070 coast waves vertex"),
+            dynamic_pixel: target("2070 coast waves pixel"),
+            groups: None,
+            drawn: None,
+            scratch: Vec::new(),
+            sim: Sim::default(),
+        }
+    }
 }
 
 impl Surface {
@@ -798,20 +875,6 @@ impl Surface {
             })
         };
         Surface {
-            params: d.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("2070 ocean"),
-                size: size_of::<Params>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
-            // The waves' step, every coast wave step a frame may run, and
-            // the choppy pass's.
-            steps: d.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("2070 ocean steps"),
-                size: (WARM_STEPS as u64 + 2) * STEP_STRIDE,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
             wrap: sampler("2070 ocean wrap", wgpu::AddressMode::Repeat),
             clamp: sampler("2070 ocean clamp", wgpu::AddressMode::ClampToEdge),
             great: shipped.great.upload(gpu, "2070 great waves"),
@@ -821,23 +884,13 @@ impl Surface {
             coast_noise: shipped.coast_noise.upload(gpu, "2070 coast noise"),
             displacement: target("2070 wave displacement", WAVE_TEXELS),
             normal: target("2070 wave normal", WAVE_TEXELS),
-            state: [
-                target("2070 coast waves", DYNAMIC_TEXELS),
-                target("2070 coast waves", DYNAMIC_TEXELS),
-            ],
-            foam: target("2070 coast foam", DYNAMIC_TEXELS),
-            dynamic_vertex: target("2070 coast waves vertex", DYNAMIC_TEXELS),
-            dynamic_pixel: target("2070 coast waves pixel", DYNAMIC_TEXELS),
             info: (
                 upload_info(gpu, 1, 1, &[[half(0.), half(1.), 0, half(1.)]]),
                 None,
                 [0.; 4],
             ),
-            groups: None,
-            drawn: None,
-            scratch: Vec::new(),
+            views: Vec::new(),
             pipelines,
-            sim: Sim::default(),
             lake_ripples: shipped.lake_ripples.upload(gpu, "2070 lake ripples"),
             // One look past the settings, so the buffer binds without them.
             lake_looks: d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -864,6 +917,7 @@ impl Surface {
         encoder: &mut wgpu::CommandEncoder,
         sea: &Sea,
         around: Around<'_>,
+        view: usize,
     ) {
         let Around {
             coast,
@@ -911,14 +965,19 @@ impl Surface {
         }
         // The coast map by address: `info` holds it, so it names no other.
         let info_key = self.info.1.as_ref().map_or(0, |c| Arc::as_ptr(c) as usize);
-        if self.groups.as_ref().is_none_or(|g| g.info != info_key) {
-            self.groups = Some(Groups::new(gpu, self, info_key));
+        // The view's own part, out of the list while it is worked on.
+        if self.views.len() <= view {
+            self.views.resize_with(view + 1, || None);
+        }
+        let mut v = (self.views[view].take()).unwrap_or_else(|| ViewSea::new(&gpu.device));
+        if v.groups.as_ref().is_none_or(|g| g.info != info_key) {
+            v.groups = Some(Groups::new(gpu, self, &v, info_key));
         }
         let corner = focus.map(|v| (v / DYNAMIC_TEXEL).floor() as i32 - DYNAMIC_TEXELS as i32 / 2);
         // The steps this frame runs: `count` clocks `interval` apart from
         // `first`, and whether the first starts from still water.
         let interval = 1. / STEP_RATE;
-        let (first, count, fresh) = match self.sim.stepped {
+        let (first, count, fresh) = match v.sim.stepped {
             Some((at, t, key)) if held && at == corner && t == time && key == info_key => {
                 (time, 0, false)
             }
@@ -941,16 +1000,24 @@ impl Surface {
         // reading the last state where the square has moved since), then
         // the choppy pass's, each at its stride in the reused scratch.
         let steps = count + 2;
-        self.scratch.clear();
-        self.scratch.resize(steps * STEP_STRIDE as usize, 0);
+        v.scratch.clear();
+        v.scratch.resize(steps * STEP_STRIDE as usize, 0);
         let mut put = |i: usize, step: Step| {
             let at = i * STEP_STRIDE as usize;
-            self.scratch[at..at + size_of::<Step>()].copy_from_slice(bytemuck::bytes_of(&step));
+            v.scratch[at..at + size_of::<Step>()].copy_from_slice(bytemuck::bytes_of(&step));
         };
         put(0, sea.step(time));
-        let scroll = match self.sim.stepped {
+        let scroll = match v.sim.stepped {
             Some((at, ..)) if !fresh => [corner[0] - at[0], corner[1] - at[1]],
             _ => [0; 2],
+        };
+        // Where the square stands after this frame's steps, the clock it
+        // stepped to and how far it moved in the last of them. Only the
+        // first step of a frame moves it.
+        let after = match count {
+            0 => v.sim.stepped.map(|(at, t, _)| (at, t, v.sim.scroll)),
+            1 => Some((corner, if held { time } else { clock(0) }, scroll)),
+            _ => Some((corner, if held { time } else { clock(count - 1) }, [0; 2])),
         };
         for i in 0..count {
             let reset = if fresh && i == 0 { 1. } else { 0. };
@@ -965,19 +1032,34 @@ impl Surface {
                 },
             );
         }
+        // The choppy pass shows the state at `time`: the last step's, eased
+        // in from the one before over a step's length. That trails the
+        // clock by a step (33 ms); a held time shows the last step alone,
+        // so a held frame is the same every time.
+        let ease = match after {
+            Some((_, t, _)) if !held => ((time - t) * STEP_RATE).clamp(0., 1.),
+            _ => 1.,
+        };
+        let (at, moved) = after.map_or((corner, [0; 2]), |(at, _, moved)| (at, moved));
         put(
             steps - 1,
             Step {
-                dynamic: square(time),
+                dynamic: [
+                    at[0] as f32 * DYNAMIC_TEXEL,
+                    at[1] as f32 * DYNAMIC_TEXEL,
+                    DYNAMIC_TEXELS as f32 * DYNAMIC_TEXEL,
+                    time,
+                ],
+                scroll: [moved[0] as f32, moved[1] as f32, 0., ease],
                 info: self.info.2,
                 ..Step::default()
             },
         );
-        gpu.queue.write_buffer(&self.steps, 0, &self.scratch);
+        gpu.queue.write_buffer(&v.steps, 0, &v.scratch);
         let offset = |i: usize| (i as u64 * STEP_STRIDE) as u32;
 
         let p = &self.pipelines;
-        let groups = self.groups.as_ref().expect("built above");
+        let groups = v.groups.as_ref().expect("built above");
         let wave_groups = WAVE_TEXELS.div_ceil(8);
         let dynamic_groups = DYNAMIC_TEXELS.div_ceil(8);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -991,25 +1073,28 @@ impl Surface {
         pass.set_bind_group(2, &groups.wave_normal, &[offset(0)]);
         pass.dispatch_workgroups(wave_groups, wave_groups, 1);
         if count > 0 {
-            let mut current = self.sim.current;
+            let mut current = v.sim.current;
             pass.set_pipeline(&p.dynamic_step.1);
             for i in 0..count {
                 pass.set_bind_group(2, &groups.dynamic_step[current], &[offset(i + 1)]);
                 pass.dispatch_workgroups(dynamic_groups, dynamic_groups, 1);
                 current = 1 - current;
             }
-            pass.set_pipeline(&p.choppy.1);
-            pass.set_bind_group(2, &groups.choppy[current], &[offset(steps - 1)]);
-            pass.dispatch_workgroups(dynamic_groups, dynamic_groups, 1);
-            drop(pass);
-            self.sim.current = current;
-            let last = if held { time } else { clock(count - 1) };
-            self.sim.stepped = Some((corner, last, info_key));
-        } else {
-            drop(pass);
+            v.sim.current = current;
+            let (at, last, moved) = after.expect("stepped");
+            v.sim.stepped = Some((at, last, info_key));
+            v.sim.scroll = moved;
         }
+        // Every frame while the clock runs, so the coast waves ease between
+        // steps; held, only when it stepped.
+        if v.sim.stepped.is_some() && (count > 0 || !held) {
+            pass.set_pipeline(&p.choppy.1);
+            pass.set_bind_group(2, &groups.choppy[v.sim.current], &[offset(steps - 1)]);
+            pass.dispatch_workgroups(dynamic_groups, dynamic_groups, 1);
+        }
+        drop(pass);
 
-        let stepped = self.sim.stepped.map(|(at, ..)| at);
+        let stepped = v.sim.stepped.map(|(at, ..)| at);
         // TODO: the engine moves cWaterRipplesOffset and
         // cWaterCausticsOffset by the clock at speeds set at run time (the
         // profiles' Current block may feed them); these drift a few
@@ -1047,7 +1132,8 @@ impl Surface {
             atmosphere: sea.atmosphere,
         };
         gpu.queue
-            .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
+            .write_buffer(&v.params, 0, bytemuck::bytes_of(&params));
+        self.views[view] = Some(v);
     }
 
     fn draw(
@@ -1055,16 +1141,22 @@ impl Surface {
         device: &wgpu::Device,
         pass: &mut wgpu::RenderPass<'_>,
         scene: &wgpu::TextureView,
+        view: usize,
     ) {
+        // Only a view that prepared draws: its square and parameters.
+        let Some(mut v) = self.views.get_mut(view).and_then(Option::take) else {
+            return;
+        };
         let info = self.info.1.as_ref().map_or(0, |c| Arc::as_ptr(c) as usize);
-        if (self.drawn.as_ref()).is_none_or(|(i, view, _)| *i != info || view != scene) {
-            let group = self.surface_group(device, scene);
-            self.drawn = Some((info, scene.clone(), group));
+        if (v.drawn.as_ref()).is_none_or(|(i, at, _)| *i != info || at != scene) {
+            let group = self.surface_group(device, &v, scene);
+            v.drawn = Some((info, scene.clone(), group));
         }
-        let (_, _, group) = self.drawn.as_ref().expect("built above");
+        let (_, _, group) = v.drawn.as_ref().expect("built above");
         pass.set_pipeline(&self.pipelines.surface);
         pass.set_bind_group(1, group, &[]);
         pass.draw(0..strip_vertices(), 0..1);
+        self.views[view] = Some(v);
         if let Some((_, vertices, count)) = &self.lakes {
             pass.set_pipeline(&self.pipelines.lake);
             pass.set_vertex_buffer(0, vertices.slice(..));
@@ -1073,18 +1165,23 @@ impl Surface {
     }
 
     /// The surface's bind group over `scene`, the view's colour so far.
-    fn surface_group(&self, device: &wgpu::Device, scene: &wgpu::TextureView) -> wgpu::BindGroup {
+    fn surface_group(
+        &self,
+        device: &wgpu::Device,
+        v: &ViewSea,
+        scene: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
         use wgpu::BindingResource::{Sampler, TextureView as View};
         let entries = [
-            (0, self.params.as_entire_binding()),
+            (0, v.params.as_entire_binding()),
             (1, View(&self.displacement)),
             (2, View(&self.normal)),
             (3, View(scene)),
             (4, View(&self.info.0)),
             (5, View(&self.ripples)),
             (6, View(&self.caustics)),
-            (7, View(&self.dynamic_vertex)),
-            (8, View(&self.dynamic_pixel)),
+            (7, View(&v.dynamic_vertex)),
+            (8, View(&v.dynamic_pixel)),
             (9, Sampler(&self.wrap)),
             (10, Sampler(&self.clamp)),
             (11, View(&self.lake_ripples)),
@@ -1114,14 +1211,14 @@ struct Groups {
 }
 
 impl Groups {
-    fn new(gpu: &Gpu, s: &Surface, info: usize) -> Groups {
+    fn new(gpu: &Gpu, s: &Surface, v: &ViewSea, info: usize) -> Groups {
         use wgpu::BindingResource::{Sampler, TextureView as View};
         let p = &s.pipelines;
         let group = |layout: &wgpu::BindGroupLayout, rest: &[(u32, wgpu::BindingResource<'_>)]| {
             let step = wgpu::BindGroupEntry {
                 binding: 0,
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &s.steps,
+                    buffer: &v.steps,
                     offset: 0,
                     size: wgpu::BufferSize::new(size_of::<Step>() as u64),
                 }),
@@ -1145,9 +1242,9 @@ impl Groups {
                 &[
                     (3, Sampler(&s.wrap)),
                     (5, View(&s.displacement)),
-                    (7, View(&s.state[from])),
-                    (8, View(&s.state[1 - from])),
-                    (9, View(&s.foam)),
+                    (7, View(&v.state[from])),
+                    (8, View(&v.state[1 - from])),
+                    (9, View(&v.foam[1 - from])),
                     (10, View(map)),
                     (11, View(&s.coast_noise)),
                     (15, Sampler(&s.clamp)),
@@ -1158,12 +1255,14 @@ impl Groups {
             group(
                 &p.choppy.0,
                 &[
-                    (7, View(&s.state[state])),
+                    (7, View(&v.state[state])),
                     (10, View(map)),
-                    (12, View(&s.foam)),
-                    (13, View(&s.dynamic_vertex)),
-                    (14, View(&s.dynamic_pixel)),
+                    (12, View(&v.foam[state])),
+                    (13, View(&v.dynamic_vertex)),
+                    (14, View(&v.dynamic_pixel)),
                     (15, Sampler(&s.clamp)),
+                    (16, View(&v.state[1 - state])),
+                    (17, View(&v.foam[1 - state])),
                 ],
             )
         };

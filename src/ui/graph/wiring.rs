@@ -493,8 +493,9 @@ pub(super) const SHIPPED: [(u32, u32); 11] = [
 ];
 
 /// Whether a value of kind `from` can be copied into one of kind `to`
-/// with a plain copy or an if / else: the same family (yes/no, number, enum, text, each
-/// vector kind), or a conversion the shipped files make themselves. An
+/// with a plain copy or an if / else: the same family (yes/no, number,
+/// enum, text, each vector kind), or a conversion the shipped files make
+/// themselves. An
 /// enum's value is an entry id, never a number to scale or show: no
 /// shipped copy takes one out of its family. A kind the editor has no name
 /// for (0x0d, 0x0e, 0x10 in the files) is unknown and not refused, and

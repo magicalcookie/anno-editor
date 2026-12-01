@@ -1,5 +1,5 @@
-// Test in game: the dialog that previews which slots of the game's test
-// maps change, and installs the mod. The game's `Maps::plan` builds the maps.
+// Test in game dialog. It previews which test-map slots change and
+// installs the mod. The game's `Maps::plan` builds the maps.
 use crate::editor::Editor;
 use crate::island::fertility;
 use crate::project::Project;
@@ -172,11 +172,10 @@ impl Editor {
         }
     }
 
-    /// File → Make test map: the game's test maps for the project's saved
-    /// islands, written into the project folder and nowhere else. Test in
-    /// game does the same and installs; this is the step a game without
-    /// packaging (2070) has, whose maps the game lists only once delivery
-    /// registers them.
+    /// File → Make test map. Writes test maps for the project's saved
+    /// islands into the project folder, and nowhere else. Test in game
+    /// does this plus install. A game with no packaging (2070) stops
+    /// here. Its maps list in game only after delivery registers them.
     pub fn make_test_map(&mut self) {
         let Some(install) = self.install.clone() else {
             return self.message("No install is open", true);

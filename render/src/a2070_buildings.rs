@@ -579,11 +579,12 @@ mod tests {
         assert_eq!(draw(0, Some(0.1)), plain);
     }
 
-    // Needs a Vulkan device: the building family registers, and draws. Read
-    // back from rows of three meshes: an undyed one keeps its own colour whatever its row's owner;
-    // a dyed one blends toward the colour's grey times the
-    // owner's where its mask's green is a half; one whose normal map's blue
-    // is full glows at eight times its albedo, far past the unlit grey.
+    // Needs a Vulkan device: the building family registers and draws.
+    // Read back from rows of three meshes. An undyed one keeps its own
+    // colour whatever its row's owner. A dyed one blends toward the
+    // colour's grey times the owner's where its mask's green is a half.
+    // One whose normal map's blue is full glows at eight times its
+    // albedo, far past the unlit grey.
     #[test]
     fn a_building_family_draws_dye_and_glow() {
         let families = families();

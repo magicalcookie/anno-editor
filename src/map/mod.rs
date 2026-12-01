@@ -1,7 +1,6 @@
-// Owns the open map layout in the Map workspace: the document with its
-// selection, undo ring and the slot edits the tools make, opening shipped
-// and project layouts, and saving one into the project. The canvas and its
-// tools are in `view`; the side panes and the dialogs in `panels`.
+// The open map layout in the Map workspace. This file holds the document,
+// its selection and undo, and slot edits. `view` draws the canvas. `panels`
+// holds side panes and dialogs.
 
 pub mod panels;
 pub mod view;
@@ -19,15 +18,14 @@ use gpui_editor_kit::gpui::{prelude::*, *};
 use gpui_editor_kit::history::History;
 use std::sync::Arc;
 
-/// Whole-map snapshots undo keeps. A map is 16 bytes a slot plus
-/// its strings, and the variants' source bytes are shared, so 256 cost
-/// next to nothing.
+/// Whole-map snapshots in the undo ring. A slot costs 16 bytes plus strings.
+/// Variant source bytes stay shared. 256 snapshots then cost little.
 const UNDO: usize = 256;
 
-/// Pixels around a marker's point a press takes it within.
+/// Press reach around a marker point, in pixels.
 const MARKER_REACH: f32 = 8.;
 
-/// The Map workspace's tools; keys as the island editor's.
+/// Tools in the Map workspace. Keys match the island editor's tools.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
     /// V: select, drag to move.
@@ -39,8 +37,8 @@ pub enum Tool {
     Starts,
 }
 
-/// A set of slot indices of one variant: one bit each, up to
-/// `Map::MAX_SLOTS`.
+/// A set of slot indices in one variant. One bit marks one slot. The cap
+/// is `Map::MAX_SLOTS`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection(Vec<u64>);
 
@@ -82,11 +80,11 @@ impl Selection {
     }
 }
 
-/// What a press on the canvas is dragging.
+/// What a canvas press drags.
 #[derive(Clone, Debug)]
 pub enum Drag {
-    /// Selected slots, from where they were when the press began, by slot
-    /// index; and the press point in metres.
+    /// Selected slots. It stores each start point by slot index, plus the
+    /// press point in metres.
     Slots {
         from: [f32; 2],
         start: Vec<(usize, [i32; 2])>,
@@ -99,12 +97,12 @@ pub enum Drag {
         at: [i32; 2],
         moved: bool,
     },
-    /// The view, by the right or middle button: the press point in pixels.
+    /// A view pan from the right or middle button. The press point uses pixels.
     Pan { from: [f32; 2], centre: [f32; 2] },
 }
 
-/// Where the canvas looks: the map point at its centre, and pixels per
-/// metre. Fitted to the map on the first draw.
+/// Canvas camera. It holds the centre map point and pixels per metre. The
+/// first draw fits it to the map.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
     pub centre: [f32; 2],
@@ -112,7 +110,7 @@ pub struct Camera {
     pub fitted: bool,
 }
 
-/// How a shipped map saves, asked once.
+/// How a shipped map saves. The editor asks once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveAs {
     /// A project copy under its own name, registered as a layout.
@@ -121,19 +119,19 @@ pub enum SaveAs {
     Override,
 }
 
-/// An island's top view, turned 0 to 3 quarter turns, made off the UI
-/// thread once per island the map names.
+/// Top views for one island, at 0 to 3 quarter turns. Code builds them off
+/// the UI thread, once per named island.
 #[derive(Clone, Default)]
 pub struct Top {
     pub turns: [Option<Arc<RenderImage>>; 4],
     pub asked: bool,
 }
 
-/// The open map layout and what the Map workspace does to it.
+/// The open map layout, plus Map workspace state for it.
 pub struct MapEditor {
     pub map: Map,
-    /// Where it was read from: a shipped map or a project layout. None for
-    /// one New map made that has not been saved.
+    /// Path the map came from. It may name a shipped map or a project layout.
+    /// A new unsaved map has `None`.
     pub path: Option<String>,
     /// Read from the install, not a project layout: saving asks how.
     pub shipped: bool,
@@ -147,10 +145,10 @@ pub struct MapEditor {
     /// What Add places.
     pub add_role: Role,
     pub add_class: u8,
-    /// Moves, turns, roles and deletes also apply to the slots that came
-    /// from the same element in the other variants. Off by default:
-    /// shipped `_easy/_medium/_hard` files are separate layouts whose
-    /// element indices only sometimes line up.
+    /// When set, moves, turns, roles, and deletes also hit matching slots in
+    /// other variants. A match means the same source element. It starts off.
+    /// Shipped `_easy/_medium/_hard` files are separate layouts. Their element
+    /// indices line up only at times.
     pub all_variants: bool,
     /// Undo and the saved state: undoing back to the save is clean.
     history: History<Map>,
@@ -158,9 +156,8 @@ pub struct MapEditor {
     /// The canvas as last painted, window pixels: `x y w h`.
     pub rect: [f32; 4],
     pub drag: Option<Drag>,
-    /// The checks' result for the map as it stands; each problem's
-    /// `names` says whether its items are slots, variants or the setups
-    /// the map lacks.
+    /// Check results for the map in its current state. Each problem's `names`
+    /// field says if its items are slots, variants, or missing setups.
     pub problems: Vec<Problem>,
     /// Per variant, the shipped map assets it may play as
     /// (`Maps::plays_as`), listed once assets.xml is in. Region and setups
@@ -169,8 +166,8 @@ pub struct MapEditor {
     /// Per `Map::islands` entry: what the checks and the canvas know of
     /// the island, once looked up, and its top view.
     pub facts: Vec<Option<IslandFacts>>,
-    /// `facts` were looked up with the island list loaded: before it is,
-    /// shipped islands have no side yet.
+    /// True when `facts` came from a loaded island list. Before that load,
+    /// shipped islands have no side length yet.
     pub facts_listed: bool,
     pub tops: Vec<Top>,
     pub message: Option<(String, bool)>,
@@ -179,8 +176,8 @@ pub struct MapEditor {
 }
 
 impl MapEditor {
-    /// `map` as read from `path`, or with no path a new layout: that one
-    /// counts as unsaved until a save, whatever undo does.
+    /// Builds state for `map` from `path`. With no path it is a new layout.
+    /// A new layout counts as unsaved until a save lands. Undo cannot clear that.
     pub fn new(map: Map, path: Option<String>, shipped: bool) -> Self {
         let n = map.islands.len();
         let saved = path.is_some();
@@ -266,7 +263,7 @@ impl MapEditor {
         done
     }
 
-    /// After undo or redo replaced the map: indices may have moved.
+    /// Fixes indices after undo or redo swaps the map. Slots may have moved.
     fn after_swap(&mut self) {
         self.variant = self.variant.min(self.map.variants.len().saturating_sub(1));
         let n = self.slots().len();
@@ -279,16 +276,16 @@ impl MapEditor {
         self.grow_islands();
     }
 
-    /// Keeps the per-island tables as long as `Map::islands`.
+    /// Grows per-island tables to match `Map::islands`.
     fn grow_islands(&mut self) {
         let n = self.map.islands.len();
         self.facts.resize(n, None);
         self.tops.resize(n, Top::default());
     }
 
-    /// Metres a side of the slot's footprint: a fixed island's own side
-    /// once known, else its class's slot. Classes past the game's largest
-    /// (a template's XL in 1800) take the largest.
+    /// Side length in metres for a slot footprint. A fixed island uses its own
+    /// side when known. Other slots use the class size. A class past the game's
+    /// largest takes that largest size. 1800 templates use XL that way.
     pub fn side(&self, slot: &Slot, rules: &MapRules) -> u32 {
         let classes = rules.size_classes;
         let class = (classes.get(slot.class as usize).or(classes.last())).map_or(256, |c| c.slot);
@@ -308,9 +305,9 @@ impl MapEditor {
         [slot.at[0], slot.at[1], slot.at[0] + s, slot.at[1] + s]
     }
 
-    /// The topmost slot under map point `at`: the last drawn.
+    /// Finds the top slot at map point `at`. Draw order gives the top slot.
     pub fn hit(&self, at: [f32; 2], rules: &MapRules) -> Option<usize> {
-        // Markers first: points drawn over the slots around them.
+        // Test markers first. The canvas draws them over nearby slots.
         let reach = MARKER_REACH / self.camera.scale.max(0.01);
         let marker = (0..self.slots().len()).rev().find(|&i| {
             let s = &self.slots()[i];
@@ -335,8 +332,8 @@ impl MapEditor {
         })
     }
 
-    /// A press on slot `hit` (or on sea): selects it alone, or with `add`
-    /// toggles it in the selection.
+    /// Handles a press on slot `hit`, or on sea when `hit` is `None`. A plain
+    /// press selects one slot. `add` toggles it in the current set.
     pub fn select(&mut self, hit: Option<usize>, add: bool) {
         self.start = None;
         match hit {
@@ -366,8 +363,7 @@ impl MapEditor {
         });
     }
 
-    /// The drag at map point `to`: the selection follows, each slot's
-    /// corner snapped to `grid`.
+    /// Moves the active drag to map point `to`. Slot corners snap to `grid`.
     pub fn drag_to(&mut self, to: [f32; 2], grid: u32) {
         match self.drag.clone() {
             Some(Drag::Slots { from, start, moved }) => {
@@ -398,8 +394,7 @@ impl MapEditor {
                 if self.starts().get(n).is_none_or(|s| *s == to) {
                     return;
                 }
-                // One undo step a drag, and none for a press that never
-                // moved.
+                // One drag forms one undo step. A still press forms none.
                 if !moved {
                     self.snapshot();
                     self.drag = Some(Drag::Start {
@@ -415,9 +410,9 @@ impl MapEditor {
         }
     }
 
-    /// Applies `edit` to slots `which` of the shown variant, and with
-    /// `all_variants` to the slots of the others that came from the same
-    /// element. `edit` gets the slot and its position in `which`.
+    /// Applies `edit` to slots `which` in the shown variant. With
+    /// `all_variants`, it also hits slots from the same element in other
+    /// variants. `edit` receives the slot and its index in `which`.
     fn apply(&mut self, which: &[usize], edit: impl Fn(&mut Slot, usize)) {
         let v = self.variant;
         let sources: Vec<u16> = (which.iter())
@@ -451,8 +446,8 @@ impl MapEditor {
         }
     }
 
-    /// A pool slot of `role` and `class` centred on map point `at`. None
-    /// when the variant is full.
+    /// Adds a pool slot centred on `at`. It uses the current role and class.
+    /// A full variant returns `None`.
     pub fn add_slot(&mut self, at: [f32; 2], rules: &MapRules) -> Option<usize> {
         let classes = rules.size_classes;
         if self.slots().len() >= Map::MAX_SLOTS {
@@ -487,8 +482,8 @@ impl MapEditor {
         i
     }
 
-    /// Island `path` dropped on map point `at`: onto the slot there, else
-    /// as a new fixed slot centred on it. `facts` sizes it and picks the
+    /// Drops island `path` at map point `at`. A slot there takes the island.
+    /// Open sea gets a new fixed slot centred on `at`. `facts` gives size and
     /// class.
     pub fn drop_island(
         &mut self,
@@ -562,8 +557,8 @@ impl MapEditor {
         });
     }
 
-    /// Back to pool: the selected slots stop naming an island and the game
-    /// fills them again. Not in games without pool slots.
+    /// Sends selected slots back to the pool. They stop naming an island. The
+    /// game fills them at build time. Games with no pool slots reject this.
     pub fn back_to_pool(&mut self, rules: &MapRules) {
         if !rules.pool_slots {
             self.message = Some((
@@ -623,9 +618,8 @@ impl MapEditor {
         count
     }
 
-    /// A quarter turn of the selected fixed islands, where the game turns
-    /// them. Clockwise on the canvas; which way `Rotation90` turns in game
-    /// is the in-game check's.
+    /// Turns selected fixed islands by one quarter turn. The canvas turns them
+    /// clockwise.
     pub fn rotate_selected(&mut self, rules: &MapRules) {
         if !rules.fixed_turns {
             self.message = Some(("This game's maps don't turn islands".into(), true));
@@ -659,8 +653,8 @@ impl MapEditor {
         });
     }
 
-    /// One size class smaller (`-1`) or larger, for the selection, or for
-    /// what Add places when nothing is selected.
+    /// Steps the size class by `by`. A step of -1 goes one class smaller. It
+    /// acts on the selection. With no selection, it acts on the class Add places.
     pub fn step_class(&mut self, by: i32, rules: &MapRules) {
         let top = rules.size_classes.len().saturating_sub(1) as i32;
         let step = |c: u8| (c as i32 + by).clamp(0, top) as u8;
@@ -673,8 +667,8 @@ impl MapEditor {
         self.apply(&which, |slot, _| slot.class = step(slot.class));
     }
 
-    /// Class `c` for the selection, or for what Add places when nothing is
-    /// selected.
+    /// Sets class `c` on the selection. With no selection, it sets the class
+    /// Add will place.
     pub fn set_class(&mut self, c: u8) {
         let which: Vec<usize> = self.selected.iter().collect();
         if which.is_empty() {
@@ -688,7 +682,7 @@ impl MapEditor {
     /// Sets the selected slots' corner, metres, on one axis.
     pub fn set_position(&mut self, axis: usize, value: i32) {
         let which: Vec<usize> = self.selected.iter().collect();
-        // The value the field showed, entered again, is no edit.
+        // The same value as the field showed makes no edit.
         let slots = self.slots();
         if which
             .iter()
@@ -722,10 +716,10 @@ impl MapEditor {
         });
     }
 
-    /// Copies the shown variant's slots and starts to every other variant.
-    /// The copies are new elements there: a variant's element indices are
-    /// its own file's, so a copy carries no per-slot data the target had
-    /// (its difficulty ids come from an element of the same kind).
+    /// Copies slots and starts from the shown variant to each other variant.
+    /// Copies count as new elements there. Element indices belong to each
+    /// file. A copy drops target slot data. Its difficulty ids come from an
+    /// element of the same kind.
     pub fn copy_to_other_variants(&mut self) {
         if self.map.variants.len() < 2 {
             return;
@@ -767,8 +761,8 @@ impl MapEditor {
             .filter(move |p| p.items.contains(&item))
     }
 
-    /// Whether a problem names variant `v` or one of its slots: its tab
-    /// says so, so a problem in a variant not shown is found.
+    /// Reports if a problem names variant `v` or one of its slots. Tabs use
+    /// this, so a hidden variant's problem still shows on its tab.
     pub fn variant_has_problems(&self, v: usize) -> bool {
         self.problems.iter().any(|p| match p.names {
             Names::Slots => p.items.iter().any(|&i| item_slot(i).0 == v),
@@ -777,10 +771,10 @@ impl MapEditor {
         })
     }
 
-    /// Shows what problem `n` names: its slots selected, in the shown
-    /// variant where it names any there, else in the first it names; a
-    /// variant shown, with nothing selected; for the whole map, nothing
-    /// selected, so the inspector shows the map.
+    /// Shows the target of problem `n`. Slot problems select their slots.
+    /// It prefers the shown variant when the problem names slots there. It
+    /// else uses the first named variant. Variant and map problems clear the
+    /// selection. The inspector then shows the map.
     pub fn select_problem(&mut self, n: usize) {
         let Some(p) = self.problems.get(n) else {
             return;
@@ -868,8 +862,8 @@ impl MapEditor {
             self.facts.get(i).copied().flatten()
         };
         self.problems = maps.validate(&self.map, refs, &facts);
-        // Level 5 first: it blocks; the rest (a setup without a variant)
-        // only warns.
+        // Put level 5 first. It blocks a save. The rest only warn. A setup
+        // with no variant sits in that second group.
         self.problems.sort_by_key(|p| p.level != Level::Broken);
     }
 
@@ -886,8 +880,8 @@ impl MapEditor {
         }
     }
 
-    /// `path` opens this map: the path it was read from (as `.a7t`), or
-    /// for a shipped map one of its variants' files.
+    /// Reports if `path` names this open map. It checks the read path in
+    /// `.a7t` form. A shipped map also matches any of its variant files.
     pub fn is_at(&self, path: &str) -> bool {
         let path = canonical_map_path(path);
         self.path.as_deref() == Some(path.as_str())
@@ -912,8 +906,8 @@ pub fn snap(v: f32, grid: u32) -> i32 {
     ((v / g).round() * g) as i32
 }
 
-/// What `path` is to the checks and the canvas: its side from the island
-/// list, its roles from the project's listing or the list's kind.
+/// Looks up facts for island `path`. Checks and the canvas use them. Side
+/// comes from the island list. Roles come from the project list or list kind.
 pub fn island_facts(editor: &Editor, path: &str) -> Option<IslandFacts> {
     let rules = editor.module.islands()?.rules();
     let listed = (editor.island_list.as_deref())
@@ -959,14 +953,14 @@ impl Editor {
         self.module.islands()?.maps()
     }
 
-    /// Opens a shipped or project map in the Map workspace, asking first
-    /// when the open map has edits (`Editor::leave`).
+    /// Opens a shipped or project map. Unsaved edits ask first, through
+    /// `Editor::leave`.
     pub fn open_map(&mut self, path: &str, cx: &mut Context<Self>) {
         self.leave(crate::editor::Leave::Map(path.to_owned()), cx);
     }
 
-    /// Reads the map at `path` and makes it the open one. One that doesn't
-    /// read leaves the open map as it was.
+    /// Reads the map at `path` and opens it. A failed read keeps the current
+    /// map open and unchanged.
     pub(crate) fn read_map(&mut self, path: &str, cx: &mut Context<Self>) {
         let (Some(maps), Some(install)) = (self.maps(), self.install.clone()) else {
             return self.message("This game's maps don't open in the editor", true);
@@ -974,8 +968,8 @@ impl Editor {
         let path = canonical_map_path(path);
         let ours = (self.project.layouts.iter())
             .find(|l| l.path == path || l.variants.iter().any(|v| v.path == path));
-        // A layout's files name it by their stem; the project keeps the
-        // name it was given.
+        // Layout files name a map by file stem. The project entry keeps the
+        // name the user gave it. That name wins.
         let read = match ours {
             Some(entry) => read_layout(maps, &install, entry).map(|mut map| {
                 map.name = entry.name.clone();
@@ -1007,8 +1001,8 @@ impl Editor {
         self.load_tops(cx);
     }
 
-    /// Facts for islands added since the last look, the checks again, and
-    /// any new top views. Called after every edit.
+    /// Refreshes state after an edit. It loads facts for new islands, runs
+    /// checks again, and starts new top views.
     pub(crate) fn map_edited(&mut self, cx: &mut Context<Self>) {
         let missing: Vec<(usize, String)> = (self.map.iter())
             .flat_map(|m| {
@@ -1033,9 +1027,9 @@ impl Editor {
         }
     }
 
-    /// The island list the facts read sides from: loaded with the first
-    /// map view, and the facts looked up again once it arrives. It is the
-    /// Islands pane's list, which loads the same way when that pane draws.
+    /// Loads the island list that facts read sides from. The first map view
+    /// starts the load. Facts refresh when it lands. The Islands pane shares
+    /// this list and loads it the same way.
     pub(crate) fn map_facts_need_list(&mut self, cx: &mut Context<Self>) {
         if self.island_list.is_none() {
             let (Some(install), Some(assets)) = (self.install.clone(), self.assets.clone()) else {
@@ -1094,9 +1088,9 @@ impl Editor {
         }
     }
 
-    /// The project's layouts that can't leave the editor, each as "name:
-    /// problems": the open map as it stands, the others as saved. Level 5
-    /// blocks Install and Test in game, as an island's does.
+    /// Lists project layouts that cannot leave the editor. Each entry reads
+    /// as "name: problems". The open map uses live state. Other layouts use
+    /// saved state. Level 5 blocks Install and Test in game.
     pub(crate) fn broken_maps(&self) -> Vec<String> {
         let (Some(maps), Some(install)) = (self.maps(), self.install.as_deref()) else {
             return Vec::new();
@@ -1188,9 +1182,9 @@ impl Editor {
         }
     }
 
-    /// Stages the open map into the project, as Ctrl S does for every open
-    /// document. Ok(false) when there was nothing to stage or the user must
-    /// first choose how a shipped map saves (`Dialog::SaveShipped` open).
+    /// Stages the open map into the project. Ctrl S uses this path for each
+    /// open document. It returns `Ok(false)` when no map needs a stage. It
+    /// also returns false while `Dialog::SaveShipped` waits for a choice.
     pub(crate) fn stage_map(&mut self) -> Result<bool> {
         let Some(m) = &self.map else {
             return Ok(false);
@@ -1212,8 +1206,8 @@ impl Editor {
             Some(SaveAs::Override) => override_files(maps, &install, &m.map)?,
             _ => maps.write(&install, &m.map, &m.file_name())?,
         };
-        // An override registers nothing: the shipped assets already name
-        // the paths it replaces.
+        // An override adds no registration. Shipped assets name the paths it
+        // replaces.
         let path = if m.save_as == Some(SaveAs::Override) {
             let base = m
                 .map
@@ -1226,8 +1220,8 @@ impl Editor {
             }
             format!("{base}.a7t")
         } else {
-            // The last guard against replacing another layout: New and Save
-            // as new layout check the same as the name is typed.
+            // This check is the last guard against a layout overwrite. New
+            // and Save as new layout run it as the user types a name.
             let paths = map_files(&files);
             let own = m.path.as_deref().filter(|_| !m.shipped);
             if let Some(why) = layout_clash(&self.project.layouts, &m.map.name, &paths, own) {
@@ -1284,8 +1278,8 @@ impl Editor {
                     map
                 }),
         };
-        // Its files as the game writes them, against every layout's: two
-        // names can make one stem ("Astra Straits", "Astra-Straits").
+        // Check game-written files against each layout's files. Two names can
+        // share one stem, such as "Astra Straits" and "Astra-Straits".
         let made = made.and_then(|map| {
             let files = maps.write(&install, &map, &crate::island::file_name(&name))?;
             match layout_clash(&self.project.layouts, &name, &map_files(&files), None) {
@@ -1308,9 +1302,8 @@ impl Editor {
     }
 }
 
-/// A project layout as saved: what its files hold, and the shipped assets
-/// each variant plays as, which only the project's entry records (1800's
-/// files don't name them).
+/// Reads a saved project layout. Files give the map data. The project entry
+/// gives each variant's Plays as target. 1800 files do not name those targets.
 pub(crate) fn read_layout(maps: &dyn Maps, install: &Install, entry: &LayoutEntry) -> Result<Map> {
     let mut map = maps.read(install, &entry.path)?;
     for (v, saved) in map.variants.iter_mut().zip(&entry.variants) {
@@ -1330,11 +1323,10 @@ pub(crate) fn map_files(files: &[(String, Vec<u8>)]) -> Vec<String> {
         .collect()
 }
 
-/// Why a layout named `name`, whose map files are `paths`, can't be saved
-/// into the project: another layout has the name, or one of its files is
-/// at one of the paths and would be replaced. `own` is the open layout's
-/// path, which it may replace. The paths are the game's own (`Maps::write`),
-/// so two names that make one stem are caught.
+/// Reports why layout `name` with map files `paths` cannot save. Another
+/// layout may hold the name. A file clash may overwrite another layout. `own`
+/// names the open layout's path. That layout may replace itself. Paths come
+/// from `Maps::write`, so two names with one stem clash here.
 pub(crate) fn layout_clash(
     layouts: &[LayoutEntry],
     name: &str,
@@ -1368,9 +1360,9 @@ fn canonical_map_path(path: &str) -> String {
     path.to_owned()
 }
 
-/// The layout's project entry from the files `write` made: each variant's
-/// map file (`.a7t`, or the `.www`) in variant order. Keeps the GUIDs and
-/// test-map choice of the entry it replaces.
+/// Builds a project entry from files that `write` made. It lists each
+/// variant's map file in order. Files use `.a7t`, or `.www` where that game
+/// does. GUIDs and the test-map choice carry over from the old entry.
 pub(crate) fn layout_entry<'a>(
     map: &Map,
     files: &[(String, Vec<u8>)],
@@ -1389,8 +1381,8 @@ pub(crate) fn layout_entry<'a>(
             source_guids: v.replaces.clone(),
         })
         .collect();
-    // By path only: a layout of the same name elsewhere is another one
-    // (`layout_clash` keeps names apart before it gets here).
+    // Match by path only. A layout with the same name at a new path is a
+    // distinct layout. `layout_clash` keeps names apart before this point.
     let old = existing.into_iter().find(|l| l.path == first);
     Some(LayoutEntry {
         name: map.name.clone(),
@@ -1402,9 +1394,9 @@ pub(crate) fn layout_entry<'a>(
     })
 }
 
-/// Override in place: the `.a7tinfo` a project layout would get, at the
-/// shipped path each variant was read from, so the mod layer replaces it.
-/// The `.a7t` and `.a7te` stay the shipped ones.
+/// Builds override files in place. Each variant writes its `.a7tinfo` at the
+/// shipped path it came from. The mod layer then replaces that file. The
+/// `.a7t` and `.a7te` files stay as shipped.
 fn override_files(maps: &dyn Maps, install: &Install, map: &Map) -> Result<Vec<(String, Vec<u8>)>> {
     anyhow::ensure!(
         maps.rules().registers != Registers::None,

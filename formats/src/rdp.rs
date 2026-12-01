@@ -1,8 +1,8 @@
-// Baked particle effects (`.rdp`): a simulation already run and stored
-// tick by tick, not emitter rules. Short-closed XML holds the header and the
-// materials; binary CDATA holds each particle's lifetime and every tick it
-// lives. Parsed into flat per-channel arrays and written back from them,
-// byte for byte for every shipped file. docs/particle-format.md has the
+// Baked particle effects (`.rdp`): a run simulation stored tick by
+// tick, not emitter rules. Short-closed XML holds the header and
+// materials. Binary CDATA holds each particle's lifetime and ticks. The
+// parser flattens them into per-channel arrays and writes them back byte
+// for byte for every shipped file. docs/particle-format.md covers the
 // format, the evidence and how the game draws it.
 // Engine addresses here are Anno117.exe build 26043928 (Steam).
 
@@ -994,13 +994,13 @@ impl Rdp {
     }
 
     /// The live particles at `time` seconds of effect time (real seconds
-    /// divided by the cfg's `TimeScale`), the way the game's vertex shader
-    /// samples its textures: blended between the two nearest frames, each
-    /// particle shifted back by up to one frame so the ones born on one
-    /// frame spread over it. A looped effect wraps; a one-shot one is empty
-    /// before 0 and from its [`Rdp::duration`] on, when the game removes it.
-    /// Rotations come out up to sign, which rotates the same. Does not
-    /// allocate once `out` has held the effect's particles.
+    /// divided by the cfg's `TimeScale`). It samples as the game's vertex
+    /// shader does. It blends the two nearest frames. It shifts each
+    /// particle back by up to one frame, so particles born on one frame
+    /// spread over it. A looped effect wraps. A one-shot effect is empty
+    /// before 0 and from its [`Rdp::duration`] on, when the game removes
+    /// it. Rotations come out up to sign, which rotates the same. It does
+    /// not allocate once `out` has held the effect's particles.
     pub fn frame(&self, time: f32, out: &mut Frame) {
         out.clear();
         let duration = self.duration();

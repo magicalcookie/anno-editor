@@ -1,8 +1,8 @@
-// Ground material sets: reading and writing the set xml, listing the sets the
-// game ships, and adding, replacing or removing an island's materials. A
-// shipped set is shared by every island that names it, so the first change
-// copies it into the mod as the island's own set (`port::material_set_path`),
-// and the island saves that copy with itself.
+// Ground material sets: read and write the set xml, list the shipped sets,
+// and add, replace or remove an island's materials. A shipped set is shared
+// by every island that names it. The first change copies it into the mod as
+// the island's own set (`port::material_set_path`). The island saves that
+// copy with itself.
 use super::IslandEditor;
 use super::port;
 use crate::terrain::Palette;
@@ -28,7 +28,7 @@ pub fn shipped_sets(install: &Install) -> Vec<String> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SetEntry {
     pub id: u8,
-    /// The material xml.
+    /// Path of the material xml.
     pub file: String,
     pub repetition: f32,
     pub sharpness: f32,
@@ -80,8 +80,8 @@ fn material_block(template: &str, e: &SetEntry) -> String {
 }
 
 /// Writes a set holding `entries`, in order, bottom of the stack first. The
-/// header comes from `template` (shader type plus grit, cliff and slush
-/// textures, which the game's terrain shader expects), and the template's first
+/// header comes from `template`: shader type plus grit, cliff and slush
+/// textures, which the game's terrain shader expects. The template's first
 /// material fills in the fields we never set.
 pub fn write_material_set(template: &str, entries: &[SetEntry]) -> Result<String> {
     let (block, start) = block_template(template)?;
@@ -95,8 +95,8 @@ pub fn write_material_set(template: &str, entries: &[SetEntry]) -> Result<String
 
 /// Appends each of `added` to set `xml` at the lowest free id (sets hold ids
 /// 0..32), last in the file so it sits on top. `added`'s ids are ignored. New
-/// entries copy the set's first material for the fields we never set. Returns
-/// the xml and the ids given, in `added` order.
+/// entries copy the set's first material for the fields we never set. Gives
+/// back the xml and the ids given, in `added` order.
 pub fn extend_material_set(xml: &str, added: &[SetEntry]) -> Result<(String, Vec<u8>)> {
     let used: Vec<u8> = set_entries(xml).iter().map(|e| e.id).collect();
     let mut free = (0u8..32).filter(|id| !used.contains(id));
@@ -328,9 +328,9 @@ impl IslandEditor {
         w.get(&id).map_or(0., |v| v / total.max(1e-9))
     }
 
-    /// Takes material `id` out of the island's set and repaints its ground with
-    /// `into`. The set, palette and ground change together, so the undo history
-    /// starts over: undoing past this would bring back ground that names a
+    /// Takes material `id` out of the island's set. Repaints its ground with
+    /// `into`. Set, palette and ground change together, so the undo history
+    /// starts over. Undoing past this would bring back ground that names a
     /// material the set no longer has.
     pub fn remove_material(&mut self, install: &Install, id: u8, into: u8) -> Result<()> {
         let palette = self

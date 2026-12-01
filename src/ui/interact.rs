@@ -1,10 +1,9 @@
-// Owns simulated input on the canvas: in Interact mode, the widget under
-// the pointer is hovered and a held button presses it. Buttons show their
-// states through timeline clips with conventional names (Enter 137 and
-// Leave 145 in the install, Press 65, Release 58, Select, Disabled…), so
-// a state is the matching clip held at its end on that button's template
-// instance (`layout::Sim`). The search walks outward from the innermost
-// template, so a plain image inside a button template still hovers it.
+// Simulated input on the canvas in Interact mode. The widget under the
+// pointer hovers. A held button presses it.
+// Button states are timeline clips with fixed names (Enter 137 and Leave
+// 145 in the install, Press 65, Release 58, Select, Disabled…). A state
+// holds the matching clip at its end on that button's template instance
+// (`layout::Sim`).
 use super::layout::Sim;
 use super::{UiEditor, timeline::ClipRef};
 use anno_formats::phx::Guid;
@@ -47,9 +46,11 @@ fn find(clips: &[ClipRef], file: Option<Guid>, names: &[&str]) -> Option<usize> 
 }
 
 impl UiEditor {
-    /// The state `state` for the widget at `at` (window pixels): its
-    /// innermost template instance that has a matching clip, else the open
-    /// file's own clip.
+    /// State `state` for the widget at `at` (window pixels).
+    /// The search walks out from the innermost template instance with a
+    /// matching clip. A plain image inside a button template therefore
+    /// still hovers the button. If no template matches, the open file's
+    /// own clip applies.
     pub(super) fn sim_at(&self, at: Point<Pixels>, state: State) -> Option<Sim> {
         let names: &[&str] = match state {
             State::Hover => &HOVER,
@@ -57,8 +58,9 @@ impl UiEditor {
         };
         let p = self.canvas.view.to_design(at - self.canvas_bounds.origin);
         let clips = &self.player.clips;
-        // Only what reacts takes the pointer, as in game: decoration over a
-        // button (the minimap's "N", a glow) lets it through to the button.
+        // Only what reacts takes the pointer, as in game.
+        // Decoration over a button (the minimap's "N", a glow) lets the
+        // pointer through to the button.
         self.hits(p)
             .find_map(|(_, node)| {
                 node.owners.iter().find_map(|&(g, inst)| {
@@ -78,10 +80,11 @@ impl UiEditor {
             })
     }
 
-    /// The nodes that draw something at design point `p`, topmost first: an
-    /// image where it is not transparent, a label in its box. Bounding
-    /// boxes are not enough: a turned minimap wedge or a round stroke
-    /// covers far more than it draws, and containers draw nothing.
+    /// Nodes that draw at design point `p`, topmost first.
+    /// An image counts where it is not transparent. A label counts in its
+    /// box. Bounding boxes alone are not enough. A turned minimap wedge or
+    /// a round stroke covers far more than it draws. Containers draw
+    /// nothing.
     pub(super) fn hits(&self, p: [f32; 2]) -> impl Iterator<Item = (usize, &super::canvas::Node)> {
         self.nodes
             .iter()

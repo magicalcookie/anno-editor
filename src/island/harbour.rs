@@ -2,8 +2,8 @@
 // harbour spots (a `Coastline` curve on the waterline with a pad of
 // construction area reaching ~29 m into the sea), resource slots, a player
 // island marker, and an `AreaIDs` grid where construction land meets open
-// sea only at those pads. Records are copied from the province's shipped
-// islands, since a new island has none to copy from; the same library
+// sea only at those pads. A new island has no records to copy from, so
+// records come from the province's shipped islands. The same library
 // carries the River and Lake records the River tool copies.
 use super::doc::Doc;
 use anno_core::game::{IslandRules, Module};
@@ -28,7 +28,7 @@ use std::ops::Range;
 /// Shipped pads reach 27–31 m from their curve into the sea.
 const PAD_RADIUS: f32 = 29.;
 /// Base-area band between construction land and sea outside the pads, in
-/// 1 m cells; shipped islands never let the two touch.
+/// 1 m cells. Shipped islands never let the two touch.
 const RIM: u32 = 3;
 /// Shipped harbour curves: typically 25–75 m long, points 5–15 m apart.
 const COAST_LENGTH: f32 = 48.;
@@ -708,9 +708,9 @@ pub fn auto_slots(
 /// Shipped construction areas stop at about 15°: 98% of their land is
 /// gentler, and none is steeper than 45°.
 const MAX_BUILD_SLOPE: f32 = 15.;
-/// Buildable patches smaller than this many m² are dropped, and enclosed
-/// unbuildable specks smaller than `MIN_HOLE` filled, so slope noise does
-/// not speckle the area like no shipped island is.
+/// Buildable patches smaller than this many m² are dropped. Enclosed
+/// unbuildable specks smaller than `MIN_HOLE` are filled. Slope noise must
+/// not speckle the area. No shipped island is speckled.
 pub const MIN_PATCH: usize = 150;
 const MIN_HOLE: usize = 40;
 
@@ -1013,11 +1013,11 @@ pub fn links(
 
 impl Link {
     /// The path redrawn from where the work area is now to where the slot
-    /// is now, or None when neither moved. Each point moves by a blend of
-    /// the two ends' moves, by its share of the path's ground length, so a
-    /// winding 1800 road keeps its shape. The end lands on the slot even
-    /// when it started a few metres off. Two-point paths get the shipped
-    /// tangents again (`link_work_area`); longer ones keep theirs.
+    /// is now. None when neither moved. Each point moves by a blend of the
+    /// two ends' moves, by its share of the path's ground length. A
+    /// winding 1800 road keeps its shape that way. The end lands on the
+    /// slot even when it started a few metres off. Two-point paths get the
+    /// shipped tangents again (`link_work_area`). Longer ones keep theirs.
     pub fn follow(&self, work_at: [f32; 3], slot_at: [f32; 3]) -> Option<Vec<PathPoint>> {
         let last = self.path.last()?.p;
         let start: [f32; 3] = std::array::from_fn(|k| work_at[k] - self.work_at[k]);

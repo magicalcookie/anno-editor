@@ -1,6 +1,7 @@
-// The island workspace panes and their input wiring: the tool bar with inline
-// brush settings, viewports with load and cursor overlays, the hierarchy and
-// scene layers, the ground-material palette and the inspector.
+// The island workspace panes and their input wiring. It holds the tool
+// bar with inline brush settings, the viewports with load and cursor
+// overlays, the hierarchy, scene layers, ground-material palette and
+// inspector.
 use super::*;
 use crate::editor::{Editor, Workspace, empty_pane};
 use anno_core::game::{AssetWords, IslandRules, ResourceSlots};
@@ -171,14 +172,14 @@ impl Editor {
         // With assets.xml in, the models load alongside the island.
         let shared = self.assets.clone().map(|a| (install.clone(), a));
         let module = self.module;
-        // A clean island left closes now and is dropped on the worker
-        // before the next one reads anything: kept on screen until the next
-        // arrived, both held their memory at the load's peak, 2.36 GB
-        // instead of 1.88 reopening 117's continental island. Its file
-        // opens again as it was if this load fails. An edited one, whose
-        // edits the modder chose to discard, stays until the next is in,
-        // so a failed load still has it. Either way only its last frames
-        // stay on screen past it, one view-sized texture each.
+        // A clean island closes now and drops on the worker, before the
+        // next one reads anything. Kept on screen until the next arrived,
+        // both held memory at the load peak: 2.36 GB instead of 1.88 when
+        // reopening 117's continental island. Its file opens again as it
+        // was if this load fails. An edited island stays until the next is
+        // in. The modder chose to discard its edits, but a failed load
+        // still has it. Either way only its last frames stay on screen
+        // past it, one view-sized texture each.
         let left = match self.island.as_ref().is_some_and(|i| i.dirty()) {
             true => None,
             false => self.island.take(),
@@ -285,8 +286,8 @@ impl Editor {
         });
     }
 
-    /// Terrain → Import tint map: an image of decoded tint colors, mid-grey
-    /// neutral, stretched over the island.
+    /// Terrain → Import tint map: an image of decoded tint colours.
+    /// Mid-grey is neutral. The image stretches over the island.
     pub fn import_tint(&mut self, cx: &mut Context<Self>) {
         self.pick_file("Import tint map (PNG)", cx, |this, path| {
             if let Some(i) = &mut this.island {
@@ -310,7 +311,7 @@ impl Editor {
         cx.notify();
     }
 
-    /// Terrain → Export tint map as a PNG of decoded tint colors.
+    /// Terrain → Export tint map as a PNG of decoded tint colours.
     pub fn export_tint(&mut self, cx: &mut Context<Self>) {
         let Some(island) = &self.island else {
             return self.message("No island open", true);
@@ -1400,7 +1401,7 @@ impl Editor {
             )
     }
 
-    /// Tint tool: color presets and the current target.
+    /// Tint tool: colour presets and the current target.
     fn island_tint_options(
         &self,
         mut options: Stateful<Div>,
@@ -6216,16 +6217,13 @@ impl IslandEditor {
                 color: crate::colors::with_alpha(crate::colors::PICK, 0xd0),
             });
         }
-        // Selection: a bright ring on the ground under the object marks the
-        // thing itself (a sparse bush is lost inside its box), and the
-        // model's bounding box, quieter, gives its extent. Both follow
-        // live edits.
-        // Selection: the model's own outline (outline.wgsl) marks the thing,
-        // and the box's corners its extent: brackets, not the whole box, and
-        // no ground ring. A full box, ring and gizmo around a 0.6 m bush
-        // framed the grass and buried the bush. Each corner carries a fifth
-        // of its three edges, orange over a dark stroke so dry grass does
-        // not swallow it.
+        // Selection: the model's own outline (outline.wgsl) marks the
+        // thing. The box corners give its extent. They are brackets, not
+        // the whole box, and there is no ground ring. A full box, ring and
+        // gizmo around a 0.6 m bush framed the grass and buried the bush.
+        // Each corner carries a fifth of its three edges. It is orange
+        // over a dark stroke, so dry grass does not swallow it. Both
+        // follow live edits.
         for corners in self.selection_boxes() {
             // Brackets on the four ground corners only: the outline marks
             // the model itself, and eight brackets plus outline, gizmo and
@@ -6615,7 +6613,7 @@ fn variant_base(name: &str) -> String {
     }
 }
 
-/// A slot marker's color by kind, the same on the dot and its heading.
+/// A slot marker's colour by kind. The dot and its heading share it.
 fn slot_hue(resource: harbour::Resource) -> u32 {
     match resource {
         harbour::Resource::Mine | harbour::Resource::NewWorldMine => crate::colors::SLOT_MINE,

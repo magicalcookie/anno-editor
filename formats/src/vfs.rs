@@ -1,6 +1,6 @@
-// The layered install view: every `maindata/*.rda` mounted in engine order,
-// one winning layer per virtual path, a folder tree and search for the asset
-// browser. Mount rules: ../PATCHING.md.
+// The layered install view. Mounts every `maindata/*.rda` in engine
+// order. One layer wins per virtual path. Also owns the folder tree and
+// search for the asset browser. Mount rules: ../PATCHING.md.
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::BuildHasher;
@@ -540,16 +540,18 @@ impl Install {
         (i < n && self.cmp_path(i, &key) == Ordering::Equal).then_some(FileId(i as u32))
     }
 
-    /// Serves the loose files of mod folders under `roots` (the game's
-    /// project roots: `<mod>/data/...`) over the archives, replacing the
-    /// previous ones, later folders winning: the project's dependencies
-    /// first, the project last. Each file remembers which folder it came
-    /// from ([`Install::mod_layer`]). XML the game ships is skipped,
-    /// because the mod loader applies a mod's copy as ModOps patches, not as a
-    /// replacement. XML the game doesn't have (a ported ground material, an
-    /// island's own material set) is just a new file and is served. Only
-    /// [`Install::read`], [`Install::exists`] and [`Install::list`] see these
-    /// files; the browser tree and searches stay on the shipped index.
+    /// Serves loose files from mod folders under `roots` over the
+    /// archives. `roots` are the game's project roots (`<mod>/data/...`).
+    /// This call replaces the previous set. Later folders win, so pass
+    /// dependencies first and the project last. Each file remembers its
+    /// folder ([`Install::mod_layer`]).
+    ///
+    /// XML the game ships is skipped. The mod loader applies a mod's copy
+    /// as ModOps patches, not as a replacement. XML the game does not have
+    /// counts as a new file and is served, though 117's loader serves no
+    /// new `.xml` (`Profile::new_xml_ext`, docs/island-files.md). Only [`Install::read`],
+    /// [`Install::exists`], and [`Install::list`] see these files. The
+    /// browser tree and searches stay on the shipped index.
     pub fn mount_mods(&self, dirs: &[&Path], roots: &[&str]) -> Result<usize> {
         let mut files = BTreeMap::new();
         for (layer, dir) in dirs.iter().enumerate() {

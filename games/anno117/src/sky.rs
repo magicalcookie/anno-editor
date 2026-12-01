@@ -1,15 +1,17 @@
-// Owns the island's sky: an ambient preset's physical atmosphere, baked on
-// the CPU the way Anno 117's sky.fx does on the GPU, into what the renderer
-// draws and lights with: the sky's radiance in every direction, the sun's
-// light on the ground and the radiance of its disc.
+// The island sky.
+// It bakes an ambient preset's physical atmosphere on the CPU. Anno 117's
+// sky.fx does the same work on the GPU. The bake gives the renderer sky
+// radiance in every direction, sun light on the ground, and sun disc
+// radiance.
 //
-// The model is Bruneton's and Hillaire's (functions_atmosphere.fxh):
-// Rayleigh and Mie scattering with exponential density, an ozone tent,
-// an optional custom layer, a transmittance table and a multiple
-// scattering table. Retail renders the sky from the ground (r = bottom)
-// into a cube for lighting, and per pixel from the camera for what is
-// seen; this bakes the ground view for lighting, and `pass` draws the
-// seen sky and the haze from the camera.
+// The model is Bruneton's and Hillaire's (functions_atmosphere.fxh). It
+// uses Rayleigh and Mie scattering with exponential density, an ozone
+// tent, and an optional custom layer. It also uses a transmittance table
+// and a multiple scattering table.
+// Retail renders the sky from the ground (r = bottom) into a cube for
+// lighting. It renders per pixel from the camera for the visible sky.
+// This file bakes the ground view for lighting. `pass` draws the visible
+// sky and haze from the camera.
 // Engine addresses here are Anno117.exe build 24988830 (Steam).
 mod clouds;
 mod pass;
@@ -51,11 +53,12 @@ pub struct Atmosphere {
     custom_height: f64,
     custom_width: f64,
     custom_strength: f64,
-    /// Divides every distance and multiplies every density when the engine
-    /// fills cbAtmosphere (0x1424FDBA0: radii and scale
-    /// heights over it, strengths times it): the sky seen from the ground
-    /// stays the same, the haze over the island thickens. The bake ignores
-    /// it.
+    /// Scale for distances and densities in cbAtmosphere.
+    /// The engine divides every distance by it. It multiplies every
+    /// density by it. Source: Anno117.exe build 24988830 0x1424FDBA0.
+    /// Radii and scale heights divide by it. Strengths multiply by it.
+    /// The sky from the ground stays the same. Haze over the island gets
+    /// thicker. The bake ignores this value.
     pub scale: f64,
     /// `NearFadeDist`, world units: where AtmosphereScatteringFactor
     /// brings scattering near the camera back to full (its
@@ -600,18 +603,21 @@ fn field(block_text: &str, name: &str) -> Option<Vec<f64>> {
     }
 }
 
-/// The sun's and moon's way over the day as the engine moves them
-/// (Anno117.exe 0x1422AF8F0, sunrise and sunset 0x1422B0290), from a
-/// preset's `MinSunElevation`, `MaxSunElevation` (sines of the elevation)
-/// and `CamYRotOffset2`. With t the time of day over 24 hours, the sun's
-/// elevation runs from asin(min) at midnight to asin(max) at noon along
-/// 0.5 - 0.5 cos(2πt), and its azimuth turns once a day, 2πt; the moon's
-/// runs from asin(-0.8) at noon to asin(0.6) at midnight, azimuth π - 2πt.
-/// Both are then turned about up by CamYRotOffset2 + 3π/4
-/// (0x1422AFFA0). t is the renderer's hour, not the game clock's: the
-/// clock's hour goes through `renderer_hour` first. So amb_roman_01 (-0.2,
-/// 0.644) is at 27° at the clock's 19:00, highest (40°) at 13:43, and sets
-/// past 22:00.
+/// Path of the sun and moon over the day, as the engine moves them.
+/// Source: Anno117.exe 0x1422AF8F0. Sunrise and sunset are at
+/// 0x1422B0290.
+/// Input comes from a preset's `MinSunElevation` and `MaxSunElevation`.
+/// Those values are sines of elevation. `CamYRotOffset2` gives the turn.
+/// Let t be time of day over 24 hours. Sun elevation runs from asin(min)
+/// at midnight to asin(max) at noon. It follows 0.5 - 0.5 cos(2πt). Sun
+/// azimuth turns once a day, 2πt.
+/// Moon elevation runs from asin(-0.8) at noon to asin(0.6) at midnight.
+/// Moon azimuth is π - 2πt.
+/// Both then turn about up by CamYRotOffset2 + 3π/4 (0x1422AFFA0).
+/// t is the renderer hour, not the game clock hour. Game clock hours go
+/// through `renderer_hour` first. For amb_roman_01 (-0.2, 0.644), the sun
+/// is at 27° at clock 19:00. It peaks at 40° at 13:43. It sets past
+/// 22:00.
 /// TODO: with a flag of the environment (+0x28 bit 2) the turn is taken
 /// later from another angle (0x140517FD0); not traced, the sun does not
 /// follow the camera in game.

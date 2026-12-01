@@ -168,6 +168,15 @@ const MIRROR_SLOPE: f64 = 0.3;
 /// n_m02 at 5K.
 const MIRROR_SCALE: f32 = 0.5;
 
+/// How long a view may go undrawn before its targets and the passes' state
+/// for it are let go (`State::release_idle`): both this many of the
+/// window's frames and this long, so flipping between tabs keeps both.
+/// Frames alone let a 144 Hz window drop a tab's pane after 0.8 s; time
+/// alone let a window's first frame after a quiet spell drop a still pane
+/// before it was asked to show.
+const IDLE_FRAMES: u32 = 120;
+const IDLE_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// `GpuDraw::tiling` and `Params::blend.y`: the scale, negative along the
 /// diagonals, 0 off (gpu.wgsl `tiled`).
 fn tiling_code(tiling: Option<WorldTiling>) -> f32 {
@@ -1711,6 +1720,76 @@ pub struct Detail {
     /// baked pages: slower, for checking what pages bake against the
     /// ground itself.
     pub live_ground: bool,
+    /// Placement textures a level coarser than the pixels ask for: a
+    /// quarter of the texels at close range, softer up close.
+    pub coarser_textures: bool,
+}
+
+/// Writes `data` into `buffer` at `offset` as a copy among `encoder`'s
+/// commands, for a buffer the views share and write as they prepare (a
+/// pass's time, the poses' clock). Panes record and submit on threads of
+/// their own, and a `Queue::write_buffer` lands before the next
+/// submission, whichever pane's: the last pane to write would set what
+/// every pane's commands read, two clocks apart. `data`'s length is a
+/// multiple of 4 (`wgpu::COPY_BUFFER_ALIGNMENT`).
+pub fn write_in(
+    device: &wgpu::Device,
+    encoder: &mut wgpu::CommandEncoder,
+    buffer: &wgpu::Buffer,
+    offset: u64,
+    data: &[u8],
+) {
+    use wgpu::util::DeviceExt;
+    // A small buffer a write: a frame makes a handful.
+    let staging = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("write_in"),
+        contents: data,
+        usage: wgpu::BufferUsages::COPY_SRC,
+    });
+    encoder.copy_buffer_to_buffer(&staging, 0, buffer, offset, data.len() as u64);
+}
+
+/// How much one pane draws (`Viewport::set_quality`). A pane beside the
+/// main one, such as an editor's top-down map, can draw less and hold far
+/// less video memory: its targets are most of what a pane costs, about
+/// 400 MB for a 3660x2624 pane.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Quality {
+    #[default]
+    Full,
+    /// Half the pixels each way (a quarter of the targets), and with them
+    /// ground pages and placement texture levels a step coarser, textures
+    /// another step on top; no sun shadows, so no cascades of its own; no
+    /// ambient occlusion; no plugged cloud shade (`Prepare::cloud_time`).
+    /// Nothing moves by itself: the view keeps a clock of its own, held at
+    /// the moment it first drew, which its passes, posed placements (drawn
+    /// with the rest, no targets of their own) and cloud shadows go by, and
+    /// it records a frame only when something it shows changed
+    /// (`Renderer::still`). Exposure is taken at once.
+    Reduced,
+}
+
+impl Quality {
+    /// The pane's share of the render scale.
+    fn scale(self) -> f32 {
+        match self {
+            Self::Full => 1.,
+            Self::Reduced => 0.5,
+        }
+    }
+
+    /// Texel wants are worked out at this share of the pixels the scene
+    /// draws at: 0.5 is a level coarser (cull.wgsl `want_texels`).
+    fn texels(self) -> f32 {
+        match self {
+            Self::Full => 1.,
+            Self::Reduced => 0.5,
+        }
+    }
+
+    fn full(self) -> bool {
+        self == Self::Full
+    }
 }
 
 /// Distances from a view's eye, in world units, at which placements with
@@ -1737,14 +1816,21 @@ pub struct Reach {
 
 impl Detail {
     /// What the cull's lists depend on, for keeping them.
-    fn cull_key(&self) -> [u32; 4] {
+    fn cull_key(&self) -> [u32; 5] {
         let r = self.reach.map_or([0.; 3], |r| [r.impostor, r.end, r.thin]);
         [
             self.min_pixels.to_bits(),
             r[0].to_bits(),
             r[1].to_bits(),
             r[2].to_bits(),
+            u32::from(self.coarser_textures),
         ]
+    }
+
+    /// Texel wants are worked out at this share of the pixels the scene
+    /// draws at, as `Quality::texels`.
+    fn texels(&self) -> f32 {
+        if self.coarser_textures { 0.5 } else { 1. }
     }
 }
 
@@ -2120,6 +2206,7 @@ pub(crate) struct View {
     camera: Camera,
     extent: Extent,
     bounds: Bounds<Pixels>,
+    quality: Quality,
 }
 
 /// Renders an island's scene into one or more viewports. Create one, and a
@@ -2171,6 +2258,7 @@ struct Inputs {
     outline: Option<Option<Outline>>,
     frame_mark: Option<std::time::Instant>,
     built_mark: Option<std::time::Instant>,
+    done_mark: Option<std::time::Instant>,
     /// The latest scene set, kept after the state takes it: the next
     /// `set_scene` numbers itself and keeps terrain patches from it.
     scene: Option<Arc<PreparedScene>>,
@@ -2337,7 +2425,7 @@ impl Inputs {
             render_scale: new(INPUT_SCALE).then_some(self.render_scale),
             detail: new(INPUT_DETAIL).then_some(self.detail),
             overlay: new(INPUT_OVERLAY).then(|| self.overlay.clone()),
-            marks: new(INPUT_MARKS).then_some((self.frame_mark, self.built_mark)),
+            marks: new(INPUT_MARKS).then_some((self.frame_mark, self.built_mark, self.done_mark)),
             outline: self.outline.take(),
             scene: new(INPUT_SCENE).then(|| self.scene.clone()).flatten(),
             placed: std::mem::take(&mut self.placed),
@@ -2353,7 +2441,11 @@ struct Taken {
     render_scale: Option<Option<f32>>,
     detail: Option<Detail>,
     overlay: Option<Vec<Line>>,
-    marks: Option<(Option<std::time::Instant>, Option<std::time::Instant>)>,
+    marks: Option<(
+        Option<std::time::Instant>,
+        Option<std::time::Instant>,
+        Option<std::time::Instant>,
+    )>,
     outline: Option<Option<Outline>>,
     scene: Option<Arc<PreparedScene>>,
     placed: Vec<PlacedWrite>,
@@ -2361,6 +2453,16 @@ struct Taken {
 }
 
 impl Taken {
+    /// Whether it holds anything the views draw.
+    fn draws(&self) -> bool {
+        self.render_scale.is_some()
+            || self.detail.is_some()
+            || self.overlay.is_some()
+            || self.outline.is_some()
+            || self.scene.is_some()
+            || !self.placed.is_empty()
+    }
+
     fn apply(self, state: &mut State) {
         if let Some(scale) = self.render_scale {
             state.render_scale = scale;
@@ -2372,9 +2474,18 @@ impl Taken {
             state.overlay = overlay;
             state.overlay_version += 1;
         }
-        if let Some((frame, built)) = self.marks {
+        if let Some((frame, built, done)) = self.marks {
+            // The frame done since the last marks: the UI thread's span
+            // after its build, for the stats at the next draw.
+            if done != state.done_mark
+                && let (Some(built), Some(done)) = (built, done)
+                && done > built
+            {
+                state.ui_span = Some(done - built);
+            }
             state.frame_mark = frame;
             state.built_mark = built;
+            state.done_mark = done;
         }
         if let Some(outline) = self.outline {
             state.outline = outline;
@@ -2383,9 +2494,21 @@ impl Taken {
         if let Some(scene) = self.scene {
             state.scene = Some(scene);
         }
-        // Rows refer to pieces and the selection to rows: in order.
+        // Rows refer to pieces and the selection to rows: in order. A new
+        // piece list stages beside an arena drawing now, and what follows
+        // it goes with it (`Assets::placed_next`).
         for write in self.placed {
-            write.apply(&mut state.assets.placed);
+            let assets = &mut state.assets;
+            if matches!(write, PlacedWrite::Pieces(_))
+                && assets.placed_next.is_none()
+                && assets.placed.arena.is_some()
+            {
+                assets.placed_next = Some(Box::new(assets.placed.staged()));
+            }
+            match &mut assets.placed_next {
+                Some(next) => write.apply(next),
+                None => write.apply(&mut assets.placed),
+            }
         }
         // As `Renderer::pick` asks: a cursor off the view is never read
         // back, and its frames would go on asking.
@@ -2518,22 +2641,32 @@ struct State {
     /// many times it was: its marks upload again only when it changes.
     outline: Option<Outline>,
     outline_version: u64,
-    /// When the host started its frame (`Renderer::mark_frame`) and
-    /// finished building it (`mark_built`).
+    /// When the host started its frame (`Renderer::mark_frame`), finished
+    /// building it (`mark_built`) and was done with it (`mark_done`).
     frame_mark: Option<std::time::Instant>,
     built_mark: Option<std::time::Instant>,
+    done_mark: Option<std::time::Instant>,
+    /// The last frame done's UI thread span from its build to done, not
+    /// yet in the stats.
+    ui_span: Option<std::time::Duration>,
     /// The mark of the frame the last draw belonged to, and the slots
     /// drawn under it, one bit each. A draw under a new mark, or of a slot
     /// already drawn, starts a frame: GPUI repaints without the host
     /// building again (animation frames, hover), which reuse the mark.
     drawn_mark: Option<std::time::Instant>,
     drawn_slots: u64,
+    /// Frames started, counting from 1: what every view drawn in one frame
+    /// shares (the ground pages' ages).
+    frames: u64,
     /// Whether the host built the current frame (it marked it).
     frame_built: bool,
     /// When this frame's first viewport draw started.
     encode_start: Option<std::time::Instant>,
-    /// Swapchain wait before this frame's commands. Subtracted from layout.
-    surface_wait: std::time::Duration,
+    /// Per pane slot, what its last composite had the UI thread wait on
+    /// (`Renderer::note_composite`): the swapchain, the same for every
+    /// pane a frame draws, and the pane's thread. Not work: taken out of
+    /// `Stats::layout_ms`.
+    ui_waits: Vec<(std::time::Duration, std::time::Duration)>,
     /// When `stats`' VRAM figures were last read (`note_vram`).
     vram_read: Option<std::time::Instant>,
     frame_began: Option<std::time::Instant>,
@@ -2549,6 +2682,9 @@ struct State {
     /// this renderer's passes, so the device's build warms them too.
     moved: bool,
     slots: Vec<Slot>,
+    /// Times the state took something the host wrote that views draw (not
+    /// frame marks or picks): `DrawnFrom::inputs`.
+    inputs: u64,
     /// A scene has been drawn with nothing left to upload: frames since
     /// keep to the interactive budget (`OPENING_BYTES`).
     opened: bool,
@@ -2558,6 +2694,14 @@ struct State {
 #[derive(Default)]
 struct Slot {
     view: Option<View>,
+    /// A plugged pass sat this view's last frame out while loading, or the
+    /// ground surface was still coming. Per view: a pass may be ready in
+    /// one and not another, and one flag for all let a view that never
+    /// readies keep the others from settling.
+    passes_loading: bool,
+    /// Frames since this view last drew, from when (`IDLE_FRAMES`), and
+    /// whether that let it go; `None` while it draws.
+    idle: Option<(u32, std::time::Instant, bool)>,
     targets: Option<Targets>,
     pick_request: Option<Point<Pixels>>,
     picked: Option<Picked>,
@@ -2569,6 +2713,24 @@ struct Slot {
     mirror: Option<usize>,
     /// A mirror's slot: opaque surfaces only, never shown or picked.
     hidden: bool,
+    /// What a `Quality::Reduced` view's last frame was drawn from
+    /// (`Renderer::still`).
+    still: Option<DrawnFrom>,
+    /// A `Quality::Reduced` view's clock: the moment it first drew, so
+    /// every frame it draws again shows the same one.
+    held_clock: Option<f32>,
+}
+
+/// What a view's frame drew from, beside the view itself: the same key
+/// with nothing pending draws the same frame. Uploads bump `writes` and
+/// `placed`; the host's writes bump `inputs`.
+#[derive(Clone, Copy, PartialEq)]
+struct DrawnFrom {
+    view: View,
+    inputs: u64,
+    writes: u64,
+    placed: u64,
+    height_edits: u64,
 }
 
 /// One viewport's GPU times, smoothed per readback. [`Renderer::stats`]
@@ -2580,6 +2742,9 @@ struct SlotTimes {
     avg: [(&'static str, f32); TIMED_PASSES as usize],
     total: f32,
     span: f32,
+    /// The last readback's passes and span, unsmoothed (`Stats::passes`).
+    last: [(&'static str, f32); TIMED_PASSES as usize],
+    last_span: f32,
     /// The last readback: a view not drawn for a while stops counting.
     at: Option<std::time::Instant>,
 }
@@ -2591,6 +2756,8 @@ impl Default for SlotTimes {
             avg: [("", 0.); TIMED_PASSES as usize],
             total: 0.,
             span: 0.,
+            last: [("", 0.); TIMED_PASSES as usize],
+            last_span: 0.,
             at: None,
         }
     }
@@ -2612,6 +2779,8 @@ impl SlotTimes {
         }
         self.total = Stats::blend(self.total, passes.iter().map(|p| p.1).sum());
         self.span = Stats::blend(self.span, span);
+        self.last.copy_from_slice(passes);
+        self.last_span = span;
         self.at = Some(std::time::Instant::now());
     }
 }
@@ -2659,6 +2828,8 @@ struct Pane {
     /// whether the window was redrawn once for its host to say so.
     unsupported: std::sync::atomic::AtomicBool,
     told: std::sync::atomic::AtomicBool,
+    /// Draws at `Quality::Reduced` (`Viewport::set_quality`).
+    reduced: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Default)]
@@ -2794,22 +2965,23 @@ struct Picked {
 pub struct Stats {
     /// Between consecutive frames: what the screen shows.
     pub frame_ms: f32,
-    /// CPU time from the host's `mark_frame` to the end of the last
-    /// viewport's draw: the sum of the next three.
+    /// CPU time a frame takes: the longer of the UI thread's work (build
+    /// and layout) and the viewports' recording, which run side by side.
     pub cpu_ms: f32,
     /// Building the window's elements (`mark_frame` to `mark_built`).
     pub build_ms: f32,
-    /// From `mark_built` to the viewports' recording. Their threads start
-    /// as the window frame does, before it builds, so this is usually zero:
-    /// layout and paint run beside the recording (`Viewport`).
+    /// The UI thread's work after its build: layout, paint and drawing the
+    /// window, from `mark_built` to `mark_done` less its waits on the
+    /// swapchain and the viewports. Zero until the host marks frames done.
     pub layout_ms: f32,
     /// Recording the viewports, on their threads.
     pub encode_ms: f32,
     /// GPU time of this renderer's passes over every view drawn lately,
     /// from timestamp queries (zero where the device has none).
     pub gpu_ms: f32,
-    /// The last read view's timed passes by name, unsmoothed; unused slots
-    /// have an empty name.
+    /// The views drawn lately, each as last read, their timed passes
+    /// summed by name, unsmoothed; unused slots have an empty name. With
+    /// one view, its last frame's.
     pub passes: [(&'static str, f32); TIMED_PASSES as usize],
     /// Every view's passes summed by name (the shadow cascades share one)
     /// and smoothed like `gpu_ms`, in a fixed order, for display. A pass
@@ -2818,12 +2990,14 @@ pub struct Stats {
     pub pass_avg: [(&'static str, f32); TIMED_PASSES as usize],
     /// `gpu_span_ms` smoothed and summed like `pass_avg`.
     pub span_avg_ms: f32,
-    /// The view's mirror (`Reflection`): its last drawn frame's passes
-    /// summed, read a frame late, and zero while a still view keeps it.
-    /// Its passes stay out of `passes`.
+    /// The views' mirrors (`Reflection`): their last drawn frames' passes
+    /// summed, read a frame late, and zero while a still view keeps one.
+    /// Their passes stay out of `passes`.
     pub mirror_ms: f32,
-    /// The last frame from its first timed pass's start to its last one's
-    /// end: `passes` plus the gaps and untimed work between them.
+    /// Each view's last frame from its first timed pass's start to its
+    /// last one's end, summed over the views drawn lately: `passes` plus
+    /// the gaps and untimed work between them. Read from whichever view
+    /// came back last, it flipped between panes.
     pub gpu_span_ms: f32,
     /// The window device's memory in bytes, every process-side allocation
     /// on it (GPUI's included): what is in use, and what the allocator has
@@ -2952,6 +3126,7 @@ impl Renderer {
             shared: Mutex::default(),
             unsupported: Default::default(),
             told: Default::default(),
+            reduced: Default::default(),
         });
         let mut panes = self.panes.lock_any();
         panes.retain(|p| p.strong_count() > 0);
@@ -2997,6 +3172,7 @@ impl Renderer {
             }
             host.inputs.take()
         };
+        state.inputs += u64::from(taken.draws());
         taken.apply(&mut state);
         state
     }
@@ -3024,7 +3200,13 @@ impl Renderer {
         let picks = (0..state.slots.len())
             .map(|i| {
                 let cursor = state.slots[i].pick_request?;
-                Some((cursor, state.hit(i, cursor)))
+                // A placement drawn now is a row of the old table while a
+                // new one stages: the host would read it as its own.
+                let staging = state.assets.placed_next.is_some();
+                let hit = state
+                    .hit(i, cursor)
+                    .filter(|h| !staging || h.placement.is_none());
+                Some((cursor, hit))
             })
             .collect();
         let mut host = self.host.lock_any();
@@ -3329,6 +3511,15 @@ impl Renderer {
         inputs.unread |= INPUT_MARKS;
     }
 
+    /// Call when the host's frame is done: the window laid out, painted,
+    /// drawn and presented (a task spawned at the frame's start runs once
+    /// its callback returns). The UI thread's share of `Stats::cpu_ms`.
+    pub fn mark_done(&self) {
+        let inputs = &mut self.host.lock_any().inputs;
+        inputs.done_mark = Some(std::time::Instant::now());
+        inputs.unread |= INPUT_MARKS;
+    }
+
     /// While a pane's thread records, the last frame's: readouts ask as
     /// the window lays out.
     pub fn stats(&self) -> Stats {
@@ -3412,8 +3603,13 @@ impl Renderer {
         queued || state.pending() || state.animating() || state.assets.placed.residency.due
     }
 
-    fn note_surface_wait(&self, wait: std::time::Duration) {
-        self.lock().surface_wait = wait;
+    /// Pane `slot`'s last composite, as its thread starts the next frame.
+    fn note_composite(&self, slot: usize, shown: Composite) {
+        let mut state = self.lock();
+        if state.ui_waits.len() <= slot {
+            state.ui_waits.resize(slot + 1, Default::default());
+        }
+        state.ui_waits[slot] = (shown.surface_wait, shown.waited);
     }
 
     /// Reads the device's memory into `stats`, at most once a second: the
@@ -3535,6 +3731,41 @@ impl Renderer {
         state.slots[slot].view = Some(view);
     }
 
+    /// Whether `slot`'s last frame still shows what a frame of `view` on
+    /// `device` would: a `Quality::Reduced` view, unmoved, with nothing the
+    /// host wrote or the frames uploaded since (`DrawnFrom`), nothing pending,
+    /// no pick to read back, and every ground page it wants baked. Its pane
+    /// then shows that frame again and records nothing. A window presents
+    /// every pane each frame, so a reduced pane beside an animating one
+    /// would otherwise draw at its rate.
+    fn still(&self, slot: usize, view: View, device: &wgpu::Device) -> bool {
+        if view.quality.full() {
+            return false;
+        }
+        let mut state = self.lock();
+        let key = state.still_key(view);
+        let pending = state.pending();
+        let on = state.on.as_ref() == Some(device);
+        let Some(s) = state.slots.get_mut(slot) else {
+            return false;
+        };
+        let pages = s.drawn.pages;
+        let still = on
+            && s.still == Some(key)
+            && !s.passes_loading
+            && !Viewport::picking(s)
+            && pages.baked >= pages.wanted
+            && !pending;
+        // Shown, not idle: its targets, texture wants and the passes'
+        // state for it stay (`State::release_idle`). Let go, its next
+        // frame drew from new ones, the sea's simulation and ground
+        // pages starting over, and flickered.
+        if still {
+            s.idle = None;
+        }
+        still
+    }
+
     /// See [`Viewport::pick`]. While a pane's thread records, the cursor
     /// is asked of the next frame and the answer is the last frame's.
     pub(crate) fn pick(&self, slot: usize, cursor: Point<Pixels>) -> Option<Hit> {
@@ -3601,22 +3832,39 @@ impl State {
     fn stats(&self) -> Stats {
         let mut stats = self.stats;
         // 0.5 s: a closed or hidden pane drops out of the totals.
-        let live = (self.slots.iter().map(|s| &s.times))
-            .filter(|t| t.at.is_some_and(|at| at.elapsed().as_secs_f32() < 0.5));
+        let live = (self.slots.iter())
+            .filter(|s| (s.times.at).is_some_and(|at| at.elapsed().as_secs_f32() < 0.5));
         let (mut total, mut span) = (0., 0.);
         let mut avg = [("", 0.); TIMED_PASSES as usize];
-        for t in live {
+        let mut last = [("", 0.); TIMED_PASSES as usize];
+        let (mut last_span, mut mirrors) = (0., 0.);
+        let add = |rows: &mut [(&'static str, f32)], name: &'static str, ms: f32| {
+            if let Some(row) = rows.iter_mut().find(|(a, _)| a.is_empty() || *a == name) {
+                *row = (name, row.1 + ms);
+            }
+        };
+        for s in live {
+            let t = &s.times;
             total += t.total;
             span += t.span;
             for &(name, ms) in t.avg.iter().filter(|(n, _)| !n.is_empty()) {
-                if let Some(row) = avg.iter_mut().find(|(a, _)| a.is_empty() || *a == name) {
-                    *row = (name, row.1 + ms);
-                }
+                add(&mut avg, name, ms);
+            }
+            if s.hidden {
+                mirrors += t.last.iter().map(|p| p.1).sum::<f32>();
+                continue;
+            }
+            last_span += t.last_span;
+            for &(name, ms) in t.last.iter().filter(|(n, _)| !n.is_empty()) {
+                add(&mut last, name, ms);
             }
         }
         stats.gpu_ms = total;
         stats.span_avg_ms = span;
         stats.pass_avg = avg;
+        stats.passes = last;
+        stats.gpu_span_ms = last_span;
+        stats.mirror_ms = mirrors;
         stats
     }
 
@@ -3638,6 +3886,7 @@ impl State {
         add(!placed.unstreamed.is_empty(), "placed texels");
         add(placed.upload_pending(), "arena upload");
         add(placed.placements_pending(), "placements");
+        add(self.assets.placed_next.is_some(), "new placements");
         add(self.building.is_some(), "device build");
         if let Some(d) = &self.device {
             // `passes_loading` holds the ground surface's state too.
@@ -3646,7 +3895,7 @@ impl State {
             add(ground.is_some_and(|g| g.0), "ground surface upload");
             add(ground.is_some_and(|g| g.1), "ground bind group");
             add(
-                d.passes_loading && ground.is_none_or(|g| g == (false, false)),
+                self.passes_loading() && ground.is_none_or(|g| g == (false, false)),
                 "plugged passes",
             );
             add(d.controls_filling(), "controls");
@@ -3695,6 +3944,10 @@ impl State {
         assets.color_maps.clear();
         assets.collected = None;
         assets.writes += 1;
+        // The staged list is the host's latest: the new device uploads it.
+        if let Some(next) = assets.placed_next.take() {
+            assets.placed = *next;
+        }
         let placed = &mut assets.placed;
         placed.release();
         placed.residency.restart();
@@ -3705,6 +3958,17 @@ impl State {
             slot.wants = Default::default();
         }
         self.opened = false;
+    }
+
+    /// What a frame of `view` would draw from now (`DrawnFrom`).
+    fn still_key(&self, view: View) -> DrawnFrom {
+        DrawnFrom {
+            view,
+            inputs: self.inputs,
+            writes: self.assets.writes,
+            placed: self.assets.placed.version,
+            height_edits: self.assets.height_edits,
+        }
     }
 
     /// Whether the scene moves by itself: a plugged pass or a view mode on
@@ -3738,6 +4002,46 @@ impl State {
             })
     }
 
+    /// Counts the frames each view has gone undrawn, as a new frame
+    /// starts, and lets go of a view's targets, texture wants and the
+    /// passes' state for it past `IDLE_FRAMES` and `IDLE_TIME`. A pane hidden
+    /// behind a tab keeps its slot but draws nothing, and held its targets
+    /// (tens of MB at 5K), kept its texture levels resident through its
+    /// last wants, and kept its passes' per-view state.
+    fn release_idle(&mut self) {
+        let drawn = self.drawn_slots;
+        let now = std::time::Instant::now();
+        let mut released = Vec::new();
+        for (i, s) in self.slots.iter_mut().enumerate() {
+            if drawn & 1 << i.min(63) != 0 {
+                s.idle = None;
+                continue;
+            }
+            let (frames, since, gone) = s.idle.get_or_insert((0, now, false));
+            *frames = frames.saturating_add(1);
+            if !*gone && *frames >= IDLE_FRAMES && now - *since >= IDLE_TIME {
+                *gone = true;
+                s.targets = None;
+                s.wants = Default::default();
+                s.passes_loading = false;
+                released.push(i);
+            }
+        }
+        if let Some(scene) = &self.scene {
+            for &view in &released {
+                for pass in &scene.passes {
+                    pass.forget_view(view);
+                }
+            }
+        }
+    }
+
+    /// A view drawn this frame has a plugged pass still loading.
+    fn passes_loading(&self) -> bool {
+        (self.slots.iter().enumerate())
+            .any(|(i, s)| self.drawn_slots & 1 << i.min(63) != 0 && s.passes_loading)
+    }
+
     fn texels_pending(&self) -> bool {
         let placed = &self.assets.placed;
         // No rows: no cull runs to answer the views, and nothing samples.
@@ -3754,11 +4058,10 @@ impl State {
     /// the next will.
     fn uploading(&self) -> bool {
         if self.assets.placed.pending()
+            || self.assets.placed_next.is_some()
             || self.building.is_some()
-            || self
-                .device
-                .as_ref()
-                .is_some_and(|d| d.passes_loading || d.controls_filling())
+            || self.device.as_ref().is_some_and(|d| d.controls_filling())
+            || self.passes_loading()
         {
             return true;
         }
@@ -3817,6 +4120,15 @@ impl Viewport {
         }
     }
 
+    /// How much this pane draws from its next paint on; `Quality::Full`
+    /// until set.
+    pub fn set_quality(&self, quality: Quality) {
+        (self.pane.reduced).store(
+            quality == Quality::Reduced,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
     /// Takes what was timed since the last take.
     pub fn take_timing(&self) -> PaneTiming {
         std::mem::take(&mut self.pane.shared.lock_any().clock.timing)
@@ -3834,10 +4146,16 @@ impl Viewport {
             return;
         }
         self.start();
+        let reduced = self.pane.reduced.load(std::sync::atomic::Ordering::Relaxed);
         let view = View {
             camera,
             extent,
             bounds,
+            quality: if reduced {
+                Quality::Reduced
+            } else {
+                Quality::Full
+            },
         };
         let handoff = &self.pane.handoff;
         let (keep_drawing, again) = {
@@ -4063,7 +4381,9 @@ impl Renderer {
             // onto a new device on its next frame, as it did when this ran
             // inside GPUI's frame, where a lost device failed first at the
             // swapchain; here it can come at any point of the recording.
-            let drew = if failed.as_ref() == Some(&gpu.device) {
+            let drew = if failed.as_ref() == Some(&gpu.device)
+                || view.is_some_and(|(v, _)| self.still(slot, v, &gpu.device))
+            {
                 None
             } else {
                 let frame = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -4109,7 +4429,7 @@ impl Renderer {
         device::window_frame(&kit);
         self.note_vram(&gpu.device);
         if let Some(shown) = shown {
-            self.note_surface_wait(shown.surface_wait);
+            self.note_composite(slot, shown);
         }
         self.aim(slot, view);
         if !self.device_ready(&kit, VIEW_FORMAT) {
@@ -4176,7 +4496,8 @@ impl Renderer {
         let state = self.lock();
         let picking = (state.slots.get(slot)).is_some_and(Viewport::picking);
         let pending = state.pending();
-        let animating = state.animating();
+        let full = (state.slots.get(slot)).is_none_or(|s| s.view.is_none_or(|v| v.quality.full()));
+        let animating = full && state.animating();
         let due = state.assets.placed.residency.due;
         let idle = (state.detail.idle_fps.filter(|&f| f > 0))
             .filter(|_| !pending && !picking && (animating || due))
@@ -4612,6 +4933,14 @@ struct Assets {
     /// Overrides the device's BC support, for tests of the decode path.
     bc: Option<bool>,
     placed: placed::Placed,
+    /// A new piece list and what follows it, packing and uploading beside
+    /// the placements drawing now, which it replaces once it can draw
+    /// (`Assets::sync_placed`). Emptying the arena for it hid every
+    /// placement until the new one was up, and the sweep let go of every
+    /// texture, which came back from its coarsest levels and the disk.
+    /// The two share meshes and textures; the arenas' geometry is held
+    /// twice meanwhile.
+    placed_next: Option<Box<placed::Placed>>,
     /// Scenes presented so far, and (that, `placed.version`) as of the last
     /// `collect`.
     presented: u64,
@@ -6215,10 +6544,6 @@ struct Device {
     cull: [wgpu::ComputePipeline; 2],
     /// select.wgsl: its layout, then moving rows and writing their markers.
     select: (wgpu::BindGroupLayout, [wgpu::ComputePipeline; 2]),
-    /// The outline's marks as of `State::outline_version`.
-    /// The outline's marks, by its version and the scene's place in the
-    /// target they map pixels with.
-    outline_marks: Option<((u64, [u32; 3]), wgpu::Buffer)>,
     /// The scene's markers, for `markers` to hold the selection's after.
     scene_markers: Vec<GpuMarker>,
     /// What `markers` was made for: the scene generation and selection
@@ -6289,8 +6614,6 @@ struct Device {
     shadows_held: bool,
     /// This frame's `Drawn::arena_draws` so far, by `ArenaPass`.
     arena_drawn: std::cell::Cell<[usize; 4]>,
-    /// A plugged pass sat the last frame out while loading.
-    passes_loading: bool,
     /// The family set's `shade` and `fog` (`Families::scene`), which ground
     /// programs end with.
     scene: String,
@@ -6482,6 +6805,10 @@ struct Targets {
     /// refracts: the frame's own target is display values and cannot be
     /// read back.
     scene: (wgpu::Texture, wgpu::TextureView),
+    /// The outline's marks, by its version and the scene's place in the
+    /// target they map pixels with. Per view: panes sit at different
+    /// places, and one shared copy was made again for every pane drawn.
+    outline_marks: Option<((u64, [u32; 3]), wgpu::Buffer)>,
     cull: Option<placed::CullTargets>,
     readbacks: Vec<Readback>,
     timing: Option<Timing>,
@@ -6516,7 +6843,7 @@ struct GeometryKey {
     /// `Lights::occlusion` and `occlusion_scale`: the estimate's.
     occlusion: [[f32; 4]; 2],
     /// `Detail::cull_key`, which the cull's lists were made under.
-    detail: [u32; 4],
+    detail: [u32; 5],
 }
 
 /// [`GeometryKey`] and what the opaque and occlusion stages shade with:
@@ -6685,6 +7012,7 @@ impl Targets {
             U::empty()
         };
         Self {
+            outline_marks: None,
             exposure: exposure::Exposure::new(gpu),
             size,
             hdr: texture_2d(
@@ -6847,12 +7175,13 @@ fn write_vertices(data: &MeshData, out: &mut [GpuVertex]) {
 /// camera's anchor.
 /// What a plugged pass records with, made where each stage records: the
 /// stages between borrow the targets whole.
-fn record<'a>(gpu: &'a Gpu, scene: &'a wgpu::TextureView) -> pass::Record<'a> {
+fn record<'a>(gpu: &'a Gpu, scene: &'a wgpu::TextureView, view: usize) -> pass::Record<'a> {
     pass::Record {
         device: &gpu.device,
         queue: &gpu.queue,
         scene,
         occlusion: false,
+        view,
         kit: None,
     }
 }
@@ -6941,7 +7270,6 @@ impl Device {
             shadow,
             cull,
             select,
-            outline_marks: None,
             scene_markers: Vec::new(),
             markers_for: None,
             shadow_map: None,
@@ -6972,7 +7300,6 @@ impl Device {
             partial_shadows: 0,
             shadows_held: false,
             arena_drawn: Default::default(),
-            passes_loading: false,
             scene: families.scene(),
         }
     }
@@ -9343,6 +9670,12 @@ impl Device {
         slot: &mut impl FnMut([u32; 4]) -> u32,
         casters: &[(usize, &Arc<dyn Pass>, Caster)],
         view_rows: &[[f64; 4]; 4],
+        view: usize,
+        // Whether this view takes sun shadows: else no map or cascade is
+        // drawn for it.
+        shadowed: bool,
+        // The view's clock (`view_clock`).
+        time: f32,
     ) -> (Lights, bool, usize) {
         let light = scene.light;
         let sun = math::normalize(light.sun).unwrap_or([0., 1., 0.]);
@@ -9403,7 +9736,7 @@ impl Device {
                 scene.view_mode as f32,
                 // A view mode's light may move (a pattern drifting): it reads the
                 // clock, so the plain view's lights stay as they were.
-                if scene.view_mode != 0 { clock() } else { 0. },
+                if scene.view_mode != 0 { time } else { 0. },
                 0.,
                 f32::from(u8::from(scene.host_texture.is_some())),
             ],
@@ -9426,7 +9759,7 @@ impl Device {
             *words = l.words();
         }
         if let Some(c) = &scene.cloud_shadows
-            && let Some(time) = self.detail.cloud_shadows.time(clock())
+            && let Some(time) = self.detail.cloud_shadows.time(time)
         {
             let [a, b] = c.layers;
             let at = |l: CloudLayer| {
@@ -9464,7 +9797,7 @@ impl Device {
             lights.fog = [fog.color[0], fog.color[1], fog.color[2], 1.];
             lights.fog_range[..2].copy_from_slice(&[fog.start, fog.end]);
         }
-        let Some(shadows) = light.shadows else {
+        let Some(shadows) = light.shadows.filter(|_| shadowed) else {
             return (lights, false, 0);
         };
         let resolution = shadows.resolution.clamp(
@@ -9581,6 +9914,7 @@ impl Device {
             ids,
             slot,
             casters,
+            view,
         };
         let map = self.shadow_map.as_ref().expect("created above");
         if map.drawn.as_ref() != Some(&version) {
@@ -9962,7 +10296,7 @@ impl Device {
             pass.set_bind_group(0, &frame, &[]);
             let frame = pass::Record {
                 kit: Some(kit),
-                ..record(gpu, &d.targets.scene.1)
+                ..record(gpu, &d.targets.scene.1, d.view)
             };
             p.record_shadow(&frame, &mut pass);
         }
@@ -10088,11 +10422,13 @@ struct ShadowDraw<'a, 'e, F> {
     ids: &'a wgpu::Buffer,
     slot: &'e mut F,
     casters: &'a [(usize, &'a Arc<dyn Pass>, Caster)],
+    /// The view the maps are for (`Prepare::view`).
+    view: usize,
 }
 
 /// Maps readbacks whose frame has been submitted, and applies those that
 /// have landed. `wait` blocks for them (offscreen, after its submit).
-fn take_readbacks(gpu: &Gpu, slot: &mut Slot, stats: &mut Stats, wait: bool) {
+fn take_readbacks(gpu: &Gpu, slot: &mut Slot, wait: bool) {
     use std::sync::atomic::Ordering;
     let Some(targets) = slot.targets.as_mut() else {
         return;
@@ -10175,14 +10511,8 @@ fn take_readbacks(gpu: &Gpu, slot: &mut Slot, stats: &mut Stats, wait: bool) {
                     let valid = || stamps.chunks(2).filter(|p| p[0] != 0 && p[1] >= p[0]);
                     let span = match (valid().map(|p| p[0]).min(), valid().map(|p| p[1]).max()) {
                         (Some(first), Some(last)) => (last - first) as f32 * period / 1e6,
-                        _ => stats.gpu_span_ms,
+                        _ => slot.times.last_span,
                     };
-                    if slot.hidden {
-                        stats.mirror_ms = passes.iter().map(|p| p.1).sum();
-                    } else {
-                        stats.passes = passes;
-                        stats.gpu_span_ms = span;
-                    }
                     slot.times.add(&passes, span);
                 }
             }
@@ -10225,9 +10555,8 @@ impl Renderer {
     /// their submission, so the answers are there at once.
     pub(crate) fn flush_readbacks(&self, gpu: &Gpu, slot: usize) {
         let mut state = self.lock();
-        let State { slots, stats, .. } = &mut *state;
-        if let Some(s) = slots.get_mut(slot) {
-            take_readbacks(gpu, s, stats, true);
+        if let Some(s) = state.slots.get_mut(slot) {
+            take_readbacks(gpu, s, true);
         }
         self.answer(&state);
     }
@@ -10310,6 +10639,9 @@ impl Renderer {
         clear: bool,
     ) -> bool {
         let _span = crate::profile::span("gpu draw (cpu encode)");
+        // Passes key per-view state by it (`Prepare::view`); `slot` is
+        // rebound to the slot itself below.
+        let view_id = slot;
         let mut state = self.lock();
         state.move_to(&gpu.device);
         if !state.opened
@@ -10329,6 +10661,8 @@ impl Renderer {
             None => slot == 0,
         };
         if new_frame {
+            state.frames += 1;
+            state.release_idle();
             state.drawn_mark = state.frame_mark;
             state.drawn_slots = 0;
             // Build and layout only count when the host built this frame.
@@ -10343,12 +10677,15 @@ impl Renderer {
         // Uploads still coming as the frame starts: what it draws is not
         // what the next frame will, so it keeps no layers.
         let unsettled = state.uploading();
+        let frames = state.frames;
+        let aimed = state.slots.get(slot).and_then(|s| s.view);
+        let quality = aimed.map_or(Quality::Full, |v| v.quality);
+        let still = aimed.map(|v| state.still_key(v));
         let State {
             scene,
             assets,
             device,
             slots,
-            stats,
             overlay,
             overlay_version,
             outline,
@@ -10364,10 +10701,10 @@ impl Renderer {
         } else {
             1.
         };
-        let render_scale = render_scale.unwrap_or(1.) * mirror_scale;
+        let render_scale = render_scale.unwrap_or(1.) * mirror_scale * quality.scale();
         if let Some(s) = slots.get_mut(slot) {
             let _span = crate::profile::span("gpu readbacks");
-            take_readbacks(gpu, s, stats, false);
+            take_readbacks(gpu, s, false);
         }
         // The frame's encoding; returns early, false, when there is nothing
         // to draw.
@@ -10400,6 +10737,9 @@ impl Renderer {
                 .and_then(|s| slots.get(s.mirror?))
                 .and_then(|m| m.targets.as_ref())
                 .map(|t| t.hdr.1.clone());
+            // The view a mirror reflects for, by which its cloud shade goes.
+            let shade_view =
+                (slots.iter().position(|s| s.mirror == Some(view_id))).unwrap_or(view_id);
             let Some(slot) = slots.get_mut(slot) else {
                 return false;
             };
@@ -10407,6 +10747,13 @@ impl Renderer {
                 return false;
             };
             let hidden = slot.hidden;
+            // What passes, poses and cloud shadows animate by. Buffers the
+            // views share take it in this frame's commands (`write_in`).
+            let view_clock = if quality.full() {
+                clock()
+            } else {
+                *slot.held_clock.get_or_insert_with(clock)
+            };
             // The scene draws into targets of its own, the pane's size at the
             // render scale, from their corner; the post stage stretches that
             // over the pane in the window's target, and overlays draw over
@@ -10436,6 +10783,9 @@ impl Renderer {
                 // Meshes hold bind groups made against the old device's kit.
                 *device = None;
                 assets.meshes.clear();
+                if let Some(next) = assets.placed_next.take() {
+                    assets.placed = *next;
+                }
                 assets.placed.release();
             }
             let device =
@@ -10619,15 +10969,25 @@ impl Renderer {
             // pieces hold no geometry of their own (placed.rs).
             let placing = placed.count > 0 && placed.buffers.is_some() && placed.arena.is_some();
             // Posed placements play by the clock passes animate by, and
-            // draw apart from the rest (`draw_posed`).
+            // draw apart from the rest (`draw_posed`); a reduced view draws
+            // them with the rest, at its own clock.
             if let Some(arena) = &placed.arena {
-                arena.set_clock(gpu, clock());
+                arena.set_clock(gpu, encoder, view_clock);
             }
-            let posed = placing
+            let posed = quality.full()
+                && placing
                 && placed
                     .arena
                     .as_ref()
                     .is_some_and(|a| !a.ranges.posed.is_empty());
+            // Nothing posed to draw (Animation off, or none placed): what
+            // posed placements drew into goes, 150 MB at 5K. Made on first
+            // use, they come back when posed placements do.
+            if !posed {
+                targets.posed_vis = None;
+                targets.posed_depth = None;
+                targets.layers.ids = None;
+            }
             let [sx, sy, sw, sh] = scissor(clip, size);
             // The view's cull, early as the GPU likes it, unless the frame
             // may keep the lists (`Reuse`): its view and versions are the
@@ -10636,7 +10996,7 @@ impl Renderer {
             // after all culls late, and one that culled draws whole.
             let dragging = placed.selected.drag.is_some() && !placed.selected.rows.is_empty();
             let pending =
-                unsettled || placed.pending() || device.passes_loading || device.controls_filling();
+                unsettled || placed.pending() || slot.passes_loading || device.controls_filling();
             let keeping = KEEP_LAYERS.load(std::sync::atomic::Ordering::Relaxed);
             let generation = device.presented.as_ref().map_or(0, |p| p.generation);
             let may_keep = keeping
@@ -10669,7 +11029,7 @@ impl Renderer {
                     // In the pixels the scene draws at. With occlusion the
                     // first phase answers for decals, the second for the
                     // rest (cull.wgsl), into one section.
-                    Some((0, factor)),
+                    Some((0, factor * quality.texels() * detail.texels())),
                     view_eye,
                 );
             }
@@ -10686,9 +11046,14 @@ impl Renderer {
                         queue: &gpu.queue,
                         encoder: &mut *encoder,
                         frame_layout: &device.kit.frame_layout,
-                        time: clock(),
-                        cloud_time: device.detail.cloud_shadows.time(clock()),
+                        time: view_clock,
+                        // The 117 sky's cloud shade is one map the views
+                        // redraw in turn as their clocks move it, so a
+                        // reduced view, its clock held, takes none.
+                        cloud_time: (device.detail.cloud_shadows.time(view_clock))
+                            .filter(|_| quality.full()),
                         focus: physical_focus(&globals),
+                        view: view_id,
                         eye: (globals.eye[3] > 0.5)
                             .then(|| [globals.eye[0], globals.eye[1], globals.eye[2]]),
                         unclip: globals.unclip,
@@ -10731,7 +11096,7 @@ impl Renderer {
                     }
                     (!loading.is_empty(), ready)
                 };
-                device.passes_loading = loading
+                slot.passes_loading = loading
                     || device
                         .surface
                         .as_ref()
@@ -10739,9 +11104,19 @@ impl Renderer {
                 ready
             };
             let plugged = |stage: Stage| ready.iter().filter(move |p| p.stage() == stage);
-            device.cloud_shade = (ready.iter())
+            // A mirror skips the Sky passes that draw a shade: it takes the
+            // one they last drew for the view it mirrors, so the reflection
+            // wears the same cloud shadows as the ground it reflects.
+            let shading: Vec<&Arc<dyn Pass>> = if hidden {
+                (scene.passes.iter())
+                    .filter(|p| p.stage() == Stage::Sky)
+                    .collect()
+            } else {
+                ready.iter().copied().collect()
+            };
+            device.cloud_shade = (shading.into_iter())
                 .filter(|_| device.detail.cloud_shadows != CloudMotion::Off)
-                .find_map(|p| p.cloud_shade());
+                .find_map(|p| p.cloud_shade(shade_view));
             let casters: Vec<(usize, &Arc<dyn Pass>, Caster)> = (scene.passes.iter())
                 .enumerate()
                 .filter(|(_, p)| ready.iter().any(|r| Arc::ptr_eq(r, p)))
@@ -10762,6 +11137,9 @@ impl Renderer {
                     &mut push,
                     &casters,
                     &view_rows,
+                    view_id,
+                    quality.full(),
+                    view_clock,
                 )
             };
             slot.drawn.shadow = redrawn;
@@ -10800,6 +11178,7 @@ impl Renderer {
                     &ids,
                     &mut push,
                     assets.bc(gpu),
+                    frames,
                 );
                 lights.pages = pages;
                 slot.drawn.pages = counts;
@@ -10870,13 +11249,15 @@ impl Renderer {
             // depth, which also holds it for frames that keep their layers.
             let water = sea || plugged(Stage::Water).next().is_some();
             let blend_passes = plugged(Stage::Blend).next().is_some();
-            let copies = scene.occlusion.is_some() || !blended.is_empty() || water || blend_passes;
+            // A reduced view takes no ambient occlusion.
+            let occlusion = scene.occlusion.filter(|_| quality.full());
+            let copies = occlusion.is_some() || !blended.is_empty() || water || blend_passes;
             // What this frame's opaque layers draw from, and so what of the
             // last frames' it can keep (`Layers`). No key when something
             // is still arriving or moving on its own: uploads, a pass still
             // loading or without a version, a drag of the selection, ground
             // pages baking.
-            let pending = pending || device.passes_loading;
+            let pending = pending || slot.passes_loading;
             let passes: Option<Vec<(usize, u64)>> = plugged(Stage::Opaque)
                 .map(|p| Some((key(p), p.version()?)))
                 .collect();
@@ -10897,7 +11278,7 @@ impl Renderer {
             // every pixel as it draws, spares the kit's full-screen pass
             // for it (Pass::applies_occlusion): it needs two-source
             // blending to multiply a color over the target besides its own.
-            let occlusion_later = scene.occlusion.is_some()
+            let occlusion_later = occlusion.is_some()
                 && (gpu.device.features()).contains(wgpu::Features::DUAL_SOURCE_BLENDING)
                 && plugged(Stage::Blend).any(|p| p.applies_occlusion());
             // A shadow map drawn this frame holds what no key names.
@@ -10926,7 +11307,7 @@ impl Renderer {
             // to draw.
             if hidden && reuse == Reuse::Whole {
                 slot.drawn.reuse = reuse;
-                stats.mirror_ms = 0.;
+                slot.times.last = [("", 0.); TIMED_PASSES as usize];
                 gpu.queue.write_buffer(&ids, 0, &slots_.bytes);
                 return false;
             }
@@ -10948,7 +11329,7 @@ impl Renderer {
                     // In the pixels the scene draws at. With occlusion the
                     // first phase answers for decals, the second for the
                     // rest (cull.wgsl), into one section.
-                    Some((0, factor)),
+                    Some((0, factor * quality.texels() * detail.texels())),
                     view_eye,
                 );
             }
@@ -11054,6 +11435,7 @@ impl Renderer {
                         &opaque_frame,
                         &args,
                         scissor,
+                        !quality.full(),
                     );
                 }
                 resolving = Some((draws, scissor));
@@ -11153,7 +11535,7 @@ impl Renderer {
                     pass.set_bind_group(0, &opaque_frame, &[]);
                     let frame = pass::Record {
                         kit: Some(kit),
-                        ..record(gpu, &targets.scene.1)
+                        ..record(gpu, &targets.scene.1, view_id)
                     };
                     p.record(&frame, &mut pass);
                 }
@@ -11234,7 +11616,7 @@ impl Renderer {
                     globals.clip,
                     [height, screen],
                     frustum.planes(),
-                    Some((0, factor)),
+                    Some((0, factor * quality.texels() * detail.texels())),
                     view_eye,
                 );
                 if let (Some(buffers), Some(cull)) = (&placed.buffers, &targets.cull) {
@@ -11250,6 +11632,7 @@ impl Renderer {
                         &opaque_frame,
                         &args,
                         *scissor,
+                        !quality.full(),
                     );
                 }
             }
@@ -11375,7 +11758,7 @@ impl Renderer {
             // the kept copy holds the occlusion, which `Reuse::Whole` frames
             // then leave out.
             let mut late_apply = None;
-            if scene.occlusion.is_some() && reuse != Reuse::Whole {
+            if occlusion.is_some() && reuse != Reuse::Whole {
                 let frame = device.frame_group(
                     gpu,
                     &globals,
@@ -11840,7 +12223,7 @@ impl Renderer {
                         pass.set_bind_group(0, frame, &[]);
                         let frame = pass::Record {
                             occlusion: occlusion_later,
-                            ..record(gpu, &targets.scene.1)
+                            ..record(gpu, &targets.scene.1, view_id)
                         };
                         p.record(&frame, &mut pass);
                     }
@@ -11857,7 +12240,7 @@ impl Renderer {
                         let label = ["sky 0", "sky 1", "sky 2"].get(i).copied();
                         Timing::split(targets.timing.as_mut(), &mut pass, label);
                         pass.set_bind_group(0, blend_frame, &[]);
-                        p.record(&record(gpu, &targets.scene.1), &mut pass);
+                        p.record(&record(gpu, &targets.scene.1, view_id), &mut pass);
                     }
                     // Decals on models, over everything opaque, under water and
                     // glass, from the first cull phase's list, which holds them
@@ -11919,7 +12302,7 @@ impl Renderer {
                         pass.set_bind_group(0, blend_frame, &[]);
                         let frame = pass::Record {
                             occlusion: occlusion_later,
-                            ..record(gpu, &targets.scene.1)
+                            ..record(gpu, &targets.scene.1, view_id)
                         };
                         p.record(&frame, &mut pass);
                     }
@@ -11944,7 +12327,7 @@ impl Renderer {
                 ];
                 let key = (outline_version, display.map(f32::to_bits));
                 if !outline.ids.is_empty()
-                    || device.outline_marks.as_ref().map(|m| m.0) != Some(key)
+                    || targets.outline_marks.as_ref().map(|m| m.0) != Some(key)
                 {
                     let marks = outline_marks(outline, &device.pick_ids, display);
                     let buffer = gpu
@@ -11954,9 +12337,9 @@ impl Renderer {
                             contents: bytemuck::cast_slice(&marks),
                             usage: wgpu::BufferUsages::STORAGE,
                         });
-                    device.outline_marks = Some((key, buffer));
+                    targets.outline_marks = Some((key, buffer));
                 }
-                let buffer = &device.outline_marks.as_ref().expect("outline marks").1;
+                let buffer = &targets.outline_marks.as_ref().expect("outline marks").1;
                 let marks = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("editor outline"),
                     layout: &device.outline.0,
@@ -12025,6 +12408,9 @@ impl Renderer {
                     &targets.hdr.1,
                     [sx, sy, sw, sh],
                     auto.as_ref(),
+                    // A reduced view draws its frames apart: none fades
+                    // from the last (`Renderer::still`).
+                    !quality.full(),
                     timestamp_writes,
                 );
                 let frame =
@@ -12086,7 +12472,7 @@ impl Renderer {
                     }
                     for p in plugged(Stage::Overlay) {
                         pass.set_bind_group(0, &frame, &[]);
-                        p.record(&record(gpu, &targets.scene.1), &mut pass);
+                        p.record(&record(gpu, &targets.scene.1, view_id), &mut pass);
                     }
                     Timing::split(targets.timing.as_mut(), &mut pass, None);
                 }
@@ -12099,6 +12485,9 @@ impl Renderer {
         })();
         if let (Some(device), Some(s)) = (device.as_ref(), slots.get_mut(slot)) {
             s.drawn.arena_draws = device.arena_drawn.take();
+        }
+        if let Some(s) = slots.get_mut(slot) {
+            s.still = still.filter(|_| drew && !quality.full());
         }
         if let Some(targets) = slots.get_mut(slot).and_then(|s| s.targets.as_mut())
             && let Some(timing) = targets.timing.as_mut()
@@ -12119,21 +12508,29 @@ impl Renderer {
         {
             let ms = |d: std::time::Duration| d.as_secs_f32() * 1000.;
             let now = std::time::Instant::now();
-            let built_now = state.frame_built;
-            // The first viewport draw is after the swapchain hands over a
-            // drawable. That wait is FIFO pacing, not layout.
-            let surface_wait = state.surface_wait;
-            let st = &mut state.stats;
-            if built_now {
+            if state.frame_built {
                 let build = ms(built.saturating_duration_since(started));
-                let layout =
-                    (ms(encode.saturating_duration_since(built)) - ms(surface_wait)).max(0.);
-                st.build_ms = Stats::blend(st.build_ms, build);
-                st.layout_ms = Stats::blend(st.layout_ms, layout);
+                state.stats.build_ms = Stats::blend(state.stats.build_ms, build);
             }
+            // The UI thread's span after its build, less its waits on the
+            // swapchain (display pacing) and on the panes (their recording
+            // is `encode_ms`). Measured to when the pane's recording began,
+            // it took in whatever held the pane's thread back as well: 18
+            // ms of "layout" on continental under FIFO, the UI thread busy
+            // 5 ms a frame.
+            if let Some(span) = state.ui_span.take() {
+                let waits = state.ui_waits.iter();
+                let surface = waits.clone().map(|w| w.0).max().unwrap_or_default();
+                let waited: std::time::Duration = waits.map(|w| w.1).sum();
+                let layout = (ms(span) - ms(surface) - ms(waited)).max(0.);
+                state.stats.layout_ms = Stats::blend(state.stats.layout_ms, layout);
+            }
+            let st = &mut state.stats;
             let encoding = ms(now.saturating_duration_since(encode));
             st.encode_ms = Stats::blend(st.encode_ms, encoding);
-            st.cpu_ms = st.build_ms + st.layout_ms + st.encode_ms;
+            // The UI thread and the panes' threads work side by side: the
+            // longer of the two holds the frame.
+            st.cpu_ms = (st.build_ms + st.layout_ms).max(st.encode_ms);
         }
         drew
     }
